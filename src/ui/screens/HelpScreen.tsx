@@ -29,7 +29,7 @@ export function HelpScreen({onStartTutorial}: {onStartTutorial?: () => void}) {
         <li>Keep using CATalystCC while it syncs. Once it finishes, the app confirms which portal synced. Open <strong>Sources</strong> to see the last successful sync time.</li>
       </ol>
       <details><summary>What if a sync fails?</summary>
-        <p>Check the portal’s message in <strong>Sources</strong>. If it asks you to reconnect, sign in through VTOP and retry just that portal.</p>
+        <p>Check the portal’s message in <strong>Sources</strong>. When you see <strong>Reconnect VTOP</strong>, sign in again inside CATalyst. You can use a saved password from your browser and complete the VTOP check in the form.</p>
       </details>
       <details><summary>What if the CAPTCHA won’t load?</summary>
         <p>Try <strong>Refresh CAPTCHA</strong> in the sign-in form. If you can’t use the image or VTOP asks for a security check, <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">open official VTOP</a> to access the university portal directly.</p>

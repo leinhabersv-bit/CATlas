@@ -69,7 +69,7 @@ export const SourcesScreen: React.FC = () => {
       {/* Security Architecture Callout */}
       <div className="workspace-source-guidance">
         <Lock size={17} aria-hidden="true"/>
-        <p>Sign in through VTOP to sync all three portals. CATalystCC uses the LMS and VITOL sign-in details listed in your VTOP account and never saves your passwords.</p>
+        <p>Sign in through VTOP to sync all three portals. CATalystCC uses the LMS and VITOL sign-in details listed in your VTOP account.</p>
       </div>
 
       {dailySync?.available && <section className="workspace-panel" aria-labelledby="daily-sync-title">

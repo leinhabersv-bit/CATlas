@@ -32,6 +32,52 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();state.mockApp=null;});
 
 describe('Live-data UI regressions (fictional academic records only)',()=>{
+  it('asks the browser for a saved password on demand and offers to save it only after successful sign-in',async()=>{
+    class FakePasswordCredential {
+      readonly type='password';
+      readonly id:string;
+      readonly password:string;
+      constructor(data:{id:string;password:string}) { this.id=data.id; this.password=data.password; }
+    }
+    const saved=new FakePasswordCredential({id:'SYNTHETIC',password:'synthetic password'});
+    const get=vi.fn().mockResolvedValue(saved);
+    const store=vi.fn().mockResolvedValue(undefined);
+    const prior=Object.getOwnPropertyDescriptor(navigator,'credentials');
+    vi.stubGlobal('PasswordCredential',FakePasswordCredential);
+    Object.defineProperty(navigator,'credentials',{configurable:true,value:{get,store}});
+    const key='catalyst-vtop-autofill';
+    localStorage.removeItem(key);
+    const login=vi.fn().mockResolvedValueOnce({success:false,message:'Sign-in failed'}).mockResolvedValueOnce({success:true});
+    state.mockApp.loginVtop=login;
+    state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
+    try {
+      render(<VtopConnectModal isOpen onClose={vi.fn()}/>);
+      await screen.findByRole('img',{name:'VTOP CAPTCHA'});
+      expect(screen.queryByRole('button',{name:'Use saved password'})).toBeNull();
+      fireEvent.click(screen.getByRole('checkbox',{name:/Allow password-manager autofill/}));
+      for (let attempt=1;attempt<=2;attempt++) {
+        fireEvent.click(screen.getByRole('button',{name:'Use saved password'}));
+        await screen.findByText('Saved sign-in filled. Complete the VTOP check to continue.');
+        expect(get).toHaveBeenLastCalledWith({password:true,mediation:'required'});
+        expect(login).toHaveBeenCalledTimes(attempt-1);
+        fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'SIM123'}});
+        fireEvent.click(screen.getByRole('button',{name:'Authenticate & Connect VTOP'}));
+        await waitFor(()=>expect(login).toHaveBeenCalledTimes(attempt));
+        if (attempt===1) {
+          await screen.findByText('Sign-in failed');
+          await screen.findByRole('img',{name:'VTOP CAPTCHA'});
+          expect(store).not.toHaveBeenCalled();
+        }
+      }
+      expect(login).toHaveBeenLastCalledWith({sessionId:'synthetic-attempt',username:saved.id,password:saved.password,captchaStr:'SIM123'});
+      await waitFor(()=>expect(store).toHaveBeenCalledExactlyOnceWith(saved));
+      expect(localStorage.getItem(key)).toBe('enabled');
+    } finally {
+      localStorage.removeItem(key);
+      if (prior) Object.defineProperty(navigator,'credentials',prior);
+      else Reflect.deleteProperty(navigator,'credentials');
+    }
+  });
   it('opts into password-manager autofill without storing credentials and submits values filled by the browser',async()=>{
     const key='catalyst-vtop-autofill';
     const login=vi.fn().mockResolvedValue({success:true});

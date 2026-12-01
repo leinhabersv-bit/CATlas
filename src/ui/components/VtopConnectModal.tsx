@@ -18,6 +18,19 @@ const loginVideos = [
 ];
 const passwordAutofillKey = 'catalyst-vtop-autofill';
 
+interface BrowserPasswordCredential extends Credential {
+  readonly password: string;
+}
+
+function browserPasswordManager() {
+  const PasswordCredential = (window as Window & {
+    PasswordCredential?: new (data: {id: string; password: string}) => BrowserPasswordCredential;
+  }).PasswordCredential;
+  if (PasswordCredential && navigator.credentials) {
+    return {PasswordCredential, credentials: navigator.credentials};
+  }
+}
+
 function passwordAutofillEnabled() {
   try { return window.localStorage.getItem(passwordAutofillKey) === 'enabled'; }
   catch { return false; }
@@ -42,6 +55,9 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const captchaRequest = useRef(0);
   const [username, setUsername] = useState(currentUser?.studentId || '');
   const [passwordAutofill, setPasswordAutofill] = useState(passwordAutofillEnabled);
+  const [isChoosingPassword, setIsChoosingPassword] = useState(false);
+  const [passwordManagerMessage, setPasswordManagerMessage] = useState('');
+  const signInForm = useRef<HTMLFormElement>(null);
   const [captchaStr, setCaptchaStr] = useState('');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [captchaImage, setCaptchaImage] = useState<string | null>(null);
@@ -86,6 +102,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       setSessionId(res.sessionId);
       setCaptchaImage(res.captchaImage);
     } else {
+      if (res.interactiveChallenge) {
+        setIsChoosingPassword(false);
+        setPasswordManagerMessage('');
+      }
       setErrorMessage(res.error || 'Failed to connect to VTOP upstream. Please check your network or try again.');
     }
   };
@@ -97,6 +117,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       setVideoPlaying(false);
       setInteractiveChallenge(false);
       setPasswordAutofill(passwordAutofillEnabled());
+      setIsChoosingPassword(false);
+      setPasswordManagerMessage('');
       setCaptchaStr('');
       setErrorMessage(null);
       setUsername(currentUser?.studentId || '');
@@ -108,8 +130,35 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     return () => { captchaRequest.current++; };
   }, [isOpen]);
 
+  const useSavedPassword = async () => {
+    const manager = browserPasswordManager();
+    const form = signInForm.current;
+    if (!manager || !form || !passwordAutofill || isChoosingPassword) return;
+    setIsChoosingPassword(true);
+    setPasswordManagerMessage('');
+    try {
+      const options: CredentialRequestOptions & {password: boolean} = {password:true, mediation:'required'};
+      const saved = await manager.credentials.get(options) as BrowserPasswordCredential | null;
+      if (signInForm.current !== form || form.autocomplete !== 'on') return;
+      const usernameInput = form.elements.namedItem('username');
+      const passwordInput = form.elements.namedItem('password');
+      if (saved?.type === 'password' && usernameInput instanceof HTMLInputElement && passwordInput instanceof HTMLInputElement) {
+        usernameInput.value = saved.id;
+        passwordInput.value = saved.password;
+        setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
+      } else {
+        setPasswordManagerMessage('Enter your VTOP sign-in details or choose a saved password.');
+      }
+    } catch {
+      if (signInForm.current === form) setPasswordManagerMessage('You can still enter your VTOP sign-in details.');
+    } finally {
+      if (signInForm.current === form) setIsChoosingPassword(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isChoosingPassword) return;
     const fields = new FormData(e.currentTarget);
     const submittedUsername = String(fields.get('username') ?? '').trim();
     const submittedPassword = String(fields.get('password') ?? '');
@@ -148,6 +197,15 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     if (requestId !== captchaRequest.current) return;
     setCaptchaStr('');
     setIsSyncing(false);
+    if (res.success && passwordAutofill) {
+      const manager = browserPasswordManager();
+      if (manager) {
+        try {
+          const credential = new manager.PasswordCredential({id:submittedUsername, password:submittedPassword});
+          void manager.credentials.store(credential).catch(() => {});
+        } catch { /* Saving is optional and browser-controlled. */ }
+      }
+    }
     if (res.success && (res.syncSuccess !== false || activeScreen === 'calendar')) {
       onClose();
       return;
@@ -198,7 +256,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
           </div>
         ) : (
           <>
-            <form autoComplete={passwordAutofill ? 'on' : 'off'} onSubmit={handleSubmit} className="space-y-3.5">
+            <form ref={signInForm} autoComplete={passwordAutofill ? 'on' : 'off'} onSubmit={handleSubmit} className="space-y-3.5">
               <div>
                 <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                   VTOP Registration Number / Username
@@ -230,6 +288,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 <input type="checkbox" className="mt-1 shrink-0" checked={passwordAutofill} onChange={event=>{
                   const enabled = event.target.checked;
                   setPasswordAutofill(enabled);
+                  setPasswordManagerMessage('');
                   try {
                     if (enabled) window.localStorage.setItem(passwordAutofillKey, 'enabled');
                     else window.localStorage.removeItem(passwordAutofillKey);
@@ -237,9 +296,15 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 }}/>
                 <span>
                   Allow password-manager autofill
-                  <span className="block text-xs text-[var(--text-muted)]">Use your browser’s password manager on this device. VTOP may still ask for a security check.</span>
+                  <span className="block text-xs text-[var(--text-muted)]">Let your browser offer to save and fill your VTOP sign-in. Manage saved passwords in your browser settings.</span>
                 </span>
               </label>
+              {passwordAutofill && browserPasswordManager() && (
+                <Button type="button" size="sm" variant="outline" isLoading={isChoosingPassword} onClick={()=>void useSavedPassword()}>
+                  Use saved password
+                </Button>
+              )}
+              {passwordManagerMessage && <p role="status" className="text-xs text-[var(--text-muted)]">{passwordManagerMessage}</p>}
 
               {/* Live Upstream CAPTCHA Box */}
               <div className="p-3.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] space-y-3">
@@ -306,16 +371,13 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                   type="submit"
                   variant="primary"
                   isLoading={isSyncing}
-                  disabled={isLoadingCaptcha || !captchaImage || captchaStr.length < 3 || isSyncing}
+                  disabled={isLoadingCaptcha || !captchaImage || captchaStr.length < 3 || isSyncing || isChoosingPassword}
                 >
                   Authenticate & Connect VTOP
                 </Button>
               </div>
             </form>
 
-            <p className="text-xs text-[var(--text-muted)] text-center pt-1">
-              CATalystCC uses your password to sign in to VTOP and does not save it.
-            </p>
           </>
         )}
       </div>

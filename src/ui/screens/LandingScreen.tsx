@@ -17,7 +17,7 @@ export function LandingScreen({onOpenLogin,installButton}:{onOpenLogin?:()=>void
           <Button className="workspace-connect-button" size="lg" variant="primary" onClick={onOpenLogin || (()=>setShowLogin(true))} rightIcon={<ArrowRight size={17} aria-hidden="true"/>}>Connect Student Account</Button>
           {installButton}
         </div>
-        <p className="workspace-privacy"><Lock size={14} aria-hidden="true"/> CATalystCC never stores your university password.</p>
+        <p className="workspace-privacy"><Lock size={14} aria-hidden="true"/> Optional browser autofill for VTOP sign-in.</p>
       </div>
       <div className="workspace-landing-photo" aria-hidden="true"/>
     </section>

@@ -1,0 +1,191 @@
+import https from 'node:https';
+import type {IncomingHttpHeaders} from 'node:http';
+import {VTOP_CA_BUNDLE,mergeCookies} from '../vtop/vtopAuth.js';
+
+export const MOODLE_HOSTS={lms:'lms.vit.ac.in',vitol:'vitolcc.vit.ac.in',vitolcc1:'vitolcc1.vit.ac.in',vitolcc2:'vitolcc2.vit.ac.in'} as const;
+export class MoodleError extends Error {
+  constructor(public code:string,message:string,readonly upstreamCode?:string){super(message);}
+}
+export interface MoodleSession {cookies:string[];sesskey:string;userId:number;host:string;}
+export interface MoodleCourse {id: number; fullname: string; shortname: string; idnumber?: string; summary?: string; teachers?: string;}
+const fail=(code:string,message:string):never=>{throw new MoodleError(code,message);};
+const unavailableMethods = new Set(['invalidrecord','invalidrecordunknown','invalidfunction','servicenotavailable']);
+
+/** One university host per session; credentials and cookies never follow cross-host redirects. */
+export class MoodleClient {
+  constructor(readonly host:string){
+    if(!Object.values(MOODLE_HOSTS).includes(host as any))fail('INVALID_CONFIG','Unsupported university portal.');
+  }
+  async request(path:string,jar:string[],body?:string,contentType='application/x-www-form-urlencoded',timeout=10000,redirects=0):Promise<string>{
+    const url=new URL(path,`https://${this.host}/`);
+    if(url.protocol!=='https:' || url.hostname!==this.host || url.port || url.username || url.password)
+      fail('INVALID_CONFIG','University portal redirected outside its approved host.');
+    const response=await new Promise<{status:number;headers:IncomingHttpHeaders;body:string}>((resolve,reject)=>{
+      const req=https.request({hostname:this.host,path:url.pathname+url.search,method:body===undefined?'GET':'POST',
+        ca:VTOP_CA_BUNDLE,rejectUnauthorized:true,timeout,
+        headers:{'User-Agent':'Mozilla/5.0 CATalyst/1.0',Accept:'text/html,application/json',Cookie:jar.join('; '),
+          ...(body===undefined?{}:{'Content-Type':contentType,'Content-Length':String(Buffer.byteLength(body))})}},res=>{
+        const chunks:Buffer[]=[];let size=0;
+        res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4*1024*1024)req.destroy(new Error('RESPONSE_LIMIT'));else chunks.push(chunk);});
+        res.on('error',reject);res.on('aborted',()=>reject(new Error('ABORTED')));
+        res.on('end',()=>resolve({status:res.statusCode||0,headers:res.headers,body:Buffer.concat(chunks).toString('utf8')}));
+      });
+      req.on('error',()=>reject(new MoodleError('NETWORK_TIMEOUT','University connection failed. Check the network or try again.')));
+      req.on('timeout',()=>req.destroy(new Error('TIMEOUT')));req.end(body);
+    });
+    jar.splice(0,jar.length,...mergeCookies(jar,response.headers['set-cookie']));
+    if([301,302,303,307,308].includes(response.status)){
+      if(redirects>=5 || typeof response.headers.location!=='string')fail('PARSER_ERROR','University redirect sequence was not recognized.');
+      // Never replay a credential POST through a 307/308 redirect.
+      if(body!==undefined && [307,308].includes(response.status))fail('INVALID_CONFIG','University requested an unsupported login redirect.');
+      return this.request(new URL(response.headers.location!,url).href,jar,undefined,contentType,timeout,redirects+1);
+    }
+    if(response.status===429)fail('RATE_LIMITED','University portal is rate limiting requests. Please wait before retrying.');
+    if(response.status>=500)fail('UPSTREAM_5XX','University portal is temporarily unavailable.');
+    if(response.status!==200)fail('AUTH_EXPIRED',`University portal rejected the request (HTTP ${response.status}).`);
+    return response.body;
+  }
+  private identity(html:string){
+    if(/name=["']password["']|class=["'][^"']*notloggedin/i.test(html))fail('AUTH_EXPIRED','University returned its login form; no authenticated session was established.');
+    const sesskey=/["']sesskey["']\s*:\s*["']([a-zA-Z0-9]+)["']/.exec(html)?.[1];
+    let userId=Number(/["']userid["']\s*:\s*["']?(\d+)/i.exec(html)?.[1]);
+    if(!Number.isSafeInteger(userId) || userId<=1){
+      // Older Moodle versions omit M.cfg.userId. Require one same-host personal
+      // profile identity AND an authenticated logout link carrying the current sesskey.
+      const profileIds=new Set<number>();let logout=false;
+      for(const anchor of html.matchAll(/<a\b[^>]*href=["']([^"']+)["']/gi)){
+        let url:URL;try{url=new URL(anchor[1]!.replace(/&amp;/g,'&'),`https://${this.host}/`);}catch{continue;}
+        if(url.hostname!==this.host || url.protocol!=='https:')continue;
+        const id=url.searchParams.get('id');
+        if(url.pathname==='/user/profile.php' && /^\d+$/.test(id||''))profileIds.add(Number(id));
+        if(url.pathname==='/login/logout.php' && url.searchParams.get('sesskey')===sesskey)logout=true;
+      }
+      if(logout && profileIds.size===1)userId=[...profileIds][0]!;
+    }
+    if(!sesskey || !Number.isSafeInteger(userId) || userId<=1)fail('AUTH_EXPIRED','University did not verify a personal authenticated session.');
+    return {sesskey:sesskey!,userId};
+  }
+  async login(username:string,password:string):Promise<MoodleSession>{
+    const cookies:string[]=[];
+    const html=await this.request('/login/index.php',cookies);
+    if(/g-recaptcha|h-captcha|name=["'][^"']*(?:captcha|otp)/i.test(html))fail('CAPTCHA_REQUIRED','University requires a CAPTCHA or OTP. Complete the official attended challenge; no credentials were submitted.');
+    const form=/<form\b[^>]*action=["']([^"']+)["'][^>]*>[\s\S]*?name=["']logintoken["'][\s\S]*?<\/form>/i.exec(html);
+    const token=/<input\b(?=[^>]*name=["']logintoken["'])(?=[^>]*value=["']([^"']+)["'])[^>]*>/i.exec(form?.[0]||'')?.[1];
+    if(!form || !token || !/name=["']username["']/.test(form[0]) || !/name=["']password["']/.test(form[0]))fail('PARSER_ERROR','University student login form was not recognized.');
+    const result=await this.request(form![1]!.replace(/&amp;/g,'&'),cookies,new URLSearchParams({logintoken:token!,username,password}).toString());
+    // Only recognize fixed university messages; never expose arbitrary HTML or user values.
+    if(/invalid login,? please try again|invalid username or password/i.test(result))fail('AUTH_EXPIRED','University rejected the account credentials published in VTOP: invalid login.');
+    if(/cookies must be enabled|session has timed out|session error/i.test(result))fail('AUTH_EXPIRED','University could not verify the login cookie session.');
+    if(/invalid login token|login token has expired/i.test(result))fail('AUTH_EXPIRED','University rejected the login form token.');
+    // HTTP 200 or a redirect alone never proves login. Verify the protected personal dashboard.
+    const identity=this.identity(await this.request('/my/',cookies));
+    return {host:this.host,cookies,...identity};
+  }
+  async enrolledCourses(session: MoodleSession, timeout = 10000): Promise<MoodleCourse[]> {
+    const dashboard = await this.personalDashboard(session, timeout);
+    const courses: MoodleCourse[] = [];
+    let offset = 0;
+    for (let page = 0; page < 10; page++) {
+      let data;
+      try {
+        data = await this.ajax(session, 'course list', 'core_course_get_enrolled_courses_by_timeline_classification',
+          {classification:'all', limit:50, offset}, timeout);
+      } catch (error) {
+        if (offset !== 0 || !(error instanceof MoodleError) || !error.upstreamCode ||
+            !unavailableMethods.has(error.upstreamCode)) throw error;
+        return this.dashboardCourses(dashboard, error);
+      }
+      if (!Array.isArray(data?.courses) || data.courses.some((course: MoodleCourse) =>
+        !Number.isSafeInteger(course?.id) || course.id <= 0 ||
+        typeof course.fullname !== 'string' || typeof course.shortname !== 'string')) {
+        fail('PARSER_ERROR','University returned an unrecognized enrolled course list.');
+      }
+      courses.push(...data.courses);
+      if (data.courses.length < 50) return courses;
+      if (!Number.isSafeInteger(data.nextoffset) || data.nextoffset <= offset) {
+        fail('PARSER_ERROR','University enrolled course pagination did not advance.');
+      }
+      offset = data.nextoffset;
+    }
+    return fail('PARSER_ERROR','University enrolled course list exceeded the safe request limit.');
+  }
+
+  private dashboardCourses(html: string, serviceError: MoodleError): MoodleCourse[] {
+    const overview = /<[^>]+\bdata-region=["']courses-view["'][^>]*>/i.exec(html);
+    if (!overview) throw serviceError;
+    const courses = new Map<number, MoodleCourse>();
+    const cards = html.slice(overview.index).split(/<div\b[^>]*class=["'][^"']*\bcourses-view-course-item\b[^"']*["'][^>]*>/i);
+    for (const card of cards.slice(1)) {
+      const link = /<h4\b[^>]*>\s*<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i.exec(card);
+      if (!link) fail('PARSER_ERROR','An enrolled course card on the Moodle dashboard could not be verified.');
+      let url: URL;
+      try { url = new URL(link![1]!.replace(/&amp;/gi, '&'), 'https://' + this.host); }
+      catch { return fail('PARSER_ERROR','An enrolled course link on the Moodle dashboard was invalid.'); }
+      const id = Number(url.searchParams.get('id'));
+      if (url.origin !== 'https://' + this.host || url.username || url.password ||
+          url.pathname !== '/course/view.php' || !Number.isSafeInteger(id) || id <= 0) {
+        fail('PARSER_ERROR','An enrolled course link on the Moodle dashboard was invalid.');
+      }
+      const name = link![2]!.replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ')
+        .replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim();
+      if (!name) fail('PARSER_ERROR','An enrolled course card on the Moodle dashboard was unnamed.');
+      courses.set(id, {id, fullname:name, shortname:name});
+      if (courses.size > 500) fail('PARSER_ERROR','University enrolled course list exceeded the safe request limit.');
+    }
+    if (!courses.size) throw serviceError;
+    return [...courses.values()];
+  }
+
+  async courseTeachers(session: MoodleSession, courseId: number, timeout = 10000) {
+    const page = await this.request(`/course/info.php?id=${courseId}`, session.cookies, undefined, undefined, timeout);
+    if (/name=["']password["']/i.test(page)) fail('AUTH_EXPIRED','University session expired. Sign in again.');
+    const teachers = /<ul\b[^>]*class=["'][^"']*\bteachers\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i.exec(page)?.[1];
+    return teachers?.replace(/\s+/g, ' ').replace(/<\/li\s*>/gi, '\n')
+      .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ');
+  }
+
+  private async ajax(session: MoodleSession, resource: 'course list' | 'calendar', methodname: string, args: object, timeout: number) {
+    const body = await this.request(`/lib/ajax/service.php?sesskey=${encodeURIComponent(session.sesskey)}`, session.cookies,
+      JSON.stringify([{index:0,methodname,args}]), 'application/json', timeout);
+    let result;
+    try { result = JSON.parse(body); } catch { fail('PARSER_ERROR','University returned an unrecognized data response.'); }
+    if (!Array.isArray(result) || result.length !== 1) fail('PARSER_ERROR','University returned an unrecognized data response.');
+    if (result[0]?.error === true) {
+      const errorcode = result[0].exception?.errorcode ?? result[0].errorcode;
+      // Only surface known Moodle codes. Arbitrary upstream messages may contain private data.
+      const safeCodes = ['invalidparameter', 'missingparam', 'nopermissions', 'accessexception',
+        'restrictedcontextexception', 'codingerror', 'dmlreadexception'];
+      const auth = typeof errorcode === 'string' && /^(?:invalidsesskey|notloggedin|requireloginerror|sessionerror)$/.test(errorcode);
+      if (auth) fail('AUTH_EXPIRED','University session expired. Sign in again.');
+      const code = typeof errorcode === 'string' && (unavailableMethods.has(errorcode) || safeCodes.includes(errorcode)) ? errorcode : undefined;
+      throw new MoodleError('PARSER_ERROR', 'Moodle rejected the ' + resource + ' request' + (code ? ' (' + code + ').' : '.'), code);
+    }
+    return result[0]?.data;
+  }
+
+  private async personalDashboard(session: MoodleSession, timeout: number) {
+    const dashboard = await this.request('/my/',session.cookies,undefined,undefined,timeout);
+    const identity=this.identity(dashboard);
+    if(identity.userId!==session.userId)fail('AUTH_EXPIRED','University session identity changed. Reconnect this source.');
+    session.sesskey=identity.sesskey;
+    return dashboard;
+  }
+
+  async calendar(session:MoodleSession,timeout=10000,timesortfrom=Math.floor(Date.now()/1000)-31*86400):Promise<unknown[]>{
+    await this.personalDashboard(session, timeout);
+    const events:unknown[]=[];const seen=new Set<number>();let aftereventid=0;
+    for(let page=0;page<10;page++){
+      const data=await this.ajax(session,'calendar','core_calendar_get_action_events_by_timesort',{timesortfrom,aftereventid,limitnum:50},timeout);
+      if(!data || !Array.isArray(data.events) || (data.warnings?.length))fail('PARSER_ERROR','University calendar response was incomplete or unrecognized.');
+      for(const event of data.events){
+        if(!Number.isSafeInteger(event?.id) || seen.has(event.id))fail('PARSER_ERROR','University calendar pagination contained invalid or repeated records.');
+        seen.add(event.id);events.push(event);
+      }
+      if(data.events.length<50)return events;
+      const last=data.lastid;
+      if(!Number.isSafeInteger(last) || last<=0 || last===aftereventid)fail('PARSER_ERROR','University calendar pagination did not advance.');
+      aftereventid=last;
+    }
+    return fail('PARSER_ERROR','University calendar exceeded the safe request limit. No records were changed.');
+  }
+}

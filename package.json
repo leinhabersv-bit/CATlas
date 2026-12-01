@@ -1,0 +1,57 @@
+{
+  "name": "catalyst-stage1",
+  "version": "1.0.0",
+  "description": "CATalyst Exam Tracker - Stage 1 Controlled Vertical Slice",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -p \"[{name}]\" -n \"SERVER,CLIENT\" -c \"cyan,magenta\" \"tsx watch src/server.ts\" \"vite\"",
+    "dev:server": "tsx watch src/server.ts",
+    "dev:ui": "vite",
+    "build": "vite build && tsc",
+    "build:ui": "vite build",
+    "build:server": "tsc",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.vercel.json",
+    "test": "vitest run",
+    "start": "tsx src/server.ts",
+    "db:import": "tsx scripts/import-repository.ts",
+    "start:prod": "node dist/server.js"
+  },
+  "dependencies": {
+    "@vercel/queue": "^0.11.0",
+    "express": "^4.21.2",
+    "lucide-react": "^1.77.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "overrides": {
+    "@vercel/queue": {
+      "@vercel/oidc": "4.0.9",
+      "minimatch": "11.0.9"
+    }
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.17",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.13.4",
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.1.4",
+    "autoprefixer": "^10.7.0",
+    "concurrently": "^10.0.7",
+    "happy-dom": "^21.0.4",
+    "postcss": "^8.5.33",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vite": "^7.3.8",
+    "vitest": "4.1.12"
+  }
+}

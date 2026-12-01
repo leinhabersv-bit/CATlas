@@ -1,0 +1,55 @@
+import React from 'react';
+import {ArrowUpRight, BookOpen, GraduationCap} from 'lucide-react';
+import {useApp} from '../context/AppContext.js';
+import {ExamTicketCard} from '../components/ExamTicketCard.js';
+
+export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compact?:boolean}) {
+  const {events,sourceReports,navigateTo}=useApp();
+  const isLms=source==='lms';
+  const page=isLms?'assignments':'quizzes';
+  const title=isLms?'LMS assignments':'VITOL quizzes';
+  const report=sourceReports[source];
+  const courses=report?.matchedCourses;
+  const assessments=events.filter(event=>event.origin===source)
+    .sort((a,b)=>(a.dueAt || a.startsOn || '').localeCompare(b.dueAt || b.startsOn || ''));
+  const visible=compact?assessments.slice(0,2):assessments;
+  const Icon=isLms?BookOpen:GraduationCap;
+
+  return <section aria-label={title} className={compact?'workspace-panel':'space-y-6'}>
+    <div className="workspace-section-heading">
+      <div className="flex items-center gap-3">
+        <span className={isLms?'workspace-icon is-lms':'workspace-icon is-vitol'}><Icon size={19} aria-hidden="true"/></span>
+        <div>
+          <p className="workspace-kicker">{isLms?'Moodle LMS':'VITOL'}</p>
+          {compact?<h2>{title}</h2>:<h1>{isLms?'Assignments':'Quizzes'}</h1>}
+        </div>
+      </div>
+      {compact
+        ? <button type="button" className="workspace-text-link" onClick={()=>navigateTo(page)}>View all <ArrowUpRight size={15}/></button>
+        : <button type="button" className="workspace-text-link" onClick={()=>navigateTo('sources')}>Source settings <ArrowUpRight size={15}/></button>}
+    </div>
+
+    {report?.lastErrorMessage && <p className="workspace-note" role="status">{report.lastErrorMessage}</p>}
+    {visible.length ? <div className="space-y-3">
+      {!compact && <h2 className="font-semibold">Dated {page}</h2>}
+      {visible.map(event=><ExamTicketCard key={event.id} event={event} density={compact ? 'dashboard' : undefined}/>)}
+    </div> : !report?.lastErrorMessage && <p className="workspace-note">
+      {courses === undefined ? `Choose Sync → ${source.toUpperCase()} to check your courses.`
+        : courses.length ? isLms ? 'No upcoming assignments for the matched courses.' : 'No dated assessments were returned for the matched courses.'
+        : 'No enrolled courses could be matched to this VTOP timetable.'}
+    </p>}
+
+    {!!courses?.length && <div className="space-y-2">
+      <h3 className="workspace-kicker">Matched courses</h3>
+      <ul className={compact?'workspace-course-list':'workspace-course-list workspace-course-grid'}>
+        {(compact?courses.slice(0,2):courses).map(course=><li key={course.url}>
+          <a href={course.url} target="_blank" rel="noreferrer">
+            <span><strong>{course.courseCode}</strong>{course.courseTitle && ` · ${course.courseTitle}`}</span>
+            <ArrowUpRight size={15} aria-hidden="true"/>
+          </a>
+          {course.faculty && <p>{course.faculty}</p>}
+        </li>)}
+      </ul>
+    </div>}
+  </section>;
+}

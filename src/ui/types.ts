@@ -1,0 +1,70 @@
+import { 
+  CanonicalEvent, 
+  EventFieldChange, 
+  NotificationRecord, 
+  SourceHealth 
+} from '../domain/types.js';
+
+export interface AppUser {
+  id: string;
+  studentId: string;
+  name: string;
+  vtopConnected: boolean;
+}
+
+export type ScreenId = 
+  | 'landing'
+  | 'not-found'
+  | 'onboarding'
+  | 'dashboard'
+  | 'exams'
+  | 'assignments'
+  | 'quizzes'
+  | 'calendar'
+  | 'exam-detail'
+  | 'updates'
+  | 'sources'
+  | 'rooms'
+  | 'room-detail'
+  | 'new-deadline'
+  | 'invite'
+  | 'help'
+  | 'settings';
+
+export type { ClassRoom, RoomDeadline } from '../domain/classrooms.js';
+
+export interface UserPreferences {
+  theme: 'dark' | 'light' | 'system';
+  quietHoursEnabled: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  urgentShiftBypass: boolean;
+  lockScreenMasking: boolean;
+  inboxAlerts: boolean;
+  webPushAlerts: boolean;
+  emailDigest: boolean;
+}
+
+export interface SourceStatusReport {
+  matchedCourses?: import('../connectors/types.js').MatchedPortalCourse[];
+  credentialsVerified?:boolean;
+  visibleExamCount?: number;
+  visibleSeatingCount?: number;
+  registeredClassCount?: number;
+  registrationVerified?: boolean;
+  semesterId?: string;
+  semesters?: Array<{id:string;label:string}>;
+  seatingCount?: number;
+  source: 'vtop' | 'lms' | 'vitol';
+  displayName: string;
+  host: string;
+  connectionMethod: 'attended_session' | 'moodle_api' | 'unconfigured';
+  status: 'live_synced' | 'connected' | 'unconfigured' | 'auth_required' | 'degraded';
+  isConfigured: boolean;
+  lastAttemptAt?: string;
+  lastSuccessfulSyncAt?: string;
+  lastErrorMessage?: string;
+  itemsDetected: number;
+}
+
+export { CanonicalEvent, EventFieldChange, NotificationRecord, SourceHealth };

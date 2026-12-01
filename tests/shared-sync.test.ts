@@ -1,0 +1,334 @@
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {PGlite} from '@electric-sql/pglite';
+import type {Pool} from 'pg';
+import type {Server} from 'node:http';
+import {randomBytes} from 'node:crypto';
+import {app, runQueuedSync} from '../src/server.js';
+import * as persistence from '../src/persistence/sharedStorage.js';
+import {SharedStorage, sessionKey} from '../src/persistence/sharedStorage.js';
+import * as vtopAuth from '../src/connectors/vtop/vtopAuth.js';
+import {VtopConnector} from '../src/connectors/vtop/vtopConnector.js';
+import {EventNormalizer} from '../src/adapters/normalizer.js';
+import vercelBackend from '../api/backend.js';
+
+let db: PGlite;
+let storage: SharedStorage;
+let secondInstance: SharedStorage;
+let server: Server;
+let base: string;
+
+function poolFor(database: PGlite) {
+  // PGlite runs the actual SQL engine in-process on one connection. Multiplex
+  // standalone queries and transactions without interleaving their commands.
+  let tail = Promise.resolve();
+  async function acquire() {
+    const previous = tail;
+    let free!: ()=>void;
+    tail = new Promise(resolve=>{free=resolve;});
+    await previous;
+    return free;
+  }
+  const query = async (sql:string, values?:unknown[]) => {
+    const res = await database.query(sql, values);
+    return {...res,rowCount:res.affectedRows || res.rows.length};
+  };
+  return {
+    async query(sql:string, values?:unknown[]) {
+      const release = await acquire();
+      try {return await query(sql,values);} finally {release();}
+    },
+    async connect() {return {query,release:await acquire()};},
+  } as Pick<Pool,'connect'|'query'>;
+}
+
+beforeAll(async ()=>{
+  db = new PGlite();
+  const pool = poolFor(db);
+  const key = randomBytes(32);
+  storage = new SharedStorage(pool,key);
+  secondInstance = new SharedStorage(pool,key);
+  await storage.ready();
+  server = app.listen(0,'127.0.0.1');
+  server.removeAllListeners('request');
+  server.on('request',(req,res)=>req.url?.startsWith('/api/backend?') ? vercelBackend(req,res) : app(req,res));
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  base = 'http://127.0.0.1:' + (server.address() as {port:number}).port;
+}, 20000);
+
+beforeEach(async ()=>{
+  await db.exec('TRUNCATE catalyst_jobs, catalyst_sessions, catalyst_students, catalyst_captcha');
+  vi.spyOn(persistence,'sharedStorage').mockReturnValue(storage);
+  vi.stubEnv('CATALYST_LOCAL_WORKER','true');
+  vi.stubEnv('CATALYST_ALLOW_DAILY_SYNC','true');
+  vi.stubEnv('CRON_SECRET','synthetic-cron-secret');
+});
+
+afterEach(()=>{
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+afterAll(async ()=>{
+  server?.closeAllConnections();
+  if (server) await new Promise<void>(resolve=>server.close(()=>resolve()));
+  await db?.close();
+});
+
+function request(route:string, cookie?:string, init:RequestInit={}) {
+  return fetch(base+route,{
+    ...init,headers:{...(cookie ? {Cookie:cookie} : {}),...init.headers},
+  });
+}
+const post = (body:unknown):RequestInit=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const future = ()=>Date.now()+3600000;
+
+describe('Shared PostgreSQL and queued sync',()=>{
+  it('shares classroom data across storage instances without exposing personal events or member IDs',async()=>{
+    const leader = {studentId:'LEADER_FIXTURE',name:'Fictional Leader'};
+    const member = {studentId:'MEMBER_FIXTURE',name:'Fictional Member'};
+    const outsider = {studentId:'OUTSIDER_FIXTURE',name:'Fictional Outsider'};
+    const roomId = (await storage.classrooms.apply(leader,{type:'create',name:'Sample Class',courseCode:'TEST1001'}))!;
+    const created = (await secondInstance.classrooms.snapshot(leader.studentId)).rooms[0]!;
+    expect(created).toMatchObject({id:roomId,name:'Sample Class',userRole:'cr'});
+    const joining = {type:'join',token:created.inviteToken} as const;
+    await Promise.all([storage.classrooms.apply(member,joining),secondInstance.classrooms.apply(member,joining)]);
+    const event = {title:'Fictional class project',kind:'project',date:'2026-12-03',time:'16:30'} as const;
+    await expect(storage.classrooms.apply(outsider,{type:'add',roomId,event})).rejects.toMatchObject({status:404});
+    const joined = (await storage.classrooms.snapshot(member.studentId)).rooms[0]!;
+    expect(joined).toMatchObject({memberCount:2,userRole:'member'});
+    expect(JSON.stringify(joined)).not.toMatch(/LEADER_FIXTURE|MEMBER_FIXTURE/);
+    const memberId = joined.members.find(person => person.role==='member')!.id;
+    const deletion = {type:'delete',roomId,name:created.name} as const;
+    await expect(storage.classrooms.apply(member,deletion)).rejects.toMatchObject({status:403});
+    await expect(storage.classrooms.apply(outsider,deletion)).rejects.toMatchObject({status:404});
+    await expect(storage.classrooms.apply(member,{type:'role',roomId,memberId,role:'moderator'})).rejects.toMatchObject({status:403});
+    await storage.classrooms.apply(member,{type:'add',roomId,event:{...event,title:'Fictional suggestion'}});
+    expect((await storage.classrooms.snapshot(leader.studentId)).rooms[0]?.deadlines).toHaveLength(0);
+    await storage.classrooms.apply(leader,{type:'role',roomId,memberId,role:'moderator'});
+    await Promise.all([
+      storage.classrooms.apply(leader,{type:'add',roomId,event}),
+      secondInstance.classrooms.apply(member,{type:'add',roomId,event:{...event,title:'Helper reminder'}}),
+    ]);
+    await secondInstance.classrooms.apply(member,{type:'personal-add',event:{...event,title:'Private event'}});
+    const seen = await secondInstance.classrooms.snapshot(leader.studentId);
+    expect(seen.personalEvents).toEqual([]);
+    expect(seen.rooms[0]?.deadlines.map(item=>item.title).sort()).toEqual(['Fictional class project','Helper reminder']);
+    expect(seen.rooms[0]?.moderationQueue).toHaveLength(1);
+    const project = seen.rooms[0]!.deadlines.find(item=>item.title===event.title)!;
+    const reschedule = {type:'edit',roomId,eventId:project.id,revision:0,event:{...event,date:'2026-12-04'}} as const;
+    await expect(storage.classrooms.apply(outsider,reschedule)).rejects.toMatchObject({status:404});
+    await secondInstance.classrooms.apply(member,reschedule);
+    await expect(storage.classrooms.apply(leader,reschedule)).rejects.toMatchObject({status:409});
+    const rescheduled = (await storage.classrooms.snapshot(leader.studentId)).rooms[0]?.deadlines.find(item=>item.id===project.id);
+    expect(rescheduled).toMatchObject({date:'2026-12-04',revision:1,rescheduledAt:expect.any(String)});
+    await storage.mutateRepository(leader.studentId,repo=>{
+      repo.setPlannerAlerts(leader.studentId,true);
+      repo.markPlannerAlertsRead(leader.studentId,['fixture-alert']);
+    });
+    const alertState = await secondInstance.getRepository(leader.studentId);
+    expect(alertState.plannerAlertsEnabled(leader.studentId)).toBe(true);
+    expect(alertState.plannerReadIds(leader.studentId)).toEqual(new Set(['fixture-alert']));
+    await storage.classrooms.apply(member,{type:'complete',roomId,eventId:project.id});
+    expect((await storage.classrooms.snapshot(member.studentId)).rooms[0]?.deadlines.find(item=>item.id===project.id)?.isCompleted).toBe(true);
+    expect((await storage.classrooms.snapshot(leader.studentId)).rooms[0]?.deadlines.find(item=>item.id===project.id)?.isCompleted).toBe(false);
+    expect((await storage.classrooms.snapshot(member.studentId)).personalEvents).toHaveLength(1);
+    expect(await storage.classrooms.snapshot(outsider.studentId)).toEqual({rooms:[],personalEvents:[]});
+    await expect(secondInstance.classrooms.apply(member,deletion)).rejects.toMatchObject({status:403});
+    await expect(storage.classrooms.apply(leader,{...deletion,name:'Wrong group name'})).rejects.toMatchObject({status:400});
+    expect((await storage.classrooms.snapshot(member.studentId)).rooms[0]?.deadlines).toHaveLength(2);
+    await storage.classrooms.apply(leader,deletion);
+    expect((await secondInstance.classrooms.snapshot(leader.studentId)).rooms).toEqual([]);
+    expect(await secondInstance.classrooms.snapshot(member.studentId)).toMatchObject({
+      rooms:[], personalEvents:[{title:'Private event'}],
+    });
+    await expect(secondInstance.classrooms.apply(outsider,joining)).rejects.toMatchObject({status:404});
+  });
+
+  it('uses encrypted expiring login state across independent storage instances and consumes it exactly once',async()=>{
+    await storage.putCaptcha('one-attempt',{cookies:['private-fixture-cookie'],csrf:'private-fixture-CSRF'},future());
+    const raw = await db.query<{payload:string}>('SELECT payload FROM catalyst_captcha');
+    expect(raw.rows[0]?.payload).not.toContain('private-fixture');
+    const results = await Promise.all([storage.takeCaptcha('one-attempt'),secondInstance.takeCaptcha('one-attempt')]);
+    expect(results.filter(Boolean)).toEqual([{cookies:['private-fixture-cookie'],csrf:'private-fixture-CSRF'}]);
+    await storage.putCaptcha('expired',{csrf:'expired-fixture'},Date.now()-1);
+    expect(await secondInstance.takeCaptcha('expired')).toBeUndefined();
+  });
+
+  it('deduplicates jobs, respects the global lease cap and rejects stale commits after logout',async()=>{
+    await storage.createSession('fixture-session','a',{secret:'sentinel-cookie'},future());
+    const [first,duplicate] = await Promise.all([
+      storage.reserveJob('a','fixture-session','vtop'),
+      secondInstance.reserveJob('a','fixture-session','lms'),
+    ]);
+    expect(first.id).toBe(duplicate.id);
+    const claimed = await storage.claimJob(first.id);
+    expect(claimed).toMatchObject({status:'running',attempts:1});
+    expect(await secondInstance.claimJob(first.id)).toBe('busy');
+
+    for (const owner of ['b','c','d']) {
+      const job = await storage.reserveJob(owner,'other-session','vtop');
+      expect(await storage.claimJob(job.id)).toMatchObject({status:'running'});
+    }
+    const waiting = await storage.reserveJob('e','other-session','vtop');
+    expect(await secondInstance.claimJob(waiting.id)).toBe('busy');
+    expect(await secondInstance.jobForOwner(first.id,'b')).toBeUndefined();
+
+    await secondInstance.deleteSession('fixture-session');
+    await storage.finishJob(claimed as Exclude<typeof claimed,string|undefined>,'succeeded','done',{
+      revision:0,session:{secret:'rotated'},edit:()=>{throw new Error('Revoked sync must not write');},
+    });
+    expect(await storage.jobForOwner(first.id,'a')).toMatchObject({status:'auth_required'});
+  });
+
+  it('selects only opted-in students with valid sessions for one daily job',async()=>{
+    for (const owner of ['yes','no','expired']) {
+      await storage.createSession(owner,owner,{owner},owner === 'expired' ? Date.now()-500 : future());
+    }
+    await storage.setDaily('yes',true);
+    await storage.setDaily('expired',true);
+    expect(await storage.dailyBatch('2026-11-21')).toEqual([{owner:'yes',id:'yes'}]);
+    const job = await storage.reserveJob('yes','yes','all',undefined,'2026-11-21');
+    expect(await secondInstance.dailyBatch('2026-11-21')).toEqual([]);
+    expect((await secondInstance.reserveJob('yes','yes','all',undefined,'2026-11-21')).id).toBe(job.id);
+    expect((await request('/api/internal/daily-sync')).status).toBe(401);
+  });
+
+  it('revokes the account and pending CAPTCHA on logout and requires fresh credentials', async () => {
+    vi.stubEnv('CATALYST_LOCAL_WORKER','false');
+    const fixture = {cookies:['private-fixture'], csrf:'csrf-fixture', createdAt:Date.now()};
+    const credentials = {username:'SAMPLE', password:'fictional-password', captchaStr:'MANUAL'};
+    const authenticate = vi.spyOn(vtopAuth,'authenticateVtop').mockImplementation(async (id,_student,_pw,_captcha,take)=>{
+      if (!await take?.(id)) return {success:false,error:'SESSION_EXPIRED'};
+      return {success:true,studentId:'STUDENT_TEST',authorizedID:'server-fixture',cookies:'upstream=private',csrf:'private-csrf'};
+    });
+    const signIn = (id:string, password = credentials.password) => request('/api/sources/vtop/login',
+      'catalyst_login='+id, post({...credentials,sessionId:id,password}));
+
+    await storage.putCaptcha('first-attempt',fixture,future());
+    const dayMs = 24 * 60 * 60 * 1000;
+    const signedInAt = Date.now() - 2 * dayMs;
+    const clock = vi.spyOn(Date,'now').mockReturnValue(signedInAt);
+    const initial = await signIn('first-attempt').finally(() => clock.mockRestore());
+    expect(initial.status).toBe(200);
+    const sessionCookie = initial.headers.getSetCookie()[0]!;
+    expect(sessionCookie).toContain('Max-Age=2592000');
+    const session = sessionCookie.split(';')[0]!;
+    const key = sessionKey(session.split('=')[1]!);
+    const saved = await secondInstance.readSession(key);
+    expect(saved).toBeDefined();
+    expect(JSON.stringify(saved)).not.toContain(credentials.password);
+    const {rows} = await db.query<{expires_at:Date}>('SELECT expires_at FROM catalyst_sessions WHERE id=$1',[key]);
+    expect(new Date(rows[0]!.expires_at).getTime()).toBe(signedInAt + 30 * dayMs);
+    const earlierExpiry = future();
+    await db.query('UPDATE catalyst_sessions SET expires_at=$2 WHERE id=$1',[key,new Date(earlierExpiry)]);
+    const workspace = await request('/api/workspace',session);
+    expect(workspace.status).toBe(200);
+    const workspaceData = await workspace.json();
+    expect(workspaceData.expiresAt).toBe(earlierExpiry);
+    expect(workspaceData.syncJob).toBeUndefined();
+    const retry = await request('/api/sources/sync',session,post({source:'vtop'}));
+    expect(retry.status).toBe(503);
+    expect((await (await request('/api/workspace',session)).json()).syncJob).toBeUndefined();
+
+    await storage.putCaptcha('old-attempt',fixture,future());
+    const logout = await request('/api/sources/vtop/logout',session+'; catalyst_login=old-attempt',{method:'POST'});
+    expect(logout.status).toBe(200);
+    expect(logout.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/catalyst_session=; Path=\/;.*Max-Age=0/),
+      expect.stringMatching(/catalyst_login=; Path=\/api\/sources\/vtop;.*Max-Age=0/),
+    ]);
+    expect(await secondInstance.readSession(key)).toBeUndefined();
+    expect((await request('/api/workspace',session)).status).toBe(401);
+    expect((await signIn('old-attempt')).status).toBe(401);
+
+    await storage.putCaptcha('new-attempt',fixture,future());
+    authenticate.mockClear();
+    expect((await signIn('new-attempt','')).status).toBe(400);
+    expect(authenticate).not.toHaveBeenCalled();
+    expect((await signIn('new-attempt')).status).toBe(200);
+  });
+
+  it('serves a dashboard burst from saved records while a worker waits for the portal',async()=>{
+    const event = EventNormalizer.normalizeExam({sourceEventId:'fictional-event',courseCode:'TEST1001',examDate:'2099-12-12'},'STUDENT_TEST');
+    let release!:()=>void;
+    const upstream = new Promise<void>(resolve=>{release=resolve;});
+    const sync = vi.spyOn(VtopConnector.prototype,'sync').mockImplementation(async () => {
+      await upstream;
+      return {source:'vtop',success:true,items:[],normalizedEvents:[event],
+        isPartial:false,sourceStatus:'live_synced',connectionMethod:'attended_session',fetchedAt:new Date().toISOString()};
+    });
+    await storage.putCaptcha('browser-attempt',{cookies:['private-fixture'],csrf:'csrf-fixture',createdAt:Date.now()},future());
+    vi.spyOn(vtopAuth,'authenticateVtop').mockImplementation(async (id,_student,_pw,_captcha,take)=>{
+      if (!await take?.(id)) return {success:false,error:'SESSION_EXPIRED'};
+      return {success:true,studentId:'STUDENT_TEST',authorizedID:'server-fixture',cookies:'upstream=private',csrf:'private-csrf'};
+    });
+
+    const response = await request('/api/sources/vtop/login','catalyst_login=browser-attempt',
+      post({sessionId:'browser-attempt',username:'SAMPLE',password:'fictional-password',captchaStr:'MANUAL'}));
+    expect(response.status).toBe(200);
+    const cookie = response.headers.getSetCookie()[0]!.split(';')[0]!;
+    const token = cookie.split('=')[1]!;
+    const data = await response.json();
+    expect(data).toMatchObject({success:true,syncJob:{status:'queued',source:'vtop'}});
+    expect(JSON.stringify(data)).not.toMatch(/fictional-password|server-fixture|private-csrf/);
+    const id = data.syncJob.id;
+    await vi.waitFor(()=>expect(sync).toHaveBeenCalledTimes(1));
+    await storage.mutateRepository('STUDENT_TEST',repo=>repo.saveEvent(event));
+    const saved = (await secondInstance.readSession<{user:{id:string;studentId:string;name:string}}>(sessionKey(token)))!;
+    const secondToken = 'other-fictional-session';
+    await storage.createSession(sessionKey(secondToken),'OTHER_TEST',
+      {...saved.state,user:{id:'other',studentId:'OTHER_TEST',name:'Other Student'}},future());
+    const otherCookie = 'catalyst_session=' + secondToken;
+    const requests = await Promise.all(Array.from({length:48},(_,index)=>request('/api/workspace',index % 2 ? otherCookie : cookie)));
+    expect(requests.every(item=>item.status===200)).toBe(true);
+    const inFlight = await Promise.all(requests.map(item=>item.json()));
+    for (const [index, item] of inFlight.entries()) {
+      expect(item.events.map((entry:{id:string})=>entry.id)).toEqual(index % 2 ? [] : [event.id]);
+      expect(item.user.studentId).toBe(index % 2 ? 'OTHER_TEST' : 'STUDENT_TEST');
+      expect(item.syncJob?.id).toBe(index % 2 ? undefined : id);
+      expect(JSON.stringify(item)).not.toMatch(/server-fixture|private-csrf|upstream=private/);
+    }
+    const duplicate = await request('/api/sources/sync',cookie,post({source:'vtop'}));
+    expect(duplicate.status).toBe(202);
+    expect((await duplicate.json()).job.id).toBe(id);
+    expect((await request('/api/sources/sync/'+id)).status).toBe(401);
+    expect((await request('/api/sources/sync/'+id,otherCookie)).status).toBe(404);
+    const encrypted = await db.query<{payload:string}>('SELECT payload FROM catalyst_sessions');
+    expect(encrypted.rows[0]?.payload).not.toMatch(/fictional-password|server-fixture|private-csrf/);
+    expect(await secondInstance.readSession(sessionKey(token))).toBeDefined();
+    const viaVercel = await request('/api/backend?__catalystRoute=auth/session',cookie);
+    expect(await viaVercel.json()).toMatchObject({authenticated:true});
+
+    vi.spyOn(storage,'finishJob').mockRejectedValueOnce(new Error('Temporary database outage'));
+    release();
+    await vi.waitFor(async()=>{
+      expect((await (await request('/api/sources/sync/'+id,cookie)).json()).job).toMatchObject({
+        status:'queued',message:'CATalystCC was temporarily unavailable. Retrying.',
+      });
+    });
+    await vi.waitFor(async()=>{
+      expect((await (await request('/api/sources/sync/'+id,cookie)).json()).job.status).toBe('succeeded');
+    },{timeout:4000});
+    const synced = await (await request('/api/workspace',cookie)).json();
+    expect(synced.events).toHaveLength(1);
+    expect(synced.syncJob).toBeUndefined();
+    expect((await (await request('/api/workspace',otherCookie)).json()).events).toEqual([]);
+    expect((await secondInstance.getRepository('STUDENT_TEST')).getAllEvents()).toHaveLength(1);
+    expect((await secondInstance.getRepository('OTHER_TEST')).getAllEvents()).toHaveLength(0);
+    await runQueuedSync({id});
+    expect(sync).toHaveBeenCalledTimes(2);
+
+    const accountLookup = vi.spyOn(VtopConnector.prototype,'fetchPortalAccount');
+    expect((await request('/api/sources/daily-sync',cookie,post({enabled:true}))).status).toBe(200);
+    const cron = {headers:{Authorization:'Bearer synthetic-cron-secret'}};
+    expect((await (await request('/api/internal/daily-sync',undefined,cron)).json()).queued).toBe(1);
+    await vi.waitFor(async()=>{
+      const {rows} = await db.query<{status:string}>("SELECT status FROM catalyst_jobs WHERE daily_day IS NOT NULL");
+      expect(rows[0]?.status).toBe('auth_required'); // LMS and VITOL were disconnected.
+    },{timeout:4000});
+    expect(sync).toHaveBeenCalledTimes(3);
+    expect(accountLookup).not.toHaveBeenCalled();
+    expect((await (await request('/api/internal/daily-sync',undefined,cron)).json()).queued).toBe(0);
+    expect((await secondInstance.getRepository('STUDENT_TEST')).getAllEvents()).toHaveLength(1);
+  });
+});

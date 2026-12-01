@@ -1,0 +1,42 @@
+import {describe,expect,it} from 'vitest';
+import {matchCourses} from '../src/connectors/moodle/matchCourses.js';
+import {VtopParser} from '../src/connectors/vtop/vtopParser.js';
+
+describe('Moodle courses matched to a personal VTOP timetable', () => {
+  const timetable = VtopParser.parseRegistrations(`<table>
+    <tr><th>Course</th><th>Class Id</th><th>Faculty Details</th></tr>
+    <tr><td>TEST1001 - Synthetic Programming</td><td>CH001</td><td>9001 - Iris Example - School</td></tr>
+    <tr><td>TEST1001 - Synthetic Programming</td><td>CH002</td><td>9002 - Nila Sample - School</td></tr>
+    <tr><td>TEST2000 - Synthetic Computing</td><td>CH003</td><td>9001 - Iris Example - School</td></tr>
+  </table>`);
+  it('uses faculty to distinguish sections and accepts a course title where its code is absent', () => {
+    const matches = matchCourses([
+      {id:1, fullname:'TEST1001', shortname:'Section one', summary:'Instructor: Iris Example'},
+      {id:2, fullname:'Synthetic Programming', shortname:'Section two', summary:'Instructor: Nila Sample'},
+      {id:3, fullname:'Unrelated subject', shortname:'OTHER', summary:'Instructor: Iris Example'},
+    ], timetable);
+    expect([...matches].map(([id,row])=>[id,row.classId])).toEqual([[1,'CH001'],[2,'CH002']]);
+  });
+  it('does not guess between equivalent Moodle shells or timetable sections', () => {
+    expect(matchCourses([
+      {id:1, fullname:'TEST2000', shortname:'A'},
+      {id:2, fullname:'TEST2000', shortname:'B'},
+      {id:3, fullname:'TEST1001', shortname:'C'},
+    ], timetable).size).toBe(0);
+  });
+  it('requires LMS to confirm the faculty assigned on the personal timetable', () => {
+    const matches = matchCourses([
+      {id:1, fullname:'TEST1001', shortname:'A', teachers:'Teacher: Another Faculty\nEditing teacher: Iris Example'},
+      {id:2, fullname:'TEST1001 CH001', shortname:'B', teachers:'Teacher: Iris Example Smith'},
+      {id:3, fullname:'TEST1001 CH001', shortname:'C', summary:'Instructor: Iris Example'},
+      {id:4, fullname:'TEST2000', shortname:'D', teachers:'Teacher: Nila Sample'},
+    ], [timetable[0]!, timetable[2]!], true);
+    expect([...matches].map(([id, row]) => [id, row.faculty])).toEqual([[1, '9001 - Iris Example - School']]);
+  });
+  it('links a single Moodle course to both registered sections when Moodle confirms their shared teacher',()=>{
+    const sections = [{...timetable[0]!}, {...timetable[0]!,classId:'CH004'}];
+    const course = {id:1, fullname:'TEST1001', shortname:'Synthetic course', teachers:'Teacher: Iris Example'};
+    expect(matchCourses([course],sections).get(1)?.classId).toBe('CH001 / CH004');
+    expect(matchCourses([course,{...course,id:2}],sections).size).toBe(0);
+  });
+});

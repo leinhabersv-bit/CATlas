@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CATalyst — Exam Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #eef1f7;
+    --surface: #ffffff;
+    --surface-2: #f6f8fc;
+    --ink: #14203b;
+    --ink-2: #4a5774;
+    --ink-3: #7b87a1;
+    --line: #dde3ee;
+    --brand: #2f4bd8;
+    --brand-soft: #e6eaff;
+    --ok: #12805c;     --ok-soft: #dcf5ea;
+    --warn: #b45309;   --warn-soft: #fdf0d2;
+    --bad: #c0302f;    --bad-soft: #fde3e2;
+    --muted-soft: #e9ecf4;
+    --vtop: #2f6fed;   --lms: #d9822b;   --vitol: #8a4fd6;
+    --shadow: 0 1px 2px rgba(20,32,59,.06), 0 8px 24px -12px rgba(20,32,59,.18);
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c1222;
+      --surface: #151d33;
+      --surface-2: #1a2440;
+      --ink: #eaf0ff;
+      --ink-2: #aab6d3;
+      --ink-3: #7886a8;
+      --line: #263250;
+      --brand: #8aa0ff;
+      --brand-soft: #222f63;
+      --ok: #4fd1a0;   --ok-soft: #12382f;
+      --warn: #f2b85c; --warn-soft: #3b2c10;
+      --bad: #ff8b87;  --bad-soft: #43191b;
+      --muted-soft: #222c47;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 28px -14px rgba(0,0,0,.6);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font-family: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    padding-bottom: 72px;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+
+  /* Header */
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .bar {
+    max-width: 960px; margin: 0 auto; padding: 14px 20px;
+    display: flex; flex-wrap: wrap; gap: 12px 20px;
+    justify-content: space-between; align-items: center;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: var(--ink); color: var(--bg);
+    display: grid; place-items: center;
+    font-weight: 800; font-size: 1.05rem; letter-spacing: -.04em;
+  }
+  .brand h1 { font-size: 1.2rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+  .brand small { display: block; font-size: .78rem; color: var(--ink-3); font-weight: 500; }
+  .health-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .health-pill {
+    display: flex; align-items: center; gap: 8px;
+    padding: 5px 12px 5px 10px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--line);
+    font-size: .8rem; color: var(--ink-2);
+  }
+  .health-pill strong { color: var(--ink); font-weight: 700; font-size: .78rem; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dot-green  { background: var(--ok);   box-shadow: 0 0 0 3px var(--ok-soft); }
+  .dot-yellow { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+  .dot-red    { background: var(--bad);  box-shadow: 0 0 0 3px var(--bad-soft); }
+
+  .container { max-width: 960px; margin: 0 auto; padding: 24px 20px 0; }
+
+  /* Simulator (quiet, collapsible) */
+  .sim-panel {
+    background: var(--surface); border: 1px dashed var(--line);
+    border-radius: var(--radius); margin-bottom: 28px;
+  }
+  .sim-panel summary {
+    list-style: none; cursor: pointer; padding: 14px 18px;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    font-weight: 600; font-size: .92rem;
+  }
+  .sim-panel summary::-webkit-details-marker { display: none; }
+  .sim-panel summary span { font-weight: 500; font-size: .8rem; color: var(--ink-3); }
+  .sim-panel summary::after {
+    content: ""; width: 8px; height: 8px; flex: none; margin-left: auto;
+    border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3);
+    transform: rotate(45deg); transition: transform .2s;
+  }
+  .sim-panel[open] summary::after { transform: rotate(-135deg); }
+  .sim-body { padding: 0 18px 18px; }
+  .sim-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn {
+    background: var(--surface-2); border: 1px solid var(--line);
+    padding: 8px 14px; border-radius: 10px;
+    font-size: .84rem; font-weight: 600; color: var(--ink);
+    transition: background .15s, border-color .15s;
+  }
+  .btn:hover { border-color: var(--ink-3); }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  @media (prefers-color-scheme: dark) { .btn-primary { color: #0c1222; } }
+  .btn-primary:hover { filter: brightness(1.08); border-color: var(--brand); }
+  .btn-warning { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+  .btn-danger { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+  .sim-message {
+    margin-top: 12px; padding: 9px 12px; border-radius: 10px;
+    background: var(--brand-soft); color: var(--brand);
+    font-size: .85rem; font-weight: 500; display: none;
+  }
+
+  /* Tabs */
+  .nav-tabs {
+    display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 24px;
+    background: var(--muted-soft); border-radius: 12px; max-width: 100%; overflow-x: auto;
+  }
+  .tab-btn {
+    background: none; border: none; white-space: nowrap;
+    padding: 8px 16px; border-radius: 9px;
+    font-size: .9rem; font-weight: 600; color: var(--ink-2);
+    transition: background .15s, color .15s;
+  }
+  .tab-btn:hover { color: var(--ink); }
+  .tab-btn.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(20,32,59,.12); }
+
+  /* Exam ticket */
+  .event-card {
+    --stripe: var(--ok);
+    display: grid; grid-template-columns: 112px 1fr;
+    background: var(--surface); border-radius: var(--radius);
+    box-shadow: var(--shadow); margin-bottom: 18px; overflow: hidden;
+    border: 1px solid var(--line);
+  }
+  .event-card.is-changed { --stripe: var(--warn); }
+  .event-card.is-cancelled { --stripe: var(--bad); }
+  .event-card.is-missing { --stripe: var(--vitol); }
+  .stub {
+    position: relative; padding: 20px 12px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    background: var(--surface-2);
+    border-right: 2px dashed var(--line);
+  }
+  .stub::before, .stub::after {
+    content: ""; position: absolute; right: -9px; width: 16px; height: 16px;
+    border-radius: 50%; background: var(--bg); border: 1px solid var(--line);
+  }
+  .stub::before { top: -9px; }
+  .stub::after { bottom: -9px; }
+  .stub .day { font-size: 2.6rem; font-weight: 800; letter-spacing: -.05em; line-height: 1; }
+  .stub .mon { font-size: .95rem; font-weight: 700; color: var(--stripe); margin-top: 4px; }
+  .stub .wk { font-size: .78rem; color: var(--ink-3); font-weight: 500; }
+  .stub .raw { font-size: .95rem; font-weight: 700; line-height: 1.3; }
+  .ticket { padding: 18px 22px 20px; min-width: 0; }
+  .event-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: .76rem; font-weight: 600; color: var(--ink-2);
+    background: var(--muted-soft); padding: 3px 10px 3px 8px; border-radius: 999px;
+  }
+  .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--ink-3)); }
+  .chip.plain { padding-left: 10px; }
+  .event-title { font-size: 1.3rem; font-weight: 800; letter-spacing: -.025em; line-height: 1.2; }
+  .is-cancelled .event-title { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--ink-3); }
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    font-size: .8rem; font-weight: 700; padding: 5px 11px; border-radius: 8px;
+  }
+  .status-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .status-scheduled { background: var(--ok-soft); color: var(--ok); }
+  .status-rescheduled { background: var(--warn-soft); color: var(--warn); }
+  .status-cancelled { background: var(--bad-soft); color: var(--bad); }
+  .status-missing { background: var(--brand-soft); color: var(--brand); }
+  .event-meta {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px 24px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line);
+  }
+  .meta-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .meta-label { font-size: .8rem; color: var(--ink-3); font-weight: 500; }
+  .meta-val { font-size: .95rem; font-weight: 600; overflow-wrap: anywhere; }
+  .meta-val .sub { display: block; font-weight: 500; font-size: .84rem; color: var(--ink-2); }
+
+  /* Updates table */
+  .table-container {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); box-shadow: var(--shadow); overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; text-align: left; min-width: 640px; }
+  th {
+    background: var(--surface-2); padding: 12px 18px; color: var(--ink-3);
+    font-weight: 600; font-size: .82rem; border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  td { padding: 14px 18px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  .old-val { color: var(--bad); background: var(--bad-soft); padding: 2px 8px; border-radius: 6px; text-decoration: line-through; text-decoration-thickness: 1px; }
+  .new-val { color: var(--ok); background: var(--ok-soft); padding: 2px 8px; border-radius: 6px; font-weight: 700; }
+  .diff-pill { font-size: .82rem; font-weight: 600; background: var(--brand-soft); color: var(--brand); padding: 3px 10px; border-radius: 999px; }
+  .empty { text-align: center; color: var(--ink-3); padding: 36px 16px; font-size: .95rem; }
+
+  /* Notifications */
+  .notif-card {
+    --c: var(--brand);
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px 20px 16px 22px; margin-bottom: 12px;
+    position: relative; box-shadow: var(--shadow);
+  }
+  .notif-card::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px; border-radius: 0 4px 4px 0; background: var(--c); }
+  .notif-card.rescheduled { --c: var(--warn); }
+  .notif-card.cancelled { --c: var(--bad); }
+  .notif-header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+  .notif-title { font-weight: 700; font-size: 1rem; }
+  .notif-time { font-size: .8rem; color: var(--ink-3); white-space: nowrap; }
+  .notif-body { font-size: .92rem; color: var(--ink-2); max-width: 70ch; }
+  .notif-foot { margin-top: 10px; font-size: .78rem; color: var(--ink-3); overflow-wrap: anywhere; }
+
+  @media (max-width: 560px) {
+    .event-card { grid-template-columns: 1fr; }
+    .stub {
+      flex-direction: row; gap: 10px; justify-content: flex-start; padding: 12px 18px;
+      border-right: none; border-bottom: 2px dashed var(--line);
+    }
+    .stub::before, .stub::after { display: none; }
+    .stub .day { font-size: 1.8rem; }
+    .stub .mon, .stub .wk { margin: 0; }
+    .ticket { padding: 16px 18px 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+  <header>
+    <div class="bar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">C</div>
+        <div>
+          <h1>CATalyst</h1>
+          <small>Exam tracker &middot; Stage 1 prototype</small>
+        </div>
+      </div>
+      <div class="health-bar" id="healthBar" aria-label="Sync status">
+        <div class="health-pill"><span class="dot dot-green" id="vtopDot"></span><span>VTOP <strong id="vtopStatus">Synced</strong></span></div>
+        <div class="health-pill"><span class="dot dot-green" id="lmsDot"></span><span>LMS <strong id="lmsStatus">Synced</strong></span></div>
+        <div class="health-pill"><span class="dot dot-green" id="vitolDot"></span><span>VITOL <strong id="vitolStatus">Synced</strong></span></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+
+    <details class="sim-panel">
+      <summary>Development simulator <span>Trigger upstream changes</span></summary>
+      <div class="sim-body">
+        <div class="sim-actions">
+          <button class="btn btn-primary" onclick="triggerSimulation('reschedule')">Reschedule exam (v2)</button>
+          <button class="btn" onclick="triggerSimulation('duplicate')">Duplicate sync</button>
+          <button class="btn btn-warning" onclick="triggerSimulation('failure')">Simulate 504 failure</button>
+          <button class="btn" onclick="triggerSimulation('partial')">Simulate partial scrape</button>
+          <button class="btn btn-danger" onclick="triggerSimulation('cancel')">Official cancellation</button>
+          <button class="btn" onclick="triggerSimulation('reset')">Reset to baseline (v1)</button>
+        </div>
+        <div class="sim-message" id="simMsg" role="status"></div>
+      </div>
+    </details>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="tab-btn active" onclick="switchTab('calendar')" id="tabCalendar">Exam calendar</button>
+      <button class="tab-btn" onclick="switchTab('updates')" id="tabUpdates">Changes (<span id="updateCount">0</span>)</button>
+      <button class="tab-btn" onclick="switchTab('notifications')" id="tabNotifications">Notifications (<span id="notifCount">0</span>)</button>
+    </nav>
+
+    <section id="viewCalendar">
+      <div id="eventsList"><p class="empty">Loading your exam schedule…</p></div>
+    </section>
+
+    <section id="viewUpdates" style="display: none;">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Exam</th>
+              <th>Field</th>
+              <th>Before</th>
+              <th>After</th>
+              <th>Detected (IST)</th>
+            </tr>
+          </thead>
+          <tbody id="updatesTableBody">
+            <tr><td colspan="5" class="empty">No changes yet. Use the simulator above to reschedule an exam.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="viewNotifications" style="display: none;">
+      <div id="notificationsList"><p class="empty">Loading notifications…</p></div>
+    </section>
+
+  </div>
+
+  <script>
+    let activeTab = 'calendar';
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('viewCalendar').style.display = tab === 'calendar' ? 'block' : 'none';
+      document.getElementById('viewUpdates').style.display = tab === 'updates' ? 'block' : 'none';
+      document.getElementById('viewNotifications').style.display = tab === 'notifications' ? 'block' : 'none';
+
+      if (tab === 'calendar') document.getElementById('tabCalendar').classList.add('active');
+      if (tab === 'updates') document.getElementById('tabUpdates').classList.add('active');
+      if (tab === 'notifications') document.getElementById('tabNotifications').classList.add('active');
+    }
+
+    async function fetchData() {
+      try {
+        const [evRes, upRes, notifRes, hlRes] = await Promise.all([
+          fetch('/api/events').then(r => r.json()),
+          fetch('/api/updates').then(r => r.json()),
+          fetch('/api/notifications').then(r => r.json()),
+          fetch('/api/health').then(r => r.json())
+        ]);
+
+        renderHealth(hlRes.health);
+        renderEvents(evRes.events);
+        renderUpdates(upRes.changes);
+        renderNotifications(notifRes.notifications);
+      } catch (err) {
+        console.error('Fetch error:', err);
+        document.getElementById('eventsList').innerHTML =
+          '<p class="empty">Couldn\u2019t load the schedule. Check that the API is running, then refresh.</p>';
+      }
+    }
+
+    function renderHealth(health) {
+      if (!health) return;
+      updatePill('vtop', health.vtop);
+      updatePill('lms', health.lms);
+      updatePill('vitol', health.vitol);
+    }
+
+    function updatePill(name, info) {
+      const dot = document.getElementById(`${name}Dot`);
+      const txt = document.getElementById(`${name}Status`);
+      if (!info) return;
+      const s = info.status || '';
+      txt.textContent = s.charAt(0).toUpperCase() + s.slice(1);
+      dot.className = 'dot';
+      if (s === 'synced') dot.classList.add('dot-green');
+      else if (s === 'partial') dot.classList.add('dot-yellow');
+      else dot.classList.add('dot-red');
+    }
+
+    function dateParts(e) {
+      const src = e.startsOn || e.dueAt;
+      const d = src ? new Date(src) : null;
+      if (!d || isNaN(d)) return { raw: src || 'TBD' };
+      return {
+        day: d.toLocaleDateString('en-IN', { day: '2-digit' }),
+        mon: d.toLocaleDateString('en-IN', { month: 'short' }),
+        wk: d.toLocaleDateString('en-IN', { weekday: 'long' })
+      };
+    }
+
+    function renderEvents(events) {
+      const container = document.getElementById('eventsList');
+      if (!events || events.length === 0) {
+        container.innerHTML = '<p class="empty">No exams on your calendar yet.</p>';
+        return;
+      }
+
+      container.innerHTML = events.map(e => {
+        let statusClass = 'status-scheduled', cardClass = '';
+        let statusText = `Scheduled (v${e.currentVersion})`;
+        if (e.status === 'cancelled') {
+          statusClass = 'status-cancelled'; cardClass = 'is-cancelled';
+          statusText = `Cancelled: ${e.cancellationReason || 'Upstream notice'}`;
+        } else if (e.currentVersion > 1) {
+          statusClass = 'status-rescheduled'; cardClass = 'is-changed';
+          statusText = `Rescheduled (v${e.currentVersion})`;
+        } else if (e.status === 'unconfirmed_missing') {
+          statusClass = 'status-missing'; cardClass = 'is-missing';
+          statusText = 'Missing upstream, unconfirmed';
+        }
+
+        const p = dateParts(e);
+        const stub = p.raw
+          ? `<div class="raw">${p.raw}</div>`
+          : `<div class="day">${p.day}</div><div><div class="mon">${p.mon}</div><div class="wk">${p.wk}</div></div>`;
+        const timeStr = e.startsAt
+          ? `${e.startsAt}<span class="sub">Report by ${e.reportingAt || 'TBD'}</span>`
+          : (e.dueAt ? new Date(e.dueAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'N/A');
+        const seat = e.seatNo
+          ? `Seat ${e.seatNo}${e.seatLocation ? `<span class="sub">${e.seatLocation}</span>` : ''}`
+          : '<span class="sub">No seat assigned</span>';
+
+        return `
+          <article class="event-card ${cardClass}">
+            <div class="stub">${stub}</div>
+            <div class="ticket">
+              <div class="event-header">
+                <div>
+                  <div class="chips">
+                    <span class="chip" style="--c:${getSourceColor(e.origin)}"><i></i>${e.origin.toUpperCase()}</span>
+                    <span class="chip plain">${e.kind}</span>
+                    <span class="chip plain">${e.provenance}</span>
+                  </div>
+                  <h2 class="event-title">${e.title}</h2>
+                </div>
+                <span class="status-badge ${statusClass}">${statusText}</span>
+              </div>
+              <div class="event-meta">
+                <div class="meta-item">
+                  <span class="meta-label">Time</span>
+                  <span class="meta-val">${timeStr}</span>
+                </div>
+                <div class="meta-item">
+                  <span class="meta-label">Venue</span>
+                  <span class="meta-val">${e.venue || 'No venue yet'}</span>
+                </div>
+                <div class="meta-item">
+                  <span class="meta-label">Seat</span>
+                  <span class="meta-val">${seat}</span>
+                </div>
+                <div class="meta-item">
+                  <span class="meta-label">Course and class</span>
+                  <span class="meta-val">${e.courseCode}<span class="sub">${e.classId}</span></span>
+                </div>
+                <div class="meta-item">
+                  <span class="meta-label">Last verified</span>
+                  <span class="meta-val">${new Date(e.lastVerifiedAt).toLocaleTimeString('en-IN')} IST</span>
+                </div>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderUpdates(changes) {
+      document.getElementById('updateCount').textContent = changes ? changes.length : 0;
+      const tbody = document.getElementById('updatesTableBody');
+      if (!changes || changes.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty">No changes yet. Use the simulator above to reschedule an exam.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = changes.map(c => `
+        <tr>
+          <td><strong>BMAT101 CAT 2</strong></td>
+          <td><span class="diff-pill">${c.fieldName}</span></td>
+          <td><span class="old-val">${c.oldValue || 'none'}</span></td>
+          <td><span class="new-val">${c.newValue || 'none'}</span></td>
+          <td style="color:var(--ink-3); font-size:.85rem;">${new Date(c.detectedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderNotifications(notifs) {
+      document.getElementById('notifCount').textContent = notifs ? notifs.length : 0;
+      const container = document.getElementById('notificationsList');
+      if (!notifs || notifs.length === 0) {
+        container.innerHTML = '<p class="empty">No notifications yet.</p>';
+        return;
+      }
+
+      container.innerHTML = notifs.map(n => {
+        let typeClass = '';
+        if (n.notificationType === 'schedule_changed') typeClass = 'rescheduled';
+        if (n.notificationType === 'event_cancelled') typeClass = 'cancelled';
+
+        return `
+          <div class="notif-card ${typeClass}">
+            <div class="notif-header">
+              <span class="notif-title">${n.title}</span>
+              <span class="notif-time">${new Date(n.createdAt).toLocaleTimeString('en-IN')} IST</span>
+            </div>
+            <div class="notif-body">${n.body}</div>
+            <div class="notif-foot">Idempotency key ${n.idempotencyKey.slice(0, 24)}… &bull; ${n.channel}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function getSourceColor(source) {
+      if (source === 'vtop') return 'var(--vtop)';
+      if (source === 'lms') return 'var(--lms)';
+      if (source === 'vitol') return 'var(--vitol)';
+      return 'var(--ink-3)';
+    }
+
+    async function triggerSimulation(action) {
+      const msgBox = document.getElementById('simMsg');
+      msgBox.style.display = 'block';
+      msgBox.textContent = `Running '${action}'…`;
+
+      try {
+        const res = await fetch('/api/simulate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action })
+        }).then(r => r.json());
+
+        msgBox.textContent = `Result: ${res.message}`;
+        await fetchData();
+      } catch (err) {
+        msgBox.textContent = `Error: ${err.message}`;
+      }
+    }
+
+    fetchData();
+  </script>
+</body>
+</html>

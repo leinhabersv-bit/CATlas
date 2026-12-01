@@ -1,0 +1,232 @@
+import { CanonicalEvent, EventKind, EventOrigin, EventStatus } from '../domain/types.js';
+import { deriveSourceEventId, computeMaterialHash } from '../domain/crypto.js';
+
+export interface RawExamItem {
+  source?: string;
+  sourceEventId?: string;
+  kind?: string;
+  title?: string;
+  courseCode?: string;
+  courseTitle?: string;
+  classId?: string;
+  slot?: string;
+  examDate?: string;
+  examTime?: string;
+  examEndTime?: string;
+  semesterId?: string;
+  examSession?: string;
+  reportingTime?: string;
+  venue?: string;
+  seatLocation?: string;
+  seatNo?: string;
+  cancellationNotice?: string;
+  timezone?: string;
+}
+
+export interface RawAssignmentItem {
+  submissionUrl?: string;
+  sourceEventId?: string;
+  source?: string;
+  courseCode?: string;
+  courseName?: string;
+  assignmentName?: string;
+  deadline?: string; // e.g. "2026-11-28 23:59:00"
+  isCompleted?: boolean;
+  classId?: string;
+}
+
+export interface RawQuizItem {
+  submissionUrl?: string;
+  sourceEventId?: string;
+  opensAt?: string;
+  source?: string;
+  courseCode?: string;
+  quizTitle?: string;
+  openDate?: string;
+  dueDate?: string;
+  classId?: string;
+}
+
+/**
+ * Source-Independent Normalization Layer.
+ * Converts heterogeneous university payload formats into typed CanonicalEvents.
+ */
+export class EventNormalizer {
+  /**
+   * Normalizes VTOP examination schedule item.
+   */
+  public static normalizeExam(
+    raw: RawExamItem,
+    ownerUserId: string,
+    verifiedAt: string = new Date().toISOString()
+  ): CanonicalEvent {
+    const origin: EventOrigin = (raw.source as EventOrigin) || 'vtop';
+    const courseCode = (raw.courseCode || 'UNKNOWN').toUpperCase().trim();
+    const classId = (raw.classId || 'DEFAULT').toUpperCase().trim();
+    const kind: EventKind = (raw.kind as EventKind) || 'cat';
+    const sourceEventId =
+      raw.sourceEventId || deriveSourceEventId(origin, courseCode, classId, kind);
+
+    // Format Date: Ensure YYYY-MM-DD
+    const startsOn = raw.examDate ? raw.examDate.trim() : undefined;
+    const startsAt = raw.examTime ? raw.examTime.trim() : undefined;
+    const endsAt = raw.examEndTime?.trim();
+    const reportingAt = raw.reportingTime ? raw.reportingTime.trim() : undefined;
+    const venue = raw.venue ? raw.venue.trim().toUpperCase() : undefined;
+    const seatLocation = raw.seatLocation ? raw.seatLocation.trim().toUpperCase() : undefined;
+    const seatNo = raw.seatNo ? raw.seatNo.trim().toUpperCase() : undefined;
+
+    // Check for explicit cancellation
+    let status: EventStatus = 'scheduled';
+    let cancellationReason: string | undefined = undefined;
+    if (raw.cancellationNotice && raw.cancellationNotice.trim().length > 0) {
+      status = 'cancelled';
+      cancellationReason = raw.cancellationNotice.trim();
+    }
+
+    const materialHash = computeMaterialHash({
+      startsOn,
+      startsAt,
+      endsAt,
+      reportingAt,
+      venue,
+      seatLocation,
+      seatNo,
+      status,
+    });
+
+    return {
+      id: crypto.randomUUID(),
+      origin,
+      sourceEventId,
+      ownerUserId,
+      kind,
+      title: raw.title || `${courseCode} ${kind.toUpperCase()}`,
+      courseCode,
+      courseTitle: raw.courseTitle,
+      classId,
+      slot: raw.slot,
+      semesterId: raw.semesterId,
+      examSession: raw.examSession,
+      startsOn,
+      startsAt,
+      endsAt,
+      reportingAt,
+      venue,
+      seatLocation,
+      seatNo,
+      status,
+      cancellationReason,
+      provenance: 'official',
+      currentVersion: 1,
+      materialHash,
+      timezone: raw.timezone || 'Asia/Kolkata',
+      lastVerifiedAt: verifiedAt,
+      createdAt: verifiedAt,
+    };
+  }
+
+  /**
+   * Normalizes LMS Digital Assignment (DA) item.
+   */
+  public static normalizeAssignment(
+    raw: RawAssignmentItem,
+    ownerUserId: string,
+    verifiedAt: string = new Date().toISOString()
+  ): CanonicalEvent {
+    const origin: EventOrigin = 'lms';
+    const courseCode = (raw.courseCode || 'UNKNOWN').toUpperCase().trim();
+    const classId = (raw.classId || 'MAIN').toUpperCase().trim();
+    const kind: EventKind = 'da';
+    const sourceEventId = raw.sourceEventId || deriveSourceEventId(
+      origin,
+      courseCode,
+      classId,
+      `${kind}:${raw.assignmentName || 'default'}`
+    );
+
+    const dueAt = raw.deadline ? new Date(raw.deadline).toISOString() : undefined;
+    const status: EventStatus = raw.isCompleted ? 'completed' : 'scheduled';
+
+    const materialHash = computeMaterialHash({
+      dueAt,
+      status,
+    });
+
+    return {
+      id: crypto.randomUUID(),
+      origin,
+      sourceEventId,
+      ownerUserId,
+      kind,
+      title: raw.assignmentName || `${courseCode} Assignment`,
+      courseCode,
+      courseTitle: raw.courseName,
+      submissionUrl: raw.submissionUrl,
+      classId,
+      dueAt,
+      status,
+      provenance: 'official',
+      currentVersion: 1,
+      materialHash,
+      timezone: 'Asia/Kolkata',
+      lastVerifiedAt: verifiedAt,
+      createdAt: verifiedAt,
+    };
+  }
+
+  /**
+   * Normalizes VITOL Quiz item.
+   */
+  public static normalizeQuiz(
+    raw: RawQuizItem,
+    ownerUserId: string,
+    verifiedAt: string = new Date().toISOString()
+  ): CanonicalEvent {
+    const origin: EventOrigin = 'vitol';
+    const courseCode = (raw.courseCode || 'UNKNOWN').toUpperCase().trim();
+    const classId = (raw.classId || 'ONLINE').toUpperCase().trim();
+    const kind: EventKind = 'quiz';
+    const sourceEventId = raw.sourceEventId || deriveSourceEventId(
+      origin,
+      courseCode,
+      classId,
+      `${kind}:${raw.quizTitle || 'default'}`
+    );
+
+    const opening=raw.opensAt?new Date(raw.opensAt):undefined;
+    const startsOn = opening ? new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(opening) : raw.openDate?.slice(0,10);
+    const startsAt = opening ? opening.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false}) : undefined;
+    const dueAt = raw.dueDate ? new Date(raw.dueDate).toISOString() : undefined;
+    const status: EventStatus = 'scheduled';
+
+    const materialHash = computeMaterialHash({
+      startsOn,
+      startsAt,
+      dueAt,
+      status,
+    });
+
+    return {
+      id: crypto.randomUUID(),
+      origin,
+      sourceEventId,
+      ownerUserId,
+      kind,
+      title: raw.quizTitle || `${courseCode} Quiz`,
+      submissionUrl: raw.submissionUrl,
+      courseCode,
+      classId,
+      startsOn,
+      startsAt,
+      dueAt,
+      status,
+      provenance: 'official',
+      currentVersion: 1,
+      materialHash,
+      timezone: 'Asia/Kolkata',
+      lastVerifiedAt: verifiedAt,
+      createdAt: verifiedAt,
+    };
+  }
+}

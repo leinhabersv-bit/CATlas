@@ -45,16 +45,13 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     const prior=Object.getOwnPropertyDescriptor(navigator,'credentials');
     vi.stubGlobal('PasswordCredential',FakePasswordCredential);
     Object.defineProperty(navigator,'credentials',{configurable:true,value:{get,store}});
-    const key='catalyst-vtop-autofill';
-    localStorage.removeItem(key);
     const login=vi.fn().mockResolvedValueOnce({success:false,message:'Sign-in failed'}).mockResolvedValueOnce({success:true});
     state.mockApp.loginVtop=login;
     state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     try {
       render(<VtopConnectModal isOpen onClose={vi.fn()}/>);
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      expect(screen.queryByRole('button',{name:'Use saved password'})).toBeNull();
-      fireEvent.click(screen.getByRole('checkbox',{name:/Allow password-manager autofill/}));
+      expect(get).not.toHaveBeenCalled();
       for (let attempt=1;attempt<=2;attempt++) {
         fireEvent.click(screen.getByRole('button',{name:'Use saved password'}));
         await screen.findByText('Saved sign-in filled. Complete the VTOP check to continue.');
@@ -71,43 +68,30 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       }
       expect(login).toHaveBeenLastCalledWith({sessionId:'synthetic-attempt',username:saved.id,password:saved.password,captchaStr:'SIM123'});
       await waitFor(()=>expect(store).toHaveBeenCalledExactlyOnceWith(saved));
-      expect(localStorage.getItem(key)).toBe('enabled');
     } finally {
-      localStorage.removeItem(key);
       if (prior) Object.defineProperty(navigator,'credentials',prior);
       else Reflect.deleteProperty(navigator,'credentials');
     }
   });
-  it('opts into password-manager autofill without storing credentials and submits values filled by the browser',async()=>{
-    const key='catalyst-vtop-autofill';
+  it('enables password-manager autofill immediately and submits values filled by the browser',async()=>{
     const login=vi.fn().mockResolvedValue({success:true});
     state.mockApp.loginVtop=login;
     state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     const onClose=vi.fn();
-    localStorage.removeItem(key);
-    try {
-      const view=render(<VtopConnectModal isOpen onClose={onClose}/>);
-      await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      fireEvent.click(screen.getByRole('checkbox',{name:/Allow password-manager autofill/}));
-      expect(localStorage.getItem(key)).toBe('enabled');
-      view.unmount();
-      render(<VtopConnectModal isOpen onClose={onClose}/>);
-      await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      const username=screen.getByLabelText<HTMLInputElement>('VTOP Registration Number / Username');
-      const password=screen.getByLabelText<HTMLInputElement>('VTOP Password');
-      expect(username.getAttribute('autocomplete')).toBe('username');
-      expect(password.getAttribute('autocomplete')).toBe('current-password');
-      username.value='SYNTHETIC';
-      password.value='synthetic password';
-      fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'SIM123'}});
-      fireEvent.submit(password.form!);
-      expect(login).toHaveBeenCalledWith({sessionId:'synthetic-attempt',username:'SYNTHETIC',password:'synthetic password',captchaStr:'SIM123'});
-      await waitFor(()=>expect(onClose).toHaveBeenCalledOnce());
-      fireEvent.click(screen.getByRole('checkbox',{name:/Allow password-manager autofill/}));
-      expect(localStorage.getItem(key)).toBeNull();
-    } finally {
-      localStorage.removeItem(key);
-    }
+    render(<VtopConnectModal isOpen onClose={onClose}/>);
+    await screen.findByRole('img',{name:'VTOP CAPTCHA'});
+    const username=screen.getByLabelText<HTMLInputElement>('VTOP Registration Number / Username');
+    const password=screen.getByLabelText<HTMLInputElement>('VTOP Password');
+    expect(screen.queryByRole('checkbox',{name:/password-manager autofill/})).toBeNull();
+    expect(password.form?.getAttribute('autocomplete')).toBe('on');
+    expect(username.getAttribute('autocomplete')).toBe('username');
+    expect(password.getAttribute('autocomplete')).toBe('current-password');
+    username.value='SYNTHETIC';
+    password.value='synthetic password';
+    fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'SIM123'}});
+    fireEvent.submit(password.form!);
+    expect(login).toHaveBeenCalledWith({sessionId:'synthetic-attempt',username:'SYNTHETIC',password:'synthetic password',captchaStr:'SIM123'});
+    await waitFor(()=>expect(onClose).toHaveBeenCalledOnce());
   });
   it('shows verified exam sync time on the calendar and offers reconnection if VTOP expires',()=>{
     const lastSuccessfulSyncAt = '2026-11-21T04:00:00Z';
@@ -330,9 +314,6 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     render(<VtopConnectModal isOpen onClose={vi.fn()}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     const passwordField = screen.getByLabelText('VTOP Password');
-    expect(passwordField.closest('form')?.getAttribute('autocomplete')).toBe('off');
-    expect(passwordField.getAttribute('autocomplete')).toBe('off');
-    expect(screen.getByLabelText('VTOP Registration Number / Username').getAttribute('autocomplete')).toBe('off');
     const video = document.querySelector('video')!;
     expect(video.getAttribute('preload')).toBe('auto');
     expect(video.getAttribute('src')).toContain('login-sync-3.mp4');

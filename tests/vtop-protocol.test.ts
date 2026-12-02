@@ -137,6 +137,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
       {body:'<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option></select>'},
       {headers:{'set-cookie':['JSESSIONID=rotated']},body:'<input name="_csrf" value="new-csrf"><select id="semesterSubId"><option value="">Select</option><option value="CH20262726">Fall Semester (Industry) 2026-27</option><option value="CH20262701">Fall Semester 2026-27</option></select>'},
       {body:'<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>'},
+      {body:'<p>Exam menu</p>'},
       {body:table(row())},
     ]);
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
@@ -144,10 +145,10 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(result.success).toBe(true);
     expect(requests[0]!.options.path).toBe('/vtop/academics/common/StudentTimeTableChn');
     expect(requests[1]!.options.path).toBe('/vtop/examinations/StudExamSchedule');
-    expect(requests[3]!.options.headers.Cookie).toBe('JSESSIONID=rotated');
-    expect(new URLSearchParams(requests[3]!.body).get('_csrf')).toBe('new-csrf');
-    expect(new URLSearchParams(requests[3]!.body).get('authorizedID')).toBe('server-id');
-    expect(new URLSearchParams(requests[3]!.body).get('semesterSubId')).toBe('CH20262701');
+    expect(requests[4]!.options.headers.Cookie).toBe('JSESSIONID=rotated');
+    expect(new URLSearchParams(requests[4]!.body).get('_csrf')).toBe('new-csrf');
+    expect(new URLSearchParams(requests[4]!.body).get('authorizedID')).toBe('server-id');
+    expect(new URLSearchParams(requests[4]!.body).get('semesterSubId')).toBe('CH20262701');
     expect(result.normalizedEvents[0]?.semesterId).toBe('CH20262701');
   });
 
@@ -176,6 +177,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
       {body:semesters},
       {body:semesters},
       {body:'<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>'},
+      {body:'<p>Exam menu</p>'},
       {body:table(row())},
     ]);
     const connector=new VtopConnector();
@@ -238,16 +240,16 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     vi.useFakeTimers({toFake:['Date']}); vi.setSystemTime(new Date('2026-12-02T00:00:00Z'));
     const form='<select id="semesterSubId"><option value="CH20262701">Fall</option><option value="CH20262702">Winter</option></select>';
     const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
-    const requests=upstream([{body:form},{body:form},{body:timetable},{body:table(row('10-Jan-2027'))},{body:timetable},{body:table(row('12-Dec-2026'))}]);
+    const requests=upstream([{body:form},{body:form},{body:timetable},{body:form},{body:table(row('10-Jan-2027'))},{body:timetable},{body:form},{body:table(row('12-Dec-2026'))}]);
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
     const result=await connector.sync({studentId:'SYNTHETIC'});
     expect(result.success).toBe(true);expect(result.normalizedEvents[0]?.semesterId).toBe('CH20262702');
-    expect(requests).toHaveLength(6);vi.useRealTimers();
+    expect(requests).toHaveLength(8);vi.useRealTimers();
   });
   it('keeps saved data if a candidate schedule cannot be verified',async()=>{
     const form='<select id="semesterSubId"><option value="CH20262701">Fall</option><option value="CH20262702">Winter</option></select>';
     const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
-    upstream([{body:form},{body:form},{body:timetable},{body:'<p>unknown response</p>'}]);
+    upstream([{body:form},{body:form},{body:timetable},{body:form},{body:'<p>unknown response</p>'}]);
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
     const result=await connector.sync({studentId:'SYNTHETIC'});
     expect(result.success).toBe(false);expect(result.normalizedEvents).toEqual([]);

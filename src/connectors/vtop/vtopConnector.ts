@@ -414,6 +414,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       if (!registrations.length || this.session !== personalState) throw new Error('PERSONAL_TIMETABLE_UNRECOGNIZED');
       if (examMenuError) throw examMenuError;
       if (!options.some(o => o.id === id)) throw new Error('EXAM_SEMESTER_UNAVAILABLE');
+      // Loading a timetable changes VTOP's active menu. Reopen exams before searching.
+      await this.makeHttpsPost('/vtop/examinations/StudExamSchedule',personalState.cookies!,new URLSearchParams({_csrf:String(personalState.csrfToken),authorizedID,verifyMenu:'true',x:Date.now().toString()}).toString(),timeoutMs);
       const postBody = new URLSearchParams({authorizedID:String(authorizedID), semesterSubId:id, _csrf:String(personalState.csrfToken)}).toString();
       const html = await this.makeHttpsPost('/vtop/examinations/doSearchExamScheduleForStudent',personalState.cookies!,postBody,timeoutMs);
       return {id, registrations, html};

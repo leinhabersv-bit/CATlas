@@ -116,6 +116,8 @@ export class SharedStorage {
     await this.ready();
     await this.transaction(async client => {
       if (oldId) await this.revokeSession(client,oldId);
+      // Enable scheduled checks for new accounts without changing an existing preference.
+      await client.query('INSERT INTO catalyst_students (owner,daily_enabled) VALUES ($1,true) ON CONFLICT (owner) DO NOTHING', [owner]);
       await client.query('INSERT INTO catalyst_sessions (id,owner,payload,expires_at) VALUES ($1,$2,$3,$4)',
         [id, owner, this.seal(data, 'session:' + id), new Date(expiresAt)]);
     });

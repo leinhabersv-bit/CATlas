@@ -190,8 +190,11 @@ describe('Shared PostgreSQL and queued sync',()=>{
     for (const owner of ['yes','no','expired']) {
       await storage.createSession(owner,owner,{owner},owner === 'expired' ? Date.now()-500 : future());
     }
-    await storage.setDaily('yes',true);
+    expect(await storage.dailyEnabled('yes')).toBe(true);
+    await storage.setDaily('no',false);
     await storage.setDaily('expired',true);
+    await storage.createSession('no-again','no',{owner:'no'},future());
+    expect(await storage.dailyEnabled('no')).toBe(false);
     expect(await storage.dailyBatch('2026-11-21')).toEqual([{owner:'yes',id:'yes'}]);
     const job = await storage.reserveJob('yes','yes','all',undefined,'2026-11-21');
     expect(await secondInstance.dailyBatch('2026-11-21')).toEqual([]);
@@ -386,6 +389,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect(sync).toHaveBeenCalledTimes(2);
 
     const accountLookup = vi.spyOn(VtopConnector.prototype,'fetchPortalAccount');
+    await storage.setDaily('OTHER_TEST',false);
     expect((await request('/api/sources/daily-sync',cookie,post({enabled:true}))).status).toBe(200);
     const cron = {headers:{Authorization:'Bearer synthetic-cron-secret'}};
     expect((await (await request('/api/internal/daily-sync',undefined,cron)).json()).queued).toBe(1);

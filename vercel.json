@@ -3,22 +3,56 @@
   "buildCommand": "npm run build:ui",
   "outputDirectory": "public/dist",
   "functions": {
-    "api/backend.ts": { "maxDuration": 60 },
+    "api/backend.ts": {
+      "maxDuration": 60
+    },
     "api/exam-push-worker.ts": {
       "maxDuration": 60,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "catalyst-exam-push" }]
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "catalyst-exam-push"
+        }
+      ]
     },
     "api/sync-worker.ts": {
       "maxDuration": 300,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "catalyst-sync" }]
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "catalyst-sync"
+        }
+      ]
     }
   },
-  "crons": [{ "path": "/api/internal/daily-sync", "schedule": "30 18 * * *" }],
   "routes": [
-    { "src": "/api/(?!backend$|sync-worker$|exam-push-worker$)(.*)", "dest": "/api/backend?__catalystRoute=$1" },
-    { "handle": "filesystem" },
-    { "src": "^/(?:(?:landing|onboarding|dashboard|exams|assignments|quizzes|calendar|updates|inbox|sources|rooms|settings|new-deadline|invite|help)/?)?$", "dest": "/index.html" },
-    { "src": "^/(?:exams|rooms|new-deadline|invite)/[^/]+/?$", "dest": "/index.html" },
-    { "src": "/(?!api(?:/|$)).*", "dest": "/index.html", "status": 404 }
-  ]
+    {
+      "src": "/api/(?!backend$|sync-worker$|exam-push-worker$)(.*)",
+      "dest": "/api/backend?__catalystRoute=$1"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "^/(?:(?:landing|onboarding|dashboard|exams|assignments|quizzes|calendar|updates|inbox|sources|rooms|settings|new-deadline|invite|help)/?)?$",
+      "dest": "/index.html"
+    },
+    {
+      "src": "^/(?:exams|rooms|new-deadline|invite)/[^/]+/?$",
+      "dest": "/index.html"
+    },
+    {
+      "src": "/(?!api(?:/|$)).*",
+      "dest": "/index.html",
+      "status": 404
+    }
+  ],
+  "schedules": {
+    "daily-academic-sync": {
+      "schedule": "0 0 * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/internal/daily-sync",
+      "requestMethod": "GET"
+    }
+  }
 }

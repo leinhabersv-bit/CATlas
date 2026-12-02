@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, CalendarDays, Check, Clock3, Zap } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, Clock3 } from 'lucide-react';
 
 interface IntroOverlayProps {
   onComplete: () => void;
@@ -7,6 +7,7 @@ interface IntroOverlayProps {
 }
 
 export const SESSION_INTRO_KEY = 'catalystcc-intro-session-played';
+export const INTRO_SEEN_KEY = 'catalystcc-intro-seen';
 
 export function IntroOverlay({onComplete, forcePlay = false}: IntroOverlayProps) {
   const [fading, setFading] = useState(false);
@@ -16,7 +17,7 @@ export function IntroOverlay({onComplete, forcePlay = false}: IntroOverlayProps)
     if (exitTimer.current !== undefined) return;
     try {
       sessionStorage.setItem(SESSION_INTRO_KEY, '1');
-      localStorage.setItem('catalystcc-intro-seen', '1');
+      localStorage.setItem(INTRO_SEEN_KEY, '1');
     } catch {
       // Storage may be disabled.
     }
@@ -71,7 +72,7 @@ export function IntroOverlay({onComplete, forcePlay = false}: IntroOverlayProps)
           <span className="planner-intro-card" data-card="calendar"><CalendarDays/></span>
           <span className="planner-intro-card" data-card="clock"><Clock3/></span>
           <span className="planner-intro-card" data-card="check"><Check/></span>
-          <span className="planner-intro-mark"><Zap/></span>
+          <span className="planner-intro-mark"><img src="/icons/catalystcc-192.png" width="104" height="104" alt=""/></span>
           <span className="planner-intro-flash"/>
         </div>
         <p className="planner-intro-name"><span>CAT</span>alystCC</p>

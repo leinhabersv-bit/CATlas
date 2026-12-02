@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Bell,BookOpen,Building2,CalendarDays,CircleHelp,ClipboardList,Download,GraduationCap,LayoutDashboard,LogOut,Moon,Settings,Sun,Users,WifiOff,X,Zap} from 'lucide-react';
+import {Bell,BookOpen,Building2,CalendarDays,CircleHelp,ClipboardList,Download,GraduationCap,LayoutDashboard,LogOut,Moon,Settings,Sun,Users,WifiOff,X} from 'lucide-react';
 import {useApp} from './context/AppContext.js';
 import {LandingScreen} from './screens/LandingScreen.js';
 import {DashboardScreen,ExamsScreen} from './screens/DashboardScreen.js';
@@ -15,7 +15,7 @@ import {InviteModal} from './screens/InviteModal.js';
 import {SettingsScreen} from './screens/SettingsScreen.js';
 import {HelpScreen} from './screens/HelpScreen.js';
 import {AppTutorial,TUTORIAL_KEY,tutorialSteps} from './components/AppTutorial.js';
-import {IntroOverlay,SESSION_INTRO_KEY} from './components/IntroOverlay.js';
+import {IntroOverlay,INTRO_SEEN_KEY,SESSION_INTRO_KEY} from './components/IntroOverlay.js';
 import {VtopConnectModal} from './components/VtopConnectModal.js';
 import {Button} from './components/Button.js';
 import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
@@ -42,7 +42,8 @@ export function App() {
     const query=new URLSearchParams(window.location.search);
     if (['true','1'].includes(query.get('intro') || '')) return true;
     if (query.get('skipIntro')==='true') return false;
-    try {return sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';} catch {return false;}
+    try {return localStorage.getItem(INTRO_SEEN_KEY)!=='1' && sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';}
+    catch {return false;}
   });
   const [showLogin,setShowLogin]=useState(false);
   const openLogin=()=>setShowLogin(true);
@@ -154,8 +155,9 @@ export function App() {
     </div>}
     <header className="workspace-header">
       <div className="workspace-header-inner">
-        <button type="button" onClick={()=>navigateTo(isAuthenticated?'dashboard':'landing')} className="workspace-brand">
-          <span><Zap size={20} aria-hidden="true"/></span>CATalystCC
+        <button type="button" onClick={()=>navigateTo(isAuthenticated?'dashboard':'landing')} className="workspace-brand" aria-label="CATalystCC">
+          <img src="/icons/catalystcc-192.png" width="36" height="36" alt=""/>
+          <span>CATalyst<span className="workspace-brand-campus">CC</span></span>
         </button>
         <div className="workspace-header-actions">
           {isAuthenticated && <SyncButton onReconnectVtop={openLogin}/>}

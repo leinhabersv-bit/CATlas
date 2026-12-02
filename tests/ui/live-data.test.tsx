@@ -272,9 +272,14 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
   });
   it('does not label a failed sync as an unpublished timetable',()=>{
     state.mockApp.events=[];state.mockApp.sourceReports.vtop.status='degraded';
-    render(<CalendarScreen onReconnectVtop={vi.fn()}/>);
-    expect(screen.getByText(/Exam synchronization is unverified or failed/)).toBeDefined();
+    state.mockApp.syncSource=vi.fn();
+    const reconnect=vi.fn();
+    render(<CalendarScreen onReconnectVtop={reconnect}/>);
+    expect(screen.getByText('No verified exam schedule yet.')).toBeDefined();
     expect(screen.queryByText(/VTOP verified: no examinations published/)).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Retry VTOP sync'}));
+    expect(state.mockApp.syncSource).toHaveBeenCalledExactlyOnceWith('vtop');
+    expect(reconnect).not.toHaveBeenCalled();
   });
   it('marks past exam cards grey while leaving upcoming cards unchanged',()=>{
     render(<><ExamTicketCard event={exam('past','2026-11-20')}/><ExamTicketCard event={exam('future','2026-12-12')}/></>);
@@ -487,6 +492,50 @@ describe('React authentication state',()=>{
       expect(window.location.pathname).toBe('/calendar');
     } finally {
       window.history.replaceState(null,'','/');
+    }
+  });
+
+  it.each([true,false])('clears the stale reconnect prompt immediately after verified login with a queued job %s',async(queued)=>{
+    state.mockApp=null;
+    window.history.replaceState(null,'','/sources?skipIntro=true');
+    localStorage.removeItem(offlineScheduleKey);
+    const expiredWorkspace={
+      ...emptyWorkspace,
+      expiresAt:Date.now()+300000,
+      user:{...emptyWorkspace.user,vtopConnected:false},
+      statusReports:{vtop:{status:'auth_required',isConfigured:false}},
+    };
+    const job={id:'vtop-fixture',source:'vtop',status:'queued'};
+    let signedIn=false;
+    let finishRefresh!:(response:Response)=>void;
+    const delayedRefresh=new Promise<Response>(resolve=>{finishRefresh=resolve;});
+    try {
+      vi.stubGlobal('fetch',vi.fn(async(path:string)=>{
+        if (path==='/api/sources/vtop/captcha') {
+          return Response.json({success:true,sessionId:'fixture',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
+        }
+        if (path==='/api/sources/vtop/login') {
+          signedIn=true;
+          return Response.json({success:true,user:emptyWorkspace.user,syncJob:queued?job:undefined});
+        }
+        if (path==='/api/sources/sync/vtop-fixture') return Response.json({job});
+        return signedIn ? delayedRefresh : Response.json(expiredWorkspace);
+      }));
+      render(<AppProvider><App/></AppProvider>);
+      fireEvent.click(await screen.findByRole('button',{name:'Reconnect VTOP',exact:true}));
+      await screen.findByRole('img',{name:'VTOP CAPTCHA'});
+      fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('VTOP Password'),{target:{value:'fictional-password'}});
+      fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
+      fireEvent.click(screen.getByRole('button',{name:'Authenticate & Connect VTOP'}));
+      const action=await screen.findByRole('button',{name:queued?'VTOP sync queued':'Sync VTOP',exact:true});
+      expect((action as HTMLButtonElement).disabled).toBe(queued);
+      expect(screen.queryByRole('button',{name:/^(Re)?connect VTOP$/i})).toBeNull();
+      expect(screen.queryByRole('dialog',{name:'Connect Official VTOP Portal'})).toBeNull();
+      await act(async()=>finishRefresh(Response.json({...emptyWorkspace,syncJob:queued?job:undefined})));
+    } finally {
+      window.history.replaceState(null,'','/');
+      localStorage.removeItem(offlineScheduleKey);
     }
   });
 

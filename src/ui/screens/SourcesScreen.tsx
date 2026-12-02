@@ -19,14 +19,17 @@ import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
-  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob } = useApp();
+  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, currentUser } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
   const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required';
-  const canSyncVtop = !needsVtopReconnect && !!sourceReports.vtop?.isConfigured;
+  const canSyncVtop = !needsVtopReconnect && (sourceReports.vtop?.isConfigured ?? !!currentUser?.vtopConnected);
+  const vtopSyncActive = syncJob && (syncJob.source === 'vtop' || syncJob.source === 'all');
+  const vtopSyncLabel = syncJob?.status === 'running' ? 'Syncing VTOP…' : 'VTOP sync queued';
 
 
   const renderStatusBadge = (sourceKey: 'vtop' | 'lms' | 'vitol') => {
-    const status = sourceReports[sourceKey]?.status ?? 'unconfigured';
+    if (sourceKey === 'vtop' && vtopSyncActive) return <span className="vx-badge vx-tone-info">{vtopSyncLabel}</span>;
+    const status = sourceReports[sourceKey]?.status ?? (sourceKey === 'vtop' && canSyncVtop ? 'connected' : 'unconfigured');
     const label = {
       live_synced:'LIVE SYNCED', connected:'READY TO SYNC', unconfigured:'NOT CONNECTED',
       auth_required:'SIGN-IN NEEDED', degraded:'NEEDS ATTENTION',
@@ -118,14 +121,14 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
             <span className="text-[10px] text-[var(--text-muted)] uppercase block">Auth Method</span>
             <strong className="text-sm text-[var(--text)]">
-              {sourceReports.vtop?.connectionMethod === 'attended_session' ? 'Attended Session' : 'Not Connected'}
+              {canSyncVtop ? 'Attended Session' : 'Not Connected'}
             </strong>
           </div>
         </div>
 
-        {needsVtopReconnect ? <p role="status" className="workspace-note">
+        {!vtopSyncActive && (needsVtopReconnect ? <p role="status" className="workspace-note">
           Your VTOP session expired. Reconnect here to update your exams. Your saved exams are still available.
-        </p> : sourceReports.vtop?.lastErrorMessage && <p role="status" className="workspace-note">{sourceReports.vtop.lastErrorMessage}</p>}
+        </p> : sourceReports.vtop?.lastErrorMessage && <p role="status" className="workspace-note">{sourceReports.vtop.lastErrorMessage}</p>)}
         {sourceReports.vtop?.registrationVerified && (
           <div className="text-xs text-[var(--ok)]">
             <p>Exam rows verified against your personal VTOP course registrations.</p>
@@ -149,11 +152,12 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
             disabled={isOffline || !!syncJob}
             onClick={canSyncVtop ? ()=>void syncSource('vtop') : onOpenVtop}
           >
-            {canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
+            {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
           </Button>
           <Button
             size="sm"
             variant="ghost"
+            disabled={isOffline || !!syncJob}
             className="text-[var(--bad)]"
             onClick={() => disconnectSource('vtop')}
           >

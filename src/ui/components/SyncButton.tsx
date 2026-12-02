@@ -38,12 +38,13 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:()=>void}){
           : 'Get the latest from VIT. The last synced schedule stays available offline.'}</p>
         {options.map(({id,label,description,Icon}) => {
           const needsReconnect = id === 'vtop' && sourceReports.vtop?.status === 'auth_required';
-          const actionLabel = needsReconnect ? 'Reconnect VTOP' : label;
+          const needsConnection = id === 'vtop' && sourceReports.vtop?.status === 'unconfigured';
+          const actionLabel = needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : label;
           return (
           <button key={id} type="button" className="sync-option" data-source={id}
             aria-label={actionLabel} aria-describedby={`sync-description-${id}`}
             disabled={isOffline || busy !== null || !!syncJob} onClick={()=>{
-              if (needsReconnect) {
+              if (needsReconnect || needsConnection) {
                 setOpen(false);
                 onReconnectVtop();
               } else {
@@ -53,7 +54,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:()=>void}){
             <span className="sync-option-icon"><Icon size={19} aria-hidden="true"/></span>
             <span className="sync-option-copy">
               <strong>{id === 'all' ? 'Sync all sources' : actionLabel}</strong>
-              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : needsReconnect ? 'Sign in here to update exams and seating' : description}</span>
+              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : needsReconnect || needsConnection ? 'Sign in here to update exams and seating' : description}</span>
               {id !== 'all' && <LastSuccessfulSync at={sourceReports[id]?.lastSuccessfulSyncAt}/>}
             </span>
             {busy === id

@@ -514,6 +514,7 @@ app.post('/api/sources/vtop/login', handleAsync(async (req: Request, res: Respon
     const job = await store.reserveJob(studentId,key,'vtop');
     const queued = job && await enqueue(job);
     return res.json({success:true, protectedResourceVerified:true, user, studentName:authRes.studentName,
+      report:connector.getStatusReport(),
       syncJob:queued ? publicJob(job) : undefined,
       message:queued ? 'VTOP sign-in verified. Exam sync is queued.' : 'VTOP sign-in verified. Use Sync to retry scheduling the exam sync.'});
   }

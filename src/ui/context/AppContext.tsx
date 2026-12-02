@@ -459,7 +459,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           id: `user_${authedId.toLowerCase()}`,
           studentId: authedId,
           name: data.studentName || 'VTOP Student',
-          vtopConnected: true,
+          vtopConnected: data.report ? data.report.isConfigured : true,
         };
         setRooms([]);
         setPersonalEvents([]);
@@ -471,7 +471,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setChanges([]);
         setNotifications([]);
         setPlannerAlertsEnabled(false);
-        setSourceReports(data.report ? {vtop:data.report} : verifiedCopy?.statusReports ?? {});
+        const previousReports = {...verifiedCopy?.statusReports};
+        delete previousReports.vtop;
+        setSourceReports(data.statusReports ?? (data.report ? {...previousReports,vtop:data.report} : previousReports));
         setHealth(data.health ? {vtop:data.health} : verifiedCopy?.health ?? {});
         authEpoch.current++;
         if (!isAuthenticated && !joiningClass &&

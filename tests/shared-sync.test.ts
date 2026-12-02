@@ -269,8 +269,8 @@ describe('Shared PostgreSQL and queued sync',()=>{
     const cookie = response.headers.getSetCookie()[0]!.split(';')[0]!;
     const token = cookie.split('=')[1]!;
     const data = await response.json();
-    expect(data).toMatchObject({success:true,syncJob:{status:'queued',source:'vtop'}});
-    expect(JSON.stringify(data)).not.toMatch(/fictional-password|server-fixture|private-csrf/);
+    expect(data).toMatchObject({success:true,report:{status:'connected',isConfigured:true},syncJob:{status:'queued',source:'vtop'}});
+    expect(JSON.stringify(data)).not.toMatch(/fictional-password|server-fixture|private-csrf|upstream=private/);
     const id = data.syncJob.id;
     await vi.waitFor(()=>expect(sync).toHaveBeenCalledTimes(1));
     await storage.mutateRepository('STUDENT_TEST',repo=>repo.saveEvent(event));

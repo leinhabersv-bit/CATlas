@@ -33,9 +33,11 @@ type CalendarItem = {
 };
 
 export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
-  const { events, rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, isOffline } = useApp();
+  const { events, rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline } = useApp();
   const examSync = sourceReports.vtop;
   const syncingExams = !isOffline && (syncJob?.source === 'vtop' || syncJob?.source === 'all');
+  const needsReconnect = examSync?.status === 'auth_required';
+  const needsConnection = !needsReconnect && !(examSync?.isConfigured ?? currentUser?.vtopConnected);
   const today = istDate.format(new Date());
   const [view, setView] = useState<typeof views[number]>('Month');
   const [source, setSource] = useState<typeof sources[number][0]>('all');
@@ -100,13 +102,13 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   }
   const selectedEvents = byDate.get(selected) ?? [];
   const verifiedEmpty = sourceReports.vtop?.status === 'live_synced' && sourceReports.vtop.itemsDetected === 0;
-  const emptyMessage = (source === 'all' || source === 'vtop') && !currentUser?.vtopConnected
-    ? 'Connect VTOP to view your official examination schedule.'
-    : (source === 'all' || source === 'vtop') && verifiedEmpty
-      ? 'VTOP verified: no examinations published for the selected semester.'
-      : (source === 'all' || source === 'vtop') && sourceReports.vtop?.status !== 'live_synced'
-        ? 'Exam synchronization is unverified or failed. Reconnect or retry from Sources.'
-        : view === 'Agenda' ? 'No events match this filter.' : 'No events on this date.';
+  let emptyMessage = view === 'Agenda' ? 'No events match this filter.' : 'No events on this date.';
+  if (source === 'all' || source === 'vtop') {
+    if (syncingExams) emptyMessage = 'Exam updates will appear when sync finishes.';
+    else if (verifiedEmpty) emptyMessage = 'VTOP verified: no examinations published for the selected semester.';
+    else if (needsReconnect || needsConnection) emptyMessage = 'No saved VTOP exams on this calendar.';
+    else if (examSync?.status !== 'live_synced') emptyMessage = 'No verified exam schedule yet.';
+  }
 
   const renderEvents = (items: CalendarItem[]) => (
     <ul className="planner-event-list">
@@ -179,14 +181,15 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
           {syncingExams
             ? syncJob.status === 'running' ? 'Syncing…' : syncJob.message || 'Waiting to sync…'
             : <LastSuccessfulSync at={examSync?.lastSuccessfulSyncAt}/>}
-          {!isOffline && !syncingExams && examSync?.lastErrorMessage && <span className="block mt-1">
-            Latest sync failed. Showing saved exams.
+          {!isOffline && !syncingExams && (needsReconnect || examSync?.lastErrorMessage) && <span className="block mt-1">
+            {needsReconnect ? 'VTOP requires a new sign-in.' : 'Latest sync failed.'}
+            {events.some(event=>event.origin === 'vtop') && ' Showing saved exams.'}
           </span>}
         </p>
-        {!isOffline && !syncingExams && (examSync?.status === 'auth_required' || examSync?.status === 'degraded') &&
+        {!isOffline && !syncJob && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
           <button type="button" className="workspace-text-link"
-            onClick={examSync.status === 'auth_required' ? onReconnectVtop : ()=>navigateTo('sources')}>
-            {examSync.status === 'auth_required' ? 'Reconnect VTOP' : 'Check VTOP sync'}
+            onClick={needsReconnect || needsConnection ? onReconnectVtop : ()=>void syncSource('vtop')}>
+            {needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : 'Retry VTOP sync'}
           </button>}
       </div>
 

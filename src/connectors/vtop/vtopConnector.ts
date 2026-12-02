@@ -145,7 +145,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
     if (isConfigured) {
       connectionMethod = 'attended_session';
-      status = this.lastErrorMessage ? 'degraded' : this.verifiedSession ? 'live_synced' : 'degraded';
+      status = this.lastErrorMessage ? 'degraded' : this.verifiedSession ? 'live_synced' : 'connected';
     } else {
       connectionMethod = 'unconfigured';
       status = 'unconfigured';

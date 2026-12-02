@@ -1,12 +1,9 @@
-import React, {useState} from 'react';
+import React from 'react';
 import {ArrowRight, BookOpen, CalendarDays, GraduationCap, Lock} from 'lucide-react';
 import {Button} from '../components/Button.js';
-import {VtopConnectModal} from '../components/VtopConnectModal.js';
 
-export function LandingScreen({onOpenLogin,installButton}:{onOpenLogin?:()=>void;installButton?:React.ReactNode}) {
-  const [showLogin,setShowLogin]=useState(false);
+export function LandingScreen({onOpenLogin,installButton}:{onOpenLogin:()=>void;installButton?:React.ReactNode}) {
   return <>
-    {!onOpenLogin && <VtopConnectModal isOpen={showLogin} onClose={()=>setShowLogin(false)}/>}
     <section className="workspace-landing-hero">
       <div className="workspace-landing-intro">
         <p className="workspace-kicker">VIT Chennai</p>
@@ -14,7 +11,7 @@ export function LandingScreen({onOpenLogin,installButton}:{onOpenLogin?:()=>void
         <p className="workspace-landing-copy">See your exam schedule, assignment deadlines and quiz windows in a single calendar.</p>
         {new URLSearchParams(window.location.search).has('join') && <p className="workspace-note">Sign in to join the class group from your invite.</p>}
         <div className="workspace-landing-actions">
-          <Button className="workspace-connect-button" size="lg" variant="primary" onClick={onOpenLogin || (()=>setShowLogin(true))} rightIcon={<ArrowRight size={17} aria-hidden="true"/>}>Connect Student Account</Button>
+          <Button className="workspace-connect-button" size="lg" variant="primary" onClick={onOpenLogin} rightIcon={<ArrowRight size={17} aria-hidden="true"/>}>Connect Student Account</Button>
           {installButton}
         </div>
         <p className="workspace-privacy"><Lock size={14} aria-hidden="true"/> Your browser can fill saved VTOP sign-ins.</p>

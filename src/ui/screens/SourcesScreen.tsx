@@ -16,16 +16,13 @@ import {
 } from 'lucide-react';
 import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
-import { VtopConnectModal } from '../components/VtopConnectModal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 
-export const SourcesScreen: React.FC = () => {
+export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
   const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
   const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required';
-  
-  // Real VTOP Attended Modal State
-  const [showVtopModal, setShowVtopModal] = useState(false);
+  const canSyncVtop = !needsVtopReconnect && !!sourceReports.vtop?.isConfigured;
 
 
   const renderStatusBadge = (sourceKey: 'vtop' | 'lms' | 'vitol') => {
@@ -42,13 +39,6 @@ export const SourcesScreen: React.FC = () => {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      {/* Real VTOP Connection Modal */}
-      <VtopConnectModal
-        isOpen={showVtopModal}
-        onClose={() => setShowVtopModal(false)}
-      />
-
-
       {/* Header */}
       <div className="workspace-section-heading">
         <div>
@@ -145,7 +135,7 @@ export const SourcesScreen: React.FC = () => {
         {sourceReports.vtop?.semesters?.length ? (
           <label className="block text-xs text-[var(--text-muted)]">Academic semester
             <select aria-label="Academic semester" value={sourceReports.vtop.semesterId || ''}
-              disabled={needsVtopReconnect || isOffline || !!syncJob}
+              disabled={!canSyncVtop || isOffline || !!syncJob}
               onChange={e => void syncSource('vtop', e.target.value)}
               className="block mt-1 p-2 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
               {sourceReports.vtop.semesters.map(s => <option key={s.id} value={s.id}>{s.label || s.id}</option>)}
@@ -157,18 +147,10 @@ export const SourcesScreen: React.FC = () => {
             size="sm"
             variant="primary"
             disabled={isOffline || !!syncJob}
-            onClick={() => setShowVtopModal(true)}
+            onClick={canSyncVtop ? ()=>void syncSource('vtop') : onOpenVtop}
           >
-            {needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
+            {canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
           </Button>
-          {!needsVtopReconnect && <Button
-            size="sm"
-            variant="outline"
-            disabled={isOffline || !!syncJob}
-            onClick={() => syncSource('vtop')}
-          >
-            Sync VTOP Now
-          </Button>}
           <Button
             size="sm"
             variant="ghost"
@@ -228,7 +210,7 @@ export const SourcesScreen: React.FC = () => {
           <Button size="sm" variant="outline" onClick={() => syncSource('lms')}>
             Sync LMS Deadlines
           </Button>
-          <Button size="sm" variant="ghost" onClick={()=>setShowVtopModal(true)}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="ghost" onClick={onOpenVtop}>Reconnect through VTOP</Button>
           <Button size="sm" variant="ghost" onClick={()=>disconnectSource('lms')}>Disconnect LMS</Button>
         </div>
       </div>
@@ -287,7 +269,7 @@ export const SourcesScreen: React.FC = () => {
           <Button
             size="sm"
             variant="ghost"
-            onClick={()=>setShowVtopModal(true)}
+            onClick={onOpenVtop}
           >
             Reconnect through VTOP
           </Button>

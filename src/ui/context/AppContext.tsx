@@ -474,8 +474,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSourceReports(data.report ? {vtop:data.report} : verifiedCopy?.statusReports ?? {});
         setHealth(data.health ? {vtop:data.health} : verifiedCopy?.health ?? {});
         authEpoch.current++;
-        if (!isAuthenticated && data.syncSuccess !== false && !joiningClass &&
-            readPageRoute(window.location.pathname).screen !== 'calendar') navigateTo('dashboard');
+        if (!isAuthenticated && !joiningClass &&
+            readPageRoute(window.location.pathname).screen !== 'calendar') navigateTo('calendar');
         void refreshData();
         return { success: true, syncSuccess: data.syncSuccess, message: data.message, eventCount: data.events?.length };
       } else {

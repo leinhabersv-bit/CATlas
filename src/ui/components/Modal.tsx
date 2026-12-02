@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 export interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
+  closeDisabled?: boolean;
   title?: React.ReactNode;
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl';
@@ -15,6 +16,7 @@ export interface ModalProps {
 export const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
+  closeDisabled = false,
   title,
   children,
   maxWidth = 'md',
@@ -25,7 +27,9 @@ export const Modal: React.FC<ModalProps> = ({
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
-  useEffect(() => { close.current = onClose; }, [onClose]);
+  useEffect(() => {
+    close.current = () => { if (!closeDisabled) onClose(); };
+  }, [onClose, closeDisabled]);
 
   useEffect(() => {
     const element = panel.current;
@@ -73,7 +77,7 @@ export const Modal: React.FC<ModalProps> = ({
   return (
     <div 
       className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150 ${mobileSheet ? 'workspace-sheet-backdrop' : ''}`}
-      onClick={onClose}
+      onClick={()=>close.current()}
       role="dialog"
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
@@ -93,7 +97,8 @@ export const Modal: React.FC<ModalProps> = ({
             </h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={()=>close.current()}
+              disabled={closeDisabled}
               className="workspace-icon-button shrink-0"
               aria-label="Close dialog"
             >

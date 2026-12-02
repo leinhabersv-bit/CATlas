@@ -45,6 +45,7 @@ export function App() {
     try {return sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';} catch {return false;}
   });
   const [showLogin,setShowLogin]=useState(false);
+  const openLogin=()=>setShowLogin(true);
   const closeIntro=useCallback(()=>setShowIntro(false),[]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const checkedTutorial=useRef(false);
@@ -110,18 +111,18 @@ export function App() {
     if (page==='calendar' && !isAuthenticated) return <section className="workspace-panel">
       {isLoading && !showLogin ? <p role="status">Checking your sign-in…</p> : <>
         <h1>Sign in to view your calendar</h1>
-        <Button className="justify-self-start" onClick={()=>setShowLogin(true)}>Connect Student Account</Button>
+        <Button className="justify-self-start" onClick={openLogin}>Connect Student Account</Button>
       </>}
     </section>;
-    if (!isAuthenticated) return <LandingScreen onOpenLogin={()=>setShowLogin(true)} installButton={installButton}/>;
+    if (!isAuthenticated) return <LandingScreen onOpenLogin={openLogin} installButton={installButton}/>;
     switch (page) {
       case 'exams': return <ExamsScreen/>;
-      case 'calendar': return <CalendarScreen onReconnectVtop={()=>setShowLogin(true)}/>;
+      case 'calendar': return <CalendarScreen onReconnectVtop={openLogin}/>;
       case 'exam-detail': return <ExamDetailScreen/>;
       case 'assignments': return <PortalWork source="lms"/>;
       case 'quizzes': return <PortalWork source="vitol"/>;
       case 'updates': return <UpdatesScreen/>;
-      case 'sources': return <SourcesScreen/>;
+      case 'sources': return <SourcesScreen onOpenVtop={openLogin}/>;
       case 'rooms': return <RoomsScreen/>;
       case 'room-detail': return <RoomDetailScreen/>;
       case 'new-deadline': return <NewDeadlineScreen/>;
@@ -157,7 +158,7 @@ export function App() {
           <span><Zap size={20} aria-hidden="true"/></span>CATalystCC
         </button>
         <div className="workspace-header-actions">
-          {isAuthenticated && <SyncButton onReconnectVtop={()=>setShowLogin(true)}/>}
+          {isAuthenticated && <SyncButton onReconnectVtop={openLogin}/>}
           <button type="button" className="workspace-help-button" aria-label="Help" aria-current={page==='help' || page==='onboarding'?'page':undefined}
             onClick={openHelp}>
             <CircleHelp size={18} aria-hidden="true"/><span>Help</span>

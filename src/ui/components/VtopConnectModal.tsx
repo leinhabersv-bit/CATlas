@@ -44,9 +44,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { activeScreen, currentUser, fetchVtopCaptcha, loginVtop } = useApp();
+  const { currentUser, fetchVtopCaptcha, loginVtop } = useApp();
 
   const captchaRequest = useRef(0);
+  const loginInProgress = useRef(false);
   const [username, setUsername] = useState(currentUser?.studentId || '');
   const [isChoosingPassword, setIsChoosingPassword] = useState(false);
   const [passwordManagerMessage, setPasswordManagerMessage] = useState('');
@@ -150,7 +151,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (isChoosingPassword) return;
+    if (isChoosingPassword || loginInProgress.current) return;
     const fields = new FormData(e.currentTarget);
     const submittedUsername = String(fields.get('username') ?? '').trim();
     const submittedPassword = String(fields.get('password') ?? '');
@@ -171,6 +172,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       return;
     }
 
+    loginInProgress.current = true;
     setIsSyncing(true);
     const requestId = captchaRequest.current;
     setErrorMessage(null);
@@ -183,8 +185,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       username: submittedUsername,
       password: submittedPassword,
       captchaStr: captchaStr.trim(),
-    });
-
+    }).finally(() => { loginInProgress.current = false; });
 
     if (requestId !== captchaRequest.current) return;
     setCaptchaStr('');
@@ -197,25 +198,20 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
           void manager.credentials.store(credential).catch(() => {});
         } catch { /* Saving is optional and browser-controlled. */ }
       }
-    }
-    if (res.success && (res.syncSuccess !== false || activeScreen === 'calendar')) {
       onClose();
       return;
     }
 
     setSyncVideo(chooseLoginVideo());
-    if (res.success) {
-      setErrorMessage(res.message || 'VTOP signed you in. Open Sources to retry the exam sync.');
-    } else {
-      setErrorMessage(res.message || 'VTOP authentication failed.');
-      await loadCaptcha(false);
-    }
+    setErrorMessage(res.message || 'VTOP authentication failed.');
+    await loadCaptcha(false);
   };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      closeDisabled={isSyncing}
       title="Connect Official VTOP Portal"
       maxWidth="md"
       className="workspace-sign-in"

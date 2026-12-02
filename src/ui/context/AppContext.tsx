@@ -47,7 +47,7 @@ interface AppContextType {
   
   // Actions
   refreshData: () => Promise<void>;
-  syncSource: (source?: 'vtop' | 'lms' | 'vitol' | 'all', semesterId?: string, dailyTest?: boolean) => Promise<void>;
+  syncSource: (source?: 'vtop' | 'lms' | 'vitol' | 'all', semesterId?: string) => Promise<void>;
   syncJob: SyncJobView | null;
   dailySync: DailySyncPreference;
   setDailySync: (enabled:boolean)=>Promise<void>;
@@ -311,7 +311,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string, dailyTest = false) => {
+  const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string) => {
     if (isOffline || !navigator.onLine) return;
     const epoch=authEpoch.current;
     try {
@@ -319,7 +319,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await fetch('/api/v1/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source, semesterId, dailyTest }),
+        body: JSON.stringify({ source, semesterId }),
       });
       const data = await res.json();
       if(epoch!==authEpoch.current)return;

@@ -308,6 +308,10 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       };
     } catch (err) {
       const errStr = err instanceof Error ? err.message : '';
+      if (process.env.VERCEL === '1' && errStr.startsWith('SEMESTER_UNAVAILABLE:')) {
+        const reason = errStr.includes('no unique dated') ? 'no_unique_dated_schedule' : errStr.includes('schedule could not be verified') ? 'unrecognized_schedule' : errStr.includes('unable to determine') ? 'unsupported_candidate_count' : 'discovery';
+        console.info(JSON.stringify({event:'vtop_semester_selection_failed',reason}));
+      }
       let classification: ConnectorErrorCode = 'PARSER_ERROR';
       if (err instanceof VtopRequestError) classification = err.code;
       else if (errStr === 'AUTH_EXPIRED') classification = 'AUTH_EXPIRED';

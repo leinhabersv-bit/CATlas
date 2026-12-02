@@ -20,6 +20,7 @@ import {VtopConnectModal} from './components/VtopConnectModal.js';
 import {Button} from './components/Button.js';
 import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
 import {SyncButton} from './components/SyncButton.js';
+import {officialVtopUrl} from './vtop.js';
 import type {ScreenId} from './types.js';
 
 const academic=[
@@ -46,14 +47,19 @@ export function App() {
     catch {return false;}
   });
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
+  const [blockedLoginTarget,setBlockedLoginTarget]=useState<'vtop'|'all'|null>(null);
   const showLogin=loginTarget!==null;
-  const openSyncLogin=(syncAll=false)=>setLoginTarget(syncAll?'all':'vtop');
+  const openSyncLogin=(syncAll=false)=>{
+    setBlockedLoginTarget(null);
+    setLoginTarget(syncAll?'all':'vtop');
+  };
   const openLogin=()=>openSyncLogin();
+  const connectAccount=()=>openSyncLogin(true);
   const closeIntro=useCallback(()=>setShowIntro(false),[]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const checkedTutorial=useRef(false);
   const toast=useRef<HTMLDivElement>(null);
-  const {activeScreen,navigateTo,isAuthenticated,isOffline,isLoading,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData}=useApp();
+  const {activeScreen,navigateTo,isAuthenticated,isOffline,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData}=useApp();
   useEffect(()=>{
     if (feedbackMessage?.type !== 'success') return;
     const timer=window.setTimeout(()=>{
@@ -69,7 +75,12 @@ export function App() {
   );
   const page=activeScreen==='landing'?'dashboard':activeScreen;
   const isHelp=page==='help' || page==='onboarding';
-  const isLanding=!isAuthenticated && !isHelp && page!=='not-found' && page!=='calendar';
+  const vtop=sourceReports.vtop;
+  const vtopNeedsSignIn=vtop?.status==='auth_required' || vtop?.status==='unconfigured' ||
+    (vtop?.isConfigured ?? currentUser?.vtopConnected)===false;
+  const isLanding=!isHelp && page!=='not-found' && page!=='calendar' &&
+    (!isAuthenticated || (page==='dashboard' && !isOffline && vtopNeedsSignIn));
+  const showWorkspace=isAuthenticated && !isLanding;
   const active:ScreenId=page==='exam-detail'?'exams':
     page==='room-detail' || page==='new-deadline' || page==='invite'?'rooms':page;
   const unread=notifications.filter(item=>!item.isRead).length;
@@ -88,20 +99,20 @@ export function App() {
   };
 
   useEffect(()=>{
-    if (checkedTutorial.current || !isAuthenticated || isOffline || showIntro || showLogin || page !== 'dashboard') return;
+    if (checkedTutorial.current || !showWorkspace || isOffline || showIntro || showLogin || page !== 'dashboard') return;
     checkedTutorial.current=true;
     try { if (localStorage.getItem(TUTORIAL_KEY) === '1') return; } catch {}
     setTutorialStep(0);
-  },[isAuthenticated,isOffline,page,showIntro,showLogin]);
+  },[showWorkspace,isOffline,page,showIntro,showLogin]);
 
-  const activeTutorial=isAuthenticated && tutorialStep!==null ? tutorialSteps[tutorialStep] : undefined;
+  const activeTutorial=showWorkspace && tutorialStep!==null ? tutorialSteps[tutorialStep] : undefined;
 
   const renderScreen=()=>{
     if (page==='not-found') return <section className="workspace-panel">
       <h1>Page not found</h1>
       <a className="workspace-text-link justify-self-start" href="/">Go to home</a>
     </section>;
-    if (isHelp) return <HelpScreen onStartTutorial={isAuthenticated?startTutorial:undefined}/>;
+    if (isHelp) return <HelpScreen onStartTutorial={isAuthenticated && !vtopNeedsSignIn ? startTutorial : undefined}/>;
     if (isOffline && (!isAuthenticated || !offlinePages.includes(page))) return <section className="workspace-panel">
       <h1>{isAuthenticated ? 'This page needs a connection' : 'No saved schedule on this device'}</h1>
       <p className="workspace-note">{isAuthenticated
@@ -114,10 +125,11 @@ export function App() {
     if (page==='calendar' && !isAuthenticated) return <section className="workspace-panel">
       {isLoading && !showLogin ? <p role="status">Checking your sign-in…</p> : <>
         <h1>Sign in to view your calendar</h1>
-        <Button className="justify-self-start" onClick={openLogin}>Connect Student Account</Button>
+        <Button className="justify-self-start" onClick={connectAccount}>Connect Student Account</Button>
       </>}
     </section>;
-    if (!isAuthenticated) return <LandingScreen onOpenLogin={openLogin} installButton={installButton}/>;
+    if (isLanding) return <LandingScreen onOpenLogin={connectAccount} installButton={installButton}
+      onOpenSavedCalendar={isAuthenticated ? ()=>navigateTo('calendar') : undefined}/>;
     switch (page) {
       case 'exams': return <ExamsScreen onOpenVtop={openLogin}/>;
       case 'calendar': return <CalendarScreen onReconnectVtop={openLogin}/>;
@@ -150,7 +162,11 @@ export function App() {
     <a href="#main-content" className="workspace-skip-link">Skip to content</a>
     {showIntro && page!=='not-found' && <IntroOverlay onComplete={closeIntro}/>}
     <InstallAppInstructions open={appInstall.showInstructions} onClose={appInstall.closeInstructions}/>
-    <VtopConnectModal isOpen={showLogin} syncAll={loginTarget==='all'} onClose={()=>setLoginTarget(null)}/>
+    <VtopConnectModal isOpen={showLogin} syncAll={loginTarget==='all'} onClose={()=>setLoginTarget(null)}
+      onChallenge={()=>{
+        setBlockedLoginTarget(loginTarget);
+        setLoginTarget(null);
+      }}/>
     {feedbackMessage && <div ref={toast} className="workspace-toast" data-tone={feedbackMessage.type}>
       <span role={feedbackMessage.type==='error' || feedbackMessage.type==='warning' ? 'alert' : 'status'}>{feedbackMessage.text}</span>
       <button type="button" className="workspace-icon-button" onClick={clearFeedback} aria-label="Dismiss feedback"><X size={17}/></button>
@@ -162,7 +178,7 @@ export function App() {
           <span>CATalyst<span className="workspace-brand-campus">CC</span></span>
         </button>
         <div className="workspace-header-actions">
-          {isAuthenticated && <SyncButton onReconnectVtop={openSyncLogin}/>}
+          {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
           <button type="button" className="workspace-help-button" aria-label="Help" aria-current={page==='help' || page==='onboarding'?'page':undefined}
             onClick={openHelp}>
             <CircleHelp size={18} aria-hidden="true"/><span>Help</span>
@@ -172,13 +188,14 @@ export function App() {
           </button>
           {isAuthenticated && !isOffline && <button type="button" className="workspace-icon-button" onClick={()=>{
             if (activeTutorial) closeTutorial();
+            setBlockedLoginTarget(null);
             void logout();
           }} aria-label="Log out of application"><LogOut size={18}/></button>}
         </div>
       </div>
     </header>
-    <div className={isAuthenticated?'workspace-layout':'workspace-guest'}>
-      {isAuthenticated && <aside className="workspace-sidebar">
+    <div className={showWorkspace?'workspace-layout':'workspace-guest'}>
+      {showWorkspace && <aside className="workspace-sidebar">
         <nav aria-label="Main navigation">
           <p className="workspace-kicker">Academics</p>
           {academic.map(navLink)}
@@ -186,7 +203,14 @@ export function App() {
           {tools.map(navLink)}
         </nav>
       </aside>}
-      <main className={isAuthenticated?'workspace-content':'workspace-landing'} id="main-content" tabIndex={-1}>
+      <main className={showWorkspace?'workspace-content':'workspace-landing'} id="main-content" tabIndex={-1}>
+        {blockedLoginTarget && !isOffline && <aside className="workspace-note mb-4" aria-label="VTOP sign-in">
+          <p role="status">VTOP asked for an extra security check. Your sign-in and sync are paused.</p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button type="button" size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Try again</Button>
+            <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
+          </div>
+        </aside>}
         {isAuthenticated && isOffline && <div className="workspace-offline">
           <WifiOff size={20} aria-hidden="true"/>
           <p role="status"><strong>Viewing saved data</strong><span>Connect to the internet, then use Sync to get the latest from VIT.</span></p>
@@ -201,7 +225,7 @@ export function App() {
     </div>
     {activeTutorial && tutorialStep!==null &&
       <AppTutorial step={tutorialStep} onStep={setTutorialStep} onClose={closeTutorial} onHelp={openHelp}/>}
-    {isAuthenticated && <nav className="workspace-mobile workspace-mobile-bar" aria-label="Mobile navigation">
+    {showWorkspace && <nav className="workspace-mobile workspace-mobile-bar" aria-label="Mobile navigation">
       <div className="workspace-mobile-academic" role="group" aria-label="Academics">{academic.map(navLink)}</div>
       <div className="workspace-mobile-tools" role="group" aria-label="Workspace">{tools.map(navLink)}</div>
     </nav>}

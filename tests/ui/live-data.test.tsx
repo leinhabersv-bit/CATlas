@@ -49,7 +49,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     state.mockApp.loginVtop=login;
     state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     try {
-      render(<VtopConnectModal isOpen onClose={vi.fn()}/>);
+      render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={vi.fn()}/>);
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
       expect(get).not.toHaveBeenCalled();
       for (let attempt=1;attempt<=2;attempt++) {
@@ -78,7 +78,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     state.mockApp.loginVtop=login;
     state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     const onClose=vi.fn();
-    render(<VtopConnectModal isOpen onClose={onClose}/>);
+    render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={onClose}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     const username=screen.getByLabelText<HTMLInputElement>('VTOP Registration Number / Username');
     const password=screen.getByLabelText<HTMLInputElement>('VTOP Password');
@@ -304,23 +304,30 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(screen.getByText('Forenoon (FN)')).toBeDefined();
     expect(screen.queryByText('Afternoon (AN)')).toBeNull();
   });
-  it('shows the official VTOP link and hides password entry for an interactive challenge',async()=>{
+  it('shows the VTOP challenge inline, closes the dialog, and preserves Sync All on retry',async()=>{
     state.mockApp=null;
-    const fetchCaptcha = vi.fn()
-      .mockResolvedValueOnce(Response.json({success:false,error:'VTOP_INTERACTIVE_CHALLENGE'},{status:502}))
-      .mockResolvedValueOnce(Response.json({success:true,sessionId:'synthetic',captchaImage:'data:image/png;base64,c3ludGhldGlj'}));
-    vi.stubGlobal('fetch', vi.fn(async (path:string) => path === '/api/sources/vtop/captcha'
-      ? fetchCaptcha() : Response.json({error:'AUTH_REQUIRED'},{status:401})));
-    render(<AppProvider><VtopConnectModal isOpen onClose={vi.fn()}/></AppProvider>);
-    const official = await screen.findByRole('link',{name:'Open official VTOP'});
-    expect(official.getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
-    expect(screen.getByRole('alert').textContent).toMatch(/sign-in attempt ended/);
-    expect(screen.queryByLabelText('VTOP Password')).toBeNull();
-    expect(fetchCaptcha).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button',{name:'Try again'}));
-    await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-    expect(screen.getByLabelText('VTOP Password')).toBeDefined();
-    expect(screen.queryByRole('alert')).toBeNull();
+    window.history.replaceState(null,'','/?skipIntro=true');
+    try {
+      const fetchCaptcha=vi.fn()
+        .mockResolvedValueOnce(Response.json({success:false,error:'VTOP_INTERACTIVE_CHALLENGE'},{status:502}))
+        .mockResolvedValueOnce(Response.json({success:true,sessionId:'synthetic',captchaImage:'data:image/png;base64,c3ludGhldGlj'}));
+      vi.stubGlobal('fetch',vi.fn(async(path:string)=>path==='/api/sources/vtop/captcha'
+        ? fetchCaptcha() : Response.json({error:'AUTH_REQUIRED'},{status:401})));
+      render(<AppProvider><App/></AppProvider>);
+      fireEvent.click(await screen.findByRole('button',{name:'Connect Student Account'}));
+      const official=await screen.findByRole('link',{name:'Open official VTOP',exact:true});
+      expect(official.getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
+      expect(screen.getByText('VTOP asked for an extra security check. Your sign-in and sync are paused.')).toBeDefined();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByLabelText('VTOP Password')).toBeNull();
+      expect(fetchCaptcha).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button',{name:'Try again'}));
+      await screen.findByRole('img',{name:'VTOP CAPTCHA'});
+      expect(screen.getByText('Sign in to sync VTOP, LMS and VITOL.')).toBeDefined();
+      expect(screen.queryByText(/VTOP asked for an extra security check/)).toBeNull();
+    } finally {
+      window.history.replaceState(null,'','/');
+    }
   });
   it('plays the existing connection animation for one sign-in request and gets a new CAPTCHA on failure',async()=>{
     let rejectLogin!: (result:{success:false;message:string}) => void;
@@ -330,7 +337,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     const play = vi.spyOn(HTMLVideoElement.prototype,'play').mockResolvedValue();
     state.mockApp.loginVtop=login;
     state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
-    render(<VtopConnectModal isOpen onClose={vi.fn()}/>);
+    render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={vi.fn()}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     const video = document.querySelector('video')!;
     expect(video.getAttribute('preload')).toBe('auto');
@@ -550,6 +557,27 @@ describe('React authentication state',()=>{
     }
   });
 
+  it('shows Connect Student Account to a returning user whose VTOP session expired',async()=>{
+    state.mockApp=null;
+    window.history.replaceState(null,'','/dashboard?skipIntro=true');
+    try {
+      vi.stubGlobal('fetch',vi.fn(async()=>Response.json({
+        ...emptyWorkspace,user:{...emptyWorkspace.user,vtopConnected:false},
+        statusReports:{vtop:{status:'auth_required',isConfigured:false}},
+      })));
+      render(<AppProvider><App/></AppProvider>);
+      await screen.findByRole('button',{name:'Open saved calendar'});
+      expect(screen.getByRole('button',{name:'Connect Student Account'})).toBeDefined();
+      expect(screen.queryByRole('heading',{name:'Dashboard',exact:true})).toBeNull();
+      expect(screen.queryByRole('button',{name:'Sync',exact:true})).toBeNull();
+      fireEvent.click(screen.getByRole('button',{name:'Open saved calendar'}));
+      expect(await screen.findByRole('heading',{name:'November 2026',level:1})).toBeDefined();
+      expect(screen.getByRole('button',{name:'Reconnect VTOP',exact:true})).toBeDefined();
+    } finally {
+      window.history.replaceState(null,'','/');
+    }
+  });
+
   it('walks through the workspace, opens Help, and lets the user restart the tour',async()=>{
     state.mockApp=null;
     window.history.replaceState(null,'','/dashboard?skipIntro=true');
@@ -672,7 +700,7 @@ describe('React authentication state',()=>{
       });
       return Response.json({success:true,sessionId:'fixture',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     }));
-    render(<AppProvider><VtopConnectModal isOpen onClose={()=>{}}/></AppProvider>);
+    render(<AppProvider><VtopConnectModal isOpen onChallenge={vi.fn()} onClose={()=>{}}/></AppProvider>);
     if (challenge) await screen.findByText(/Could not load the VTOP CAPTCHA/);
     else await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     expect(calls).toBe(attempts);

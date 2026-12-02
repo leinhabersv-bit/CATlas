@@ -482,8 +482,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSourceReports(data.statusReports ?? (data.report ? {...previousReports,vtop:data.report} : previousReports));
         setHealth(data.health ? {vtop:data.health} : verifiedCopy?.health ?? {});
         authEpoch.current++;
-        if (!isAuthenticated && !joiningClass &&
-            readPageRoute(window.location.pathname).screen !== 'calendar') navigateTo('calendar');
+        const route=readPageRoute(window.location.pathname).screen;
+        const reconnectingFromHome=!!params.syncAll && (route==='landing' || route==='dashboard');
+        if (!joiningClass && route!=='calendar' && (!isAuthenticated || reconnectingFromHome)) navigateTo('calendar');
         void refreshData();
         return { success: true, syncSuccess: data.syncSuccess, message: data.message, eventCount: data.events?.length };
       } else {

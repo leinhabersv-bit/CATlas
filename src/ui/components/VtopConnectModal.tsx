@@ -39,12 +39,14 @@ interface VtopConnectModalProps {
   isOpen: boolean;
   syncAll?: boolean;
   onClose: () => void;
+  onChallenge: () => void;
 }
 
 export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   isOpen,
   syncAll = false,
   onClose,
+  onChallenge,
 }) => {
   const { currentUser, fetchVtopCaptcha, loginVtop } = useApp();
 
@@ -59,11 +61,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const [captchaImage, setCaptchaImage] = useState<string | null>(null);
   const [isLoadingCaptcha, setIsLoadingCaptcha] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [interactiveChallenge, setInteractiveChallenge] = useState(false);
-  const challengeNotice = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (isOpen && interactiveChallenge) challengeNotice.current?.focus();
-  }, [isOpen, interactiveChallenge]);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncVideo, setSyncVideo] = useState<string>();
@@ -92,16 +89,15 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     const res = await fetchVtopCaptcha();
     if (requestId !== captchaRequest.current) return;
     setIsLoadingCaptcha(false);
-    setInteractiveChallenge(!!res.interactiveChallenge);
+    if (res.interactiveChallenge) {
+      onChallenge();
+      return;
+    }
 
     if (res.success && res.sessionId && res.captchaImage) {
       setSessionId(res.sessionId);
       setCaptchaImage(res.captchaImage);
     } else {
-      if (res.interactiveChallenge) {
-        setIsChoosingPassword(false);
-        setPasswordManagerMessage('');
-      }
       setErrorMessage(res.error || 'Failed to connect to VTOP upstream. Please check your network or try again.');
     }
   };
@@ -111,7 +107,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       setIsSyncing(false);
       setSyncVideo(chooseLoginVideo());
       setVideoPlaying(false);
-      setInteractiveChallenge(false);
       setIsChoosingPassword(false);
       setPasswordManagerMessage('');
       setCaptchaStr('');
@@ -231,19 +226,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               <Loader2 className="w-8 h-8 motion-safe:animate-spin" aria-hidden="true"/>
             </div>
             <p className="text-base sm:text-lg font-bold">Signing in to VTOP…</p>
-          </div>
-        ) : interactiveChallenge ? (
-          <div className="space-y-4">
-            <p ref={challengeNotice} tabIndex={-1} role="alert" className="text-sm text-[var(--text)]">
-              This CATalystCC sign-in attempt ended because VTOP requires a security check on its official site.
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">
-                Open official VTOP
-              </a>
-              <Button type="button" variant="outline" size="sm" isLoading={isLoadingCaptcha}
-                onClick={()=>void loadCaptcha()}>Try again</Button>
-            </div>
           </div>
         ) : (
           <>

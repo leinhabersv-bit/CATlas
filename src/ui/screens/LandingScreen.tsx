@@ -2,7 +2,7 @@ import React from 'react';
 import {ArrowRight, BookOpen, CalendarDays, GraduationCap, Lock} from 'lucide-react';
 import {Button} from '../components/Button.js';
 
-export function LandingScreen({onOpenLogin,installButton}:{onOpenLogin:()=>void;installButton?:React.ReactNode}) {
+export function LandingScreen({onOpenLogin,onOpenSavedCalendar,installButton}:{onOpenLogin:()=>void;onOpenSavedCalendar?:()=>void;installButton?:React.ReactNode}) {
   return <>
     <section className="workspace-landing-hero">
       <div className="workspace-landing-intro">
@@ -12,6 +12,7 @@ export function LandingScreen({onOpenLogin,installButton}:{onOpenLogin:()=>void;
         {new URLSearchParams(window.location.search).has('join') && <p className="workspace-note">Sign in to join the class group from your invite.</p>}
         <div className="workspace-landing-actions">
           <Button className="workspace-connect-button" size="lg" variant="primary" onClick={onOpenLogin} rightIcon={<ArrowRight size={17} aria-hidden="true"/>}>Connect Student Account</Button>
+          {onOpenSavedCalendar && <Button type="button" variant="outline" onClick={onOpenSavedCalendar}>Open saved calendar</Button>}
           {installButton}
         </div>
         <p className="workspace-privacy"><Lock size={14} aria-hidden="true"/> Your browser can fill saved VTOP sign-ins.</p>

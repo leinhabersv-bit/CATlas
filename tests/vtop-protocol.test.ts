@@ -275,6 +275,13 @@ describe('Schedule parser integrity',()=>{
     const html='<div id="course-data"><div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS WINSEM2026-27 / WINSEMIND2026-27</div></div>';
     expect(VtopParser.currentSemester(html,[{id:'winter',label:'Winter Semester 2026-27'},{id:'fall',label:'Fall Semester 2026-27'}])).toBe('winter');
   });
+  it('matches several current semester formats without guessing ambiguous choices',()=>{
+    const html=(marker:string)=>`<div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS ${marker}</div>`;
+    expect(VtopParser.currentSemester(html('FALLSEM2027-28'),[{id:'fall',label:'Fall Semester 2027-28'},{id:'winter',label:'Winter Semester 2027-28'}])).toBe('fall');
+    expect(VtopParser.currentSemester(html('SUMMERSEM2027-28'),[{id:'summer',label:'Summer Semester 2027-28'}])).toBe('summer');
+    expect(VtopParser.currentSemester(html('WINSEMIND2027-28'),[{id:'industry',label:'Winter Semester (Industry) 2027-28'},{id:'regular',label:'Winter Semester 2027-28'}])).toBe('industry');
+    expect(VtopParser.currentSemester(html('WINSEM2027-28 / WINSEMIND2027-28'),[{id:'industry',label:'Winter Semester (Industry) 2027-28'},{id:'regular',label:'Winter Semester 2027-28'}])).toBeUndefined();
+  });
   it('recognizes VTOP examination schedule details not found as an empty schedule',()=>{
     const result=VtopParser.parseExamHtml('<h2>Exam Schedule</h2><select><option>Semester</option></select><p>Examination Schedule Details Not Found</p>');
     expect(result).toMatchObject({success:true,isPartial:false,exams:[]});

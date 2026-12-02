@@ -775,7 +775,7 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     (source,events,partial)=>accepted.push({source,events,partial}),!!job.daily_day);
   if (process.env.VERCEL === '1') {
     console.info(JSON.stringify({
-      event:'sync_attempt', source:job.source, queueWaitMs:job.queueWaitMs,
+      event:'sync_attempt', source:job.source, daily:!!job.daily_day, queueWaitMs:job.queueWaitMs,
       durationMs:Math.round(performance.now()-syncStarted),
       failures:result?.failures ?? {}, sessionChanged:!result,
     }));
@@ -884,6 +884,7 @@ app.get('/api/internal/daily-sync', handleAsync(async (req,res) => {
   if (!dailyAllowed()) return res.json({queued:0,enabled:false});
   if (process.env.VERCEL === '1') {
     await send(queueTopic,{daily:day},{idempotencyKey:'daily-' + day});
+    console.info(JSON.stringify({event:'daily_sync_triggered',day}));
     return res.status(202).json({scheduled:true});
   }
   const counts = await scheduleDailyBatches(day);
@@ -923,6 +924,7 @@ export async function runSyncMessage(payload:unknown) {
   if (value === undefined) return runQueuedSync(payload);
   if (dailyAllowed() && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const result = await scheduleDailyBatches(value);
+    if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'daily_sync_dispatch',day:value,...result}));
     if (result.failed) throw new Error('Some daily sync jobs could not be queued.');
   }
 }

@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {Bell, LogOut, Moon, Settings, Sun} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {Button} from '../components/Button.js';
+import {ExamPushSettings} from '../components/ExamPushSettings.js';
 
 export function SettingsScreen() {
   const {theme, toggleTheme, logout, plannerAlertsEnabled, setPlannerAlerts} = useApp();
@@ -35,6 +36,7 @@ export function SettingsScreen() {
       </label>
       <p className="workspace-note">Show items due within 24 hours, all-day events on their date, and recent date changes to shared class reminders.</p>
     </section>
+    <ExamPushSettings/>
     <section className="workspace-panel" aria-labelledby="settings-signout">
       <div className="classroom-panel-heading"><LogOut size={20} aria-hidden="true"/><h2 id="settings-signout">Browser session</h2></div>
       <p className="workspace-note">Signing out clears the academic view on this browser. Your saved events and class memberships stay in your account.</p>

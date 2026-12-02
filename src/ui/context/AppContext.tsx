@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {readPageRoute} from '../../pageRoute.js';
 import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, saveOfflineSchedule} from '../offlineSchedule.js';
+import {currentExamSubscription} from '../components/ExamPushSettings.js';
 import { 
   CanonicalEvent, 
   EventFieldChange, 
@@ -395,8 +396,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = async () => {
     try {
       setIsLoading(true);
-      const response = await fetch('/api/sources/vtop/logout', { method: 'POST' });
+      const subscription=await currentExamSubscription().catch(()=>undefined);
+      const response = await fetch('/api/sources/vtop/logout', subscription
+        ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pushEndpoint:subscription.endpoint})}
+        : {method:'POST'});
       if (!response.ok) throw new Error('Server did not confirm logout');
+      if (subscription) await subscription.unsubscribe().catch(()=>false);
       forgetWorkspace();
       setFeedbackMessage({ text: 'Signed out. Sign in to VTOP again to reconnect.', type: 'info' });
       navigateTo('landing');

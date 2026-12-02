@@ -4,6 +4,7 @@ import type {Pool, PoolClient} from 'pg';
 import {AcademicEventRepository} from './repository.js';
 import type {PersistedRepositoryState} from './repository.js';
 import {ClassroomStorage} from './classroomStorage.js';
+import type {PushSubscription} from 'web-push';
 
 export type SyncSource = 'all' | 'vtop' | 'lms' | 'vitol';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'auth_required';
@@ -28,6 +29,10 @@ const schema = [
   'CREATE UNIQUE INDEX IF NOT EXISTS catalyst_jobs_daily ON catalyst_jobs (owner, daily_day) WHERE daily_day IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS catalyst_jobs_status ON catalyst_jobs (status, updated_at)',
   'CREATE TABLE IF NOT EXISTS catalyst_schema_v1 (created_at timestamptz DEFAULT now())',
+  'CREATE TABLE IF NOT EXISTS catalyst_exam_push (id text PRIMARY KEY, owner text NOT NULL, payload text NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS catalyst_exam_push_owner ON catalyst_exam_push (owner,id)',
+  'CREATE TABLE IF NOT EXISTS catalyst_exam_push_sent (id text PRIMARY KEY, expires_at timestamptz NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS catalyst_schema_v2 (created_at timestamptz DEFAULT now())',
 ];
 
 export const sessionKey = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -62,7 +67,7 @@ export class SharedStorage {
   }
 
   private async ensureSchema() {
-    const check = "SELECT to_regclass('catalyst_schema_v1') IS NOT NULL AS ready";
+    const check = "SELECT to_regclass('catalyst_schema_v2') IS NOT NULL AS ready";
     if ((await this.pool.query<{ready:boolean}>(check)).rows[0]?.ready) return;
     await this.transaction(async client => {
       // Only the first instance performs DDL. Later cold starts do a read.
@@ -205,6 +210,52 @@ export class SharedStorage {
   async mutateRepository<T>(owner: string, edit: (repo: AcademicEventRepository) => T) {
     await this.ready();
     return this.transaction(client => this.mutateStudent(client, owner, edit));
+  }
+
+  async saveExamPush(owner:string, subscription:PushSubscription) {
+    await this.ready();
+    const id = sessionKey(subscription.endpoint);
+    await this.pool.query(`INSERT INTO catalyst_exam_push (id,owner,payload) VALUES ($1,$2,$3)
+      ON CONFLICT (id) DO UPDATE SET owner=EXCLUDED.owner,payload=EXCLUDED.payload`,
+      [id,owner,this.seal(subscription,'exam-push:'+id)]);
+  }
+
+  async deleteExamPush(owner:string,id:string) {
+    await this.ready();
+    await this.pool.query('DELETE FROM catalyst_exam_push WHERE owner=$1 AND id=$2',[owner,id]);
+  }
+
+  async hasExamPush(owner:string,id?:string) {
+    await this.ready();
+    const {rows}=await this.pool.query('SELECT 1 FROM catalyst_exam_push WHERE owner=$1 AND ($2::text IS NULL OR id=$2) LIMIT 1',[owner,id??null]);
+    return rows.length>0;
+  }
+
+  async examPushSubscriptions(owner:string) {
+    await this.ready();
+    const {rows}=await this.pool.query<{id:string;payload:string}>('SELECT id,payload FROM catalyst_exam_push WHERE owner=$1',[owner]);
+    return rows.map(({id,payload})=>({id,subscription:this.open<PushSubscription>(payload,'exam-push:'+id)}));
+  }
+
+  async examPushOwners(after:string) {
+    await this.ready();
+    const {rows}=await this.pool.query<{owner:string}>('SELECT DISTINCT owner FROM catalyst_exam_push WHERE owner>$1 ORDER BY owner LIMIT 50',[after]);
+    return rows.map(row=>row.owner);
+  }
+
+  async claimExamPush(id:string,expiresAt:number) {
+    await this.ready();
+    const result=await this.pool.query('INSERT INTO catalyst_exam_push_sent (id,expires_at) VALUES ($1,$2) ON CONFLICT DO NOTHING',[id,new Date(expiresAt)]);
+    return result.rowCount===1;
+  }
+
+  async retryExamPush(id:string) {
+    await this.pool.query('DELETE FROM catalyst_exam_push_sent WHERE id=$1',[id]);
+  }
+
+  async sweepExamPush() {
+    await this.ready();
+    await this.pool.query('DELETE FROM catalyst_exam_push_sent WHERE expires_at <= now()');
   }
 
   async importSnapshot(owner: string, snapshot:PersistedRepositoryState) {

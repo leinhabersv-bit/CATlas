@@ -24,7 +24,8 @@
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "web-push": "^4.0.0"
   },
   "overrides": {
     "@vercel/queue": {
@@ -43,6 +44,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^5.1.4",
     "autoprefixer": "^10.7.0",
     "concurrently": "^10.0.7",

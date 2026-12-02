@@ -10,6 +10,12 @@ import * as vtopAuth from '../src/connectors/vtop/vtopAuth.js';
 import {VtopConnector} from '../src/connectors/vtop/vtopConnector.js';
 import {EventNormalizer} from '../src/adapters/normalizer.js';
 import vercelBackend from '../api/backend.js';
+import * as queue from '@vercel/queue';
+import * as webPush from 'web-push';
+import {examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
+
+vi.mock('@vercel/queue',{spy:true});
+vi.mock('web-push',{spy:true});
 
 let db: PGlite;
 let storage: SharedStorage;
@@ -56,7 +62,7 @@ beforeAll(async ()=>{
 }, 20000);
 
 beforeEach(async ()=>{
-  await db.exec('TRUNCATE catalyst_jobs, catalyst_sessions, catalyst_students, catalyst_captcha');
+  await db.exec('TRUNCATE catalyst_jobs, catalyst_sessions, catalyst_students, catalyst_captcha, catalyst_exam_push, catalyst_exam_push_sent');
   vi.spyOn(persistence,'sharedStorage').mockReturnValue(storage);
   vi.stubEnv('CATALYST_LOCAL_WORKER','true');
   vi.stubEnv('CATALYST_ALLOW_DAILY_SYNC','true');
@@ -246,6 +252,39 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect((await signIn('new-attempt','')).status).toBe(400);
     expect(authenticate).not.toHaveBeenCalled();
     expect((await signIn('new-attempt')).status).toBe(200);
+  });
+
+  it('schedules the push 24 hours before the published time and delivers once per subscribed device',async()=>{
+    vi.stubEnv('CATALYST_PUSH_PUBLIC_KEY','fixture-public-key');
+    vi.stubEnv('CATALYST_PUSH_PRIVATE_KEY','fixture-private-key');
+    vi.stubEnv('VERCEL','1');
+    const enqueue=vi.spyOn(queue,'send').mockResolvedValue({messageId:'fixture'});
+    const deliver=vi.spyOn(webPush,'sendNotification').mockResolvedValue({statusCode:201,headers:{},body:''});
+    const owner='STUDENT_TEST';
+    const exam=EventNormalizer.normalizeExam({sourceEventId:'fixture-exam',courseCode:'TEST1001',
+      examDate:'2099-12-12',examTime:'14:00'},owner);
+    const dueAt=Date.parse('2099-12-11T14:00:00+05:30');
+    expect(examReminderAt(exam)).toBe(dueAt);
+    expect(examReminderAt({...exam,startsAt:undefined})).toBeUndefined();
+    expect(validPushEndpoint('https://fcm.googleapis.com.example.test/fixture')).toBe(false);
+    const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/fixture',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}};
+    await storage.saveExamPush(owner,subscription);
+    await storage.mutateRepository(owner,repo=>repo.saveEvent(exam));
+    await scheduleExamPush(storage,owner,dueAt-62000);
+    const message={owner,eventId:exam.id,dueAt};
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('catalyst-exam-push',message,expect.objectContaining({delaySeconds:62}));
+    await runExamPush(storage,message,dueAt-1000);
+    expect(deliver).not.toHaveBeenCalled();
+    await storage.mutateRepository(owner,repo=>repo.saveEvent({...exam,startsAt:'15:00'}));
+    await runExamPush(storage,message,dueAt);
+    expect(deliver).not.toHaveBeenCalled();
+    await storage.mutateRepository(owner,repo=>repo.saveEvent(exam));
+    await Promise.all([runExamPush(storage,message,dueAt),runExamPush(storage,message,dueAt)]);
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(JSON.parse(deliver.mock.calls[0]![1] as string)).toMatchObject({title:'Exam reminder',url:'/calendar'});
+    await storage.mutateRepository(owner,repo=>repo.saveEvent({...exam,status:'cancelled'}));
+    await runExamPush(storage,message,dueAt);
+    expect(deliver).toHaveBeenCalledOnce();
   });
 
   it('queues all sources after a verified reconnect and blocks Sync All after disconnect',async()=>{

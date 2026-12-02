@@ -21,6 +21,7 @@ import type { SharedStorage, SyncJob, SyncSource } from './persistence/sharedSto
 import type { VtopSessionState } from './connectors/vtop/vtopAuth.js';
 import type { CanonicalEvent } from './domain/types.js';
 import { send } from '@vercel/queue';
+import { pushKeys, queueExamPushSweep, queueExamPushTest, scheduleExamPush, validExamSubscription, validPushEndpoint } from './engine/examPush.js';
 import {readPageRoute} from './pageRoute.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -280,7 +281,13 @@ const logout = handleAsync(async (req: Request, res: Response) => {
   const {catalyst_session: token, catalyst_login: challenge} = parseCookie(req.headers.cookie);
   const store = sharedStorage();
   if (token) {
-    if (store) await store.deleteSession(sessionKey(token));
+    if (store) {
+      if (validPushEndpoint(req.body?.pushEndpoint)) {
+        const session=await loadSession(req);
+        if (session) await store.deleteExamPush(session.user.studentId,sessionKey(req.body.pushEndpoint));
+      }
+      await store.deleteSession(sessionKey(token));
+    }
     else {
       const session = appSessions.get(token);
       if (session) {
@@ -722,13 +729,17 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
   const message = retry ? 'University portal temporarily unavailable. Retrying.' :
     codes.length ? syncFailureMessage(session,result) :
     'Verified source sync completed for ' + job.source.toUpperCase() + '.';
-  return store.finishJob(job,status,message,{
+  const finished = await store.finishJob(job,status,message,{
     revision:saved.revision,session:saveSession(session),
     edit:data=>{
       const changeDetector = new ChangeDetector(data,new NotificationGenerator(data));
       for (const item of accepted) changeDetector.processBatch(item.source,item.events,item.partial,false);
     },
   });
+  if (accepted.some(item=>item.source==='vtop')) {
+    await scheduleExamPush(store,job.owner).catch(()=>console.warn('Exam reminders will retry scheduling in the daily sweep.'));
+  }
+  return finished;
 }
 
 // 5.3 Trigger on-demand sync for a source or all sources.
@@ -805,8 +816,9 @@ app.get('/api/internal/daily-sync', handleAsync(async (req,res) => {
   const store = sharedStorage();
   if (!store) return res.status(503).end();
   await store.sweepExpired();
-  if (!dailyAllowed()) return res.json({queued:0,enabled:false});
   const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  await queueExamPushSweep('',day);
+  if (!dailyAllowed()) return res.json({queued:0,enabled:false});
   if (process.env.VERCEL === '1') {
     await send(queueTopic,{daily:day},{idempotencyKey:'daily-' + day});
     return res.status(202).json({scheduled:true});
@@ -851,6 +863,51 @@ export async function runSyncMessage(payload:unknown) {
     if (result.failed) throw new Error('Some daily sync jobs could not be queued.');
   }
 }
+
+app.get('/api/exam-push',handleAsync(async(req,res)=>{
+  if (!await requireSession(req,res)) return;
+  res.json({publicKey:sharedStorage() ? pushKeys()?.publicKey ?? null : null});
+}));
+
+app.post('/api/exam-push',handleAsync(async(req,res)=>{
+  const session=await requireSession(req,res);
+  if (!session) return;
+  const store=sharedStorage();
+  if (!store || !pushKeys()) return res.status(503).json({error:'PUSH_UNAVAILABLE'});
+  if (!validExamSubscription(req.body)) return res.status(400).json({error:'INVALID_SUBSCRIPTION'});
+  const owner=session.user.studentId;
+  await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}});
+  await scheduleExamPush(store,owner).catch(()=>console.warn('Exam reminders will retry scheduling in the daily sweep.'));
+  res.status(201).json({enabled:true});
+}));
+
+app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
+  const session=await requireSession(req,res);
+  if (!session) return;
+  const store=sharedStorage();
+  if (!store || !pushKeys()) return res.status(503).json({error:'PUSH_UNAVAILABLE'});
+  if (!validPushEndpoint(req.body?.endpoint) || !['status','disable','test'].includes(req.body?.action)) {
+    return res.status(400).json({error:'INVALID_DEVICE'});
+  }
+  const owner=session.user.studentId;
+  const id=sessionKey(req.body.endpoint);
+  if (req.body.action==='disable') {
+    await store.deleteExamPush(owner,id);
+    return res.json({enabled:false});
+  }
+  if (req.body.action==='status') return res.json({enabled:await store.hasExamPush(owner,id)});
+  if (!await store.hasExamPush(owner,id)) return res.status(410).json({error:'DEVICE_NOT_REGISTERED'});
+  const minute=Math.floor(Date.now()/60000);
+  if (!await store.claimExamPush(sessionKey('test:'+id+':'+minute),Date.now()+120000)) {
+    return res.status(429).json({error:'TEST_ALREADY_SENT'});
+  }
+  try {
+    await queueExamPushTest(owner,id);
+    res.status(202).json({queued:true});
+  } catch {
+    res.status(502).json({error:'PUSH_QUEUE_FAILED'});
+  }
+}));
 
 // University sign-in is performed only through the attended VTOP flow.
 app.post('/api/sources/connect',handleAsync(async (req,res)=>{

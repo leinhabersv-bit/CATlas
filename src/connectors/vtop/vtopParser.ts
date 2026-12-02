@@ -8,7 +8,7 @@ export class VtopParser {
     const window = new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
     try {
       const doc = new window.DOMParser().parseFromString(html,'text/html');
-      const header = doc.querySelector('#course-data .card-header');
+      const header = Array.from(doc.querySelectorAll('.card-header')).find(element=>/current\s+semester\s+course\s+registration\s+details/i.test(element.textContent));
       if (!header || !/current\s+semester\s+course\s+registration\s+details/i.test(header.textContent)) return undefined;
       const codes = [...header.textContent.matchAll(/\b(WIN|FALL|SUMMER)SEM(IND)?(20\d{2})\s*[-/]\s*(\d{2,4})\b/gi)];
       const matches = options.filter(option=>codes.some(code=>{

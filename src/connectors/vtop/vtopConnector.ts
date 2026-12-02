@@ -18,6 +18,7 @@ import {parsePortalAccount,PortalCredentialError} from './vtopPortalCredentials.
 
 const vtopPages = {
   '/vtop/academics/common/StudentTimeTableChn': 'timetable semester list',
+  '/vtop/get/dashboard/current/semester/course/details': 'current semester dashboard',
   '/vtop/examinations/StudExamSchedule': 'exam semester list',
   '/vtop/processViewTimeTable': 'personal timetable',
   '/vtop/examinations/doSearchExamScheduleForStudent': 'exam schedule',
@@ -409,7 +410,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       if (content.statusCode !== 200 || extractAuthorizedIDX(content.body) !== authorizedID) throw new Error('SEMESTER_UNAVAILABLE: current semester could not be verified');
       personalState.cookies = mergeCookies((personalState.cookies || cookies).split(/;\s*/),content.headers['set-cookie']).join('; ');
       personalState.csrfToken = inputValue(content.body,['_csrf']) || personalState.csrfToken;
-      currentSemester = VtopParser.currentSemester(content.body,personalOptions);
+      const dashboard = await this.makeHttpsPost('/vtop/get/dashboard/current/semester/course/details',personalState.cookies!,new URLSearchParams({authorizedID,_csrf:String(personalState.csrfToken),x:new Date().toUTCString()}).toString(),timeoutMs);
+      currentSemester = VtopParser.currentSemester(dashboard,personalOptions);
       if (!currentSemester) throw new Error('SEMESTER_UNAVAILABLE: current semester could not be verified');
     }
     const selectedPersonal = personalOptions.filter(option => option.selected);

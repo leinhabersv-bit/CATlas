@@ -218,16 +218,16 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     const requests=upstream([
       {body:'<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option><option value="CH20262702" selected>Winter Semester 2026-27</option></select>'},
       {body:'<select id="semesterSubId"><option value="CH20262701">Fall</option></select>'},
-      {body:protectedPage.replace('server-issued-id','server-id')+'<div id="course-data"><div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS WINSEM2026-27</div></div>'},
+      {body:protectedPage.replace('server-issued-id','server-id')},{body:'<div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS WINSEM2026-27</div>'},
       {body:'<table><tr><th>Course</th><th>Class Id</th><th>Faculty Details</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td><td>9001 - Iris Example</td></tr></table>'},
     ]);
     const connector=new VtopConnector();
     connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
     const result=await connector.sync({studentId:'SYNTHETIC'});
     expect(result.errorMessage).toContain('timetable was verified');
-    expect(new URLSearchParams(requests[3]?.body).get('semesterSubId')).toBe('CH20262702');
+    expect(new URLSearchParams(requests[4]?.body).get('semesterSubId')).toBe('CH20262702');
     expect(connector.getVerifiedTimetable()).toMatchObject({semesterId:'CH20262702',registrations:[{faculty:'9001 - Iris Example'}]});
-    expect(requests).toHaveLength(4);
+    expect(requests).toHaveLength(5);
   });
   it('refuses exam rows belonging to a class absent from the personal timetable',async()=>{
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
@@ -241,16 +241,16 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     vi.useFakeTimers({toFake:['Date']}); vi.setSystemTime(new Date('2026-12-02T00:00:00Z'));
     const form='<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option><option value="CH20262702">Winter Semester 2026-27</option></select>';
     const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
-    const requests=upstream([{body:form},{body:form},{body:protectedPage.replace('server-issued-id','server-id')+'<div id="course-data"><div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS WINSEM2026-27</div></div>'},{body:timetable},{body:form},{body:table(row('12-Dec-2026'))}]);
+    const requests=upstream([{body:form},{body:form},{body:protectedPage.replace('server-issued-id','server-id')},{body:'<div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS WINSEM2026-27</div>'},{body:timetable},{body:form},{body:table(row('12-Dec-2026'))}]);
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
     const result=await connector.sync({studentId:'SYNTHETIC'});
     expect(result.success).toBe(true);expect(result.normalizedEvents[0]?.semesterId).toBe('CH20262702');
-    expect(requests).toHaveLength(6);vi.useRealTimers();
+    expect(requests).toHaveLength(7);vi.useRealTimers();
   });
   it('keeps saved data if a candidate schedule cannot be verified',async()=>{
     const form='<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option><option value="CH20262702">Winter Semester 2026-27</option></select>';
     const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
-    upstream([{body:form},{body:form},{body:protectedPage.replace('server-issued-id','server-id')+'<div id="course-data"><div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS WINSEM2026-27</div></div>'},{body:timetable},{body:form},{body:'<p>unknown response</p>'}]);
+    upstream([{body:form},{body:form},{body:protectedPage.replace('server-issued-id','server-id')},{body:'<div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS WINSEM2026-27</div>'},{body:timetable},{body:form},{body:'<p>unknown response</p>'}]);
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
     const result=await connector.sync({studentId:'SYNTHETIC'});
     expect(result.success).toBe(false);expect(result.normalizedEvents).toEqual([]);

@@ -77,6 +77,14 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect((await authenticateVtop('attempt','SYNTHETIC','wrong','MANUAL')).error).toBe('INVALID_CREDENTIALS');
   });
 
+  it('ignores hidden credential errors when VTOP returns a verified session',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
+    upstream([{status:302,headers:{location:'/vtop/open/page'}},
+      {body:'<div hidden>Invalid Password</div><div style="display:none">Invalid credentials</div>'},
+      {body:protectedPage}]);
+    expect((await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).success).toBe(true);
+  });
+
   it('does not blame credentials when VTOP redirects back to sign-in without a rejection',async()=>{
     sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
     const requests=upstream([{status:303,headers:{location:'login/error'}},

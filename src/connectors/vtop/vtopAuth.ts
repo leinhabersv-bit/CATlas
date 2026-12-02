@@ -1,6 +1,7 @@
 import https from 'node:https';
 import tls from 'node:tls';
 import crypto from 'node:crypto';
+import { Window } from 'happy-dom';
 
 // Bundled Sectigo intermediate CA certificate required for strict TLS verification with vtopcc.vit.ac.in
 const SECTIGO_INTERMEDIATE_PEM = `-----BEGIN CERTIFICATE-----
@@ -224,7 +225,14 @@ function vtopLoginFailure(html:string): VtopAuthResult | undefined {
   if (form && interactiveLoginForm(form)) {
     return {success:false,error:'VTOP_INTERACTIVE_CHALLENGE',message:'VTOP requires an extra security check.'};
   }
-  const text=visibleMarkup(html).replace(/<[^>]*>|&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ');
+  // Ignore hidden templates and status messages; they are not the response shown to the student.
+  const window = new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
+  const doc = new window.DOMParser().parseFromString(visibleMarkup(html), 'text/html');
+  doc.querySelectorAll('[hidden], [aria-hidden="true"], .d-none, [style]').forEach(element => {
+    const style = element.getAttribute('style') || '';
+    if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true' || element.classList.contains('d-none') || /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(style)) element.remove();
+  });
+  const text=(doc.body?.textContent || '').replace(/\s+/g,' ');
   if (/invalid\s*captcha|captcha\s*(?:is\s*)?(?:incorrect|invalid)/i.test(text)) {
     return {success:false,error:'INVALID_CAPTCHA',message:'VTOP rejected the CAPTCHA. Enter the characters from the new image.'};
   }

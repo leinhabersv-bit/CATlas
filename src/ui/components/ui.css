@@ -1,0 +1,126 @@
+/* Shared tokens + styles for the exam-tracker UI components */
+:root {
+  --vx-bg: #f3f5f8;
+  --vx-surface: #ffffff;
+  --vx-ink: #152033;
+  --vx-muted: #5d6b82;
+  --vx-line: #dde3ec;
+  --vx-accent: #2840e0;
+  --vx-on-accent: #ffffff;
+  --vx-accent-soft: #e6eaff;
+  --vx-ok: #13795b;   --vx-ok-soft: #dff4ec;
+  --vx-warn: #8a5600; --vx-warn-soft: #fdf0d5;
+  --vx-bad: #b42a2a;  --vx-bad-soft: #fbe4e4;
+  --vx-neutral-soft: #e9edf3;
+  --vx-radius: 14px;
+  --vx-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --vx-bg: #0e1420; --vx-surface: #161e2e; --vx-ink: #e8edf6; --vx-muted: #9aa8c0;
+    --vx-line: #27324a; --vx-accent: #93a3ff; --vx-on-accent: #0e1420; --vx-accent-soft: #1f2a5c;
+    --vx-ok: #5fd0a5;   --vx-ok-soft: #11382c;
+    --vx-warn: #f0b957; --vx-warn-soft: #3d2d0c;
+    --vx-bad: #ff9a9a;  --vx-bad-soft: #4a1b1b;
+    --vx-neutral-soft: #222c40;
+  }
+}
+
+.workspace {
+  --vx-surface: var(--surface);
+  --vx-ink: var(--ink);
+  --vx-muted: var(--ink-2);
+  --vx-line: var(--line);
+  --vx-accent: var(--brand);
+  --vx-on-accent: var(--surface);
+  --vx-accent-soft: var(--brand-soft);
+  --vx-ok: var(--ok);
+  --vx-ok-soft: var(--ok-soft);
+  --vx-warn: var(--warn);
+  --vx-warn-soft: var(--warn-soft);
+  --vx-bad: var(--bad);
+  --vx-bad-soft: var(--bad-soft);
+  --vx-neutral-soft: var(--surface-2);
+}
+
+.vx-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 600 0.8125rem/1 var(--vx-font);
+  color: var(--vx-ink); background: transparent;
+  border: 1px solid var(--vx-line); border-radius: 999px;
+  padding: 8px 12px; cursor: pointer;
+  transition: background-color .15s, border-color .15s;
+}
+.vx-btn:hover { background: var(--vx-neutral-soft); }
+.vx-btn:focus-visible, .vx-card :focus-visible { outline: 2px solid var(--vx-accent); outline-offset: 2px; }
+.vx-btn svg { width: 14px; height: 14px; }
+
+/* ---------- Seating card: a hall ticket with the seat as its stub ---------- */
+.vx-card {
+  display: grid; grid-template-columns: 1fr auto;
+  background: var(--vx-surface); color: var(--vx-ink);
+  border: 1px solid var(--vx-line); border-radius: var(--vx-radius);
+  overflow: hidden; font-family: var(--vx-font); max-width: 460px;
+}
+.vx-card__main { padding: 18px 20px; display: grid; gap: 16px; }
+.vx-card__label { font-size: 0.75rem; color: var(--vx-muted); margin: 0 0 4px; }
+.vx-card__venue { font-size: 1.125rem; font-weight: 650; letter-spacing: -0.01em; margin: 0; overflow-wrap: anywhere; }
+.vx-card__meta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; }
+.vx-card__meta dt { font-size: 0.75rem; color: var(--vx-muted); }
+.vx-card__meta dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.vx-card__foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  border-top: 1px dashed var(--vx-line); padding-top: 14px;
+}
+.vx-card__report { font-size: 0.875rem; color: var(--vx-muted); }
+.vx-card__report time { color: var(--vx-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.vx-card__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.vx-card__stub {
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px;
+  min-width: 128px; padding: 18px 16px;
+  background: var(--vx-accent); color: var(--vx-on-accent);
+  border-left: 2px dashed color-mix(in srgb, var(--vx-on-accent) 45%, transparent);
+}
+.vx-card__stub .vx-card__label { color: inherit; opacity: .8; margin: 0; }
+.vx-card__seat { font-size: 1.75rem; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1; }
+@media (max-width: 420px) {
+  .vx-card { grid-template-columns: 1fr; }
+  .vx-card__stub { border-left: 0; border-top: 2px dashed color-mix(in srgb, var(--vx-on-accent) 45%, transparent); flex-direction: row; justify-content: space-between; }
+}
+
+/* ---------- Pills & badges ---------- */
+.vx-pill, .vx-badge {
+  display: inline-flex; align-items: center; gap: 8px; font-family: var(--vx-font);
+  border-radius: 999px; font-weight: 600; white-space: nowrap;
+}
+.vx-pill { background: var(--vx-surface); color: var(--vx-ink); border: 1px solid var(--vx-line); padding: 6px 12px 6px 10px; font-size: 0.8125rem; }
+.vx-pill__name { font-weight: 700; letter-spacing: .02em; }
+.vx-pill__time { color: var(--vx-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.vx-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.vx-badge { padding: 3px 10px 3px 8px; font-size: 0.75rem; }
+.vx-badge svg { width: 13px; height: 13px; }
+
+.vx-tone-ok      { color: var(--vx-ok);   --vx-tone-bg: var(--vx-ok-soft); }
+.vx-tone-warn    { color: var(--vx-warn); --vx-tone-bg: var(--vx-warn-soft); }
+.vx-tone-bad     { color: var(--vx-bad);  --vx-tone-bg: var(--vx-bad-soft); }
+.vx-tone-info    { color: var(--vx-accent); --vx-tone-bg: var(--vx-accent-soft); }
+.vx-tone-neutral { color: var(--vx-muted); --vx-tone-bg: var(--vx-neutral-soft); }
+.vx-badge { background: var(--vx-tone-bg); }
+.vx-pill .vx-pill__status { color: inherit; }
+.vx-pill .vx-pill__status { padding: 2px 8px; border-radius: 999px; background: var(--vx-tone-bg); display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; }
+
+/* ---------- Diff viewer ---------- */
+.vx-diff { list-style: none; margin: 0; padding: 0; font-family: var(--vx-font); color: var(--vx-ink);
+  background: var(--vx-surface); border: 1px solid var(--vx-line); border-radius: var(--vx-radius); overflow: hidden; }
+.vx-diff__row { padding: 14px 18px; display: grid; gap: 8px; }
+.vx-diff__row + .vx-diff__row { border-top: 1px solid var(--vx-line); }
+.vx-diff__field { font-weight: 650; }
+.vx-diff__values { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.vx-diff__old, .vx-diff__new { padding: 3px 8px; border-radius: 8px; text-decoration-thickness: 1.5px; max-width:100%; overflow-wrap:anywhere; }
+.vx-diff__old { background: var(--vx-bad-soft); color: var(--vx-bad); }
+.vx-diff__new { background: var(--vx-ok-soft); color: var(--vx-ok); text-decoration: none; font-weight: 600; }
+.vx-diff__arrow { width: 16px; height: 16px; color: var(--vx-muted); }
+.vx-diff__time { font-size: 0.75rem; color: var(--vx-muted); }
+.vx-diff__empty { padding: 20px; color: var(--vx-muted); font-family: var(--vx-font); }
+
+@media (prefers-reduced-motion: reduce) { .vx-btn { transition: none; } }

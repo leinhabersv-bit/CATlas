@@ -1,0 +1,49 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+
+export default defineConfig({
+  publicDir: 'pwa',
+  plugins: [
+    tailwindcss(),
+    react(),
+    {
+      name: 'catalyst-offline-shell',
+      apply: 'build',
+      enforce: 'post',
+      generateBundle(_options, bundle) {
+        const files = ['/index.html', '/manifest.webmanifest',
+          ...[32,180,192,512].map(size => `/icons/catalystcc-${size}.png`),
+          ...Object.keys(bundle).filter(file => /\.(js|css|jpg|webp)$/.test(file)).sort().map(file => '/' + file)];
+        const worker = readFileSync(path.join(__dirname, 'scripts', 'offline-worker.js'), 'utf8');
+        const version = createHash('sha256').update(worker + JSON.stringify(files)).digest('hex').slice(0, 16);
+        this.emitFile({type: 'asset', fileName: 'sw.js', source: worker
+          .replace('__CATALYST_BUILD__', JSON.stringify(version))
+          .replace('__CATALYST_FILES__', JSON.stringify(files))});
+      },
+    },
+  ],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
+  build: {
+    outDir: 'public/dist',
+    emptyOutDir: true,
+  },
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3000',
+        changeOrigin: false,
+      },
+    },
+  },
+});

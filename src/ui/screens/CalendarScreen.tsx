@@ -1,0 +1,265 @@
+import React, { useRef, useState } from 'react';
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { useApp } from '../context/AppContext.js';
+import { getSourceColor } from '../components/ExamTicketCard.js';
+import { Button } from '../components/Button.js';
+import { Modal } from '../components/Modal.js';
+import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
+import { PlannerEventForm } from '../components/PlannerEventForm.js';
+import type { PersonalEvent } from '../../domain/classrooms.js';
+import { getExamTiming, isVisibleOfficialExam } from '../../domain/examVisibility.js';
+
+const views = ['Month', 'Week', 'Agenda'] as const;
+const sources = [
+  ['all', 'All sources'], ['vtop', 'VTOP'], ['lms', 'LMS'],
+  ['vitol', 'VITOL'], ['room', 'Classrooms'], ['personal', 'Personal'],
+] as const;
+const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const istDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit',
+});
+const dayLabel = new Intl.DateTimeFormat('en-IN', {
+  timeZone:'UTC', day:'numeric', month:'long', year:'numeric',
+});
+const monthLabel = new Intl.DateTimeFormat('en-IN', {timeZone:'UTC', month:'long', year:'numeric'});
+const clockLabel = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit'});
+const asDate = (key: string) => new Date(key + 'T00:00:00Z');
+const keyOf = (date: Date) => date.toISOString().slice(0,10);
+const classEventLabels = {reminder:'Class reminder', deadline:'Class deadline', project:'Class project', event:'Class event'};
+
+type CalendarItem = {
+  id: string; title: string; origin: string; date: string; time?: string; label: string;
+  roomId?: string; link?: string; notes?: string; past?: boolean;
+};
+
+export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
+  const { events, rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline } = useApp();
+  const examSync = sourceReports.vtop;
+  const syncingExams = !isOffline && (syncJob?.source === 'vtop' || syncJob?.source === 'all');
+  const needsReconnect = examSync?.status === 'auth_required';
+  const needsConnection = !needsReconnect && !(examSync?.isConfigured ?? currentUser?.vtopConnected);
+  const today = istDate.format(new Date());
+  const [view, setView] = useState<typeof views[number]>('Month');
+  const [source, setSource] = useState<typeof sources[number][0]>('all');
+  const [selected, setSelected] = useState(today);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<PersonalEvent | null>(null);
+  const [removing, setRemoving] = useState<string>();
+  const dateGrid = useRef<HTMLElement>(null);
+  const dateDetails = useRef<HTMLElement>(null);
+
+  const inspectDate = (date: string, hasEvents: boolean) => {
+    setSelected(date);
+    if (!hasEvents || !window.matchMedia('(max-width: 800px)').matches) return;
+    window.requestAnimationFrame(() => {
+      const details = dateDetails.current;
+      const navigationTop = document.querySelector('.workspace-mobile')?.getBoundingClientRect().top;
+      const visibleBottom = navigationTop ?? document.documentElement.clientHeight;
+      if (!details || details.getBoundingClientRect().bottom <= visibleBottom - 8) return;
+      details.focus({preventScroll:true});
+      details.scrollIntoView({block:'start'});
+    });
+  };
+
+  const [year, month, day] = selected.split('-').map(Number) as [number, number, number];
+  const dateForDay = (number: number) => new Date(Date.UTC(year, month - 1, number));
+  const mondayOffset = (date: Date) => (date.getUTCDay() + 6) % 7;
+  const offset = view === 'Week' ? mondayOffset(asDate(selected)) : mondayOffset(dateForDay(1));
+  const start = (view === 'Week' ? day : 1) - offset;
+  const monthLength = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cells = Array.from({
+    length: view === 'Week' ? 7 : 7 * Math.ceil((monthLength + offset) / 7),
+  }, (_, index) => dateForDay(start + index));
+  const movePeriod = (step: number) => {
+    setSelected(keyOf(view === 'Week' ? dateForDay(day + step * 7) : new Date(Date.UTC(year, month - 1 + step, 1))));
+  };
+
+  const officialEvents: CalendarItem[] = events.filter(event => isVisibleOfficialExam(event)).flatMap(event => {
+    const instant = event.dueAt && new Date(event.dueAt);
+    const validInstant = instant && Number.isFinite(instant.getTime()) ? instant : undefined;
+    const date = event.startsOn || (validInstant && istDate.format(validInstant));
+    if (!date) return [];
+    return [{
+      id:event.id, title:event.title, origin:event.origin, date,
+      time:event.startsAt || (validInstant && clockLabel.format(validInstant)),
+      label:event.origin.toUpperCase() + (event.courseCode ? ' · ' + event.courseCode : ''),
+      link:event.origin === 'lms' || event.origin === 'vitol' ? event.submissionUrl : undefined,
+      past:['past','completed'].includes(getExamTiming(event) || ''),
+    }];
+  });
+  const classEvents: CalendarItem[] = rooms.flatMap(room => room.deadlines.map(event => ({
+    ...event, origin:'room', label:room.name + ' · ' + classEventLabels[event.kind], link:event.submissionLink,
+  })));
+  const ownEvents: CalendarItem[] = personalEvents.map(event => ({...event, origin:'personal',
+    label:'Personal', link:event.submissionLink}));
+  const byDate = new Map<string, CalendarItem[]>();
+  const calendarItems = [...classEvents, ...ownEvents, ...officialEvents];
+  for (const item of calendarItems) {
+    if (source !== 'all' && source !== item.origin) continue;
+    const items = byDate.get(item.date) ?? [];
+    items.push(item);
+    byDate.set(item.date, items);
+  }
+  const selectedEvents = byDate.get(selected) ?? [];
+  const verifiedEmpty = sourceReports.vtop?.status === 'live_synced' && sourceReports.vtop.itemsDetected === 0;
+  let emptyMessage = view === 'Agenda' ? 'No events match this filter.' : 'No events on this date.';
+  if (source === 'all' || source === 'vtop') {
+    if (syncingExams) emptyMessage = 'Exam updates will appear when sync finishes.';
+    else if (verifiedEmpty) emptyMessage = 'VTOP verified: no examinations published for the selected semester.';
+    else if (needsReconnect || needsConnection) emptyMessage = 'No saved VTOP exams on this calendar.';
+    else if (examSync?.status !== 'live_synced') emptyMessage = 'No verified exam schedule yet.';
+  }
+
+  const renderEvents = (items: CalendarItem[]) => (
+    <ul className="planner-event-list">
+      {items.map(event => (
+        <li key={event.id} className="planner-event" data-event-id={event.id} data-past={event.past || undefined}>
+          <i style={{background:getSourceColor(event.origin)}} aria-hidden="true"/>
+          <div className="min-w-0">
+            <strong>{event.link && !isOffline ? <a className="workspace-text-link" href={event.link} target="_blank" rel="noreferrer">{event.title}</a> : event.title}</strong>
+            <p className="calendar-event-meta">{event.label}{event.time ? ' · ' + event.time + ' IST' : ''}{event.past ? ' · Past exam' : ''}</p>
+            {event.notes && <p className="calendar-event-note">{event.notes}</p>}
+          </div>
+          {event.origin === 'vtop' && (
+            <button type="button" className="workspace-text-link"
+              onClick={() => navigateTo('exam-detail', {eventId:event.id})}>
+              Details & seating <ArrowRight size={15} aria-hidden="true"/>
+            </button>
+          )}
+          {event.roomId && <button type="button" className="workspace-text-link"
+            onClick={() => navigateTo('room-detail', {roomId:event.roomId})}>Open group</button>}
+          {event.origin === 'personal' && !isOffline && <div className="calendar-personal-actions flex flex-wrap gap-2">
+            <button type="button" className="workspace-text-link" aria-label={'Edit ' + event.title}
+              onClick={() => setEditing(personalEvents.find(item=>item.id===event.id) ?? null)}>Edit</button>
+            <button type="button" className="workspace-text-link" disabled={!!removing}
+            aria-label={'Remove ' + event.title} onClick={async () => {
+              setRemoving(event.id);
+              try { await classroomAction({type:'personal-remove', eventId:event.id}); }
+              finally { setRemoving(undefined); }
+            }}>Remove</button>
+          </div>}
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <div className="calendar-screen">
+      <Modal isOpen={adding || !!editing} onClose={() => {setAdding(false);setEditing(null);}}
+        title={editing ? 'Edit personal event' : 'Add to calendar'} className="planner-dialog">
+        <PlannerEventForm key={editing?.id ?? 'add'} date={editing?.date ?? selected} existing={editing ?? undefined}
+          onSaved={date => {setSelected(date);setSource('all');setAdding(false);setEditing(null);}}/>
+      </Modal>
+      <div className="calendar-toolbar">
+        <div>
+          <p className="workspace-kicker">Calendar</p>
+          <h1>{view === 'Agenda' ? 'Agenda' : monthLabel.format(asDate(selected))}</h1>
+        </div>
+        <div className="calendar-actions">
+          <Button className="classroom-primary calendar-add-event" disabled={isOffline} leftIcon={<Plus size={17} aria-hidden="true"/>} onClick={() => setAdding(true)}>Add event</Button>
+          {view !== 'Agenda' && (
+            <div className="calendar-stepper">
+              <button type="button" aria-label={view === 'Week' ? 'Previous week' : 'Previous month'} onClick={() => movePeriod(-1)}>
+                <ChevronLeft size={17} aria-hidden="true"/>
+              </button>
+              <button type="button" onClick={() => setSelected(today)}>Today</button>
+              <button type="button" aria-label={view === 'Week' ? 'Next week' : 'Next month'} onClick={() => movePeriod(1)}>
+                <ChevronRight size={17} aria-hidden="true"/>
+              </button>
+            </div>
+          )}
+          <div className="calendar-view-switch" role="group" aria-label="Calendar view">
+            {views.map(option => (
+              <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)}>{option}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="workspace-note flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p role="status"><strong>VTOP exams</strong>{' · '}
+          {syncingExams
+            ? syncJob.status === 'running' ? 'Syncing…' : syncJob.message || 'Waiting to sync…'
+            : <LastSuccessfulSync at={examSync?.lastSuccessfulSyncAt}/>}
+          {!isOffline && !syncingExams && (needsReconnect || examSync?.lastErrorMessage) && <span className="block mt-1">
+            {needsReconnect ? 'VTOP requires a new sign-in.' : 'Latest sync failed.'}
+            {events.some(event=>event.origin === 'vtop') && ' Showing saved exams.'}
+          </span>}
+        </p>
+        {!isOffline && !syncJob && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
+          <button type="button" className="workspace-text-link"
+            onClick={needsReconnect || needsConnection ? onReconnectVtop : ()=>void syncSource('vtop')}>
+            {needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : 'Retry VTOP sync'}
+          </button>}
+      </div>
+
+      <div className="calendar-filters" role="group" aria-label="Filter by source">
+        {sources.map(([value,label]) => (
+          <button key={value} type="button" aria-pressed={source === value} onClick={() => setSource(value)}>
+            {value !== 'all' && <i style={{background:getSourceColor(value)}} aria-hidden="true"/>}
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'Agenda' ? (
+        <div className="calendar-agenda">
+          {byDate.size === 0 && <p className="workspace-note">{emptyMessage}</p>}
+          {[...byDate.keys()].sort().map(date => (
+            <section key={date}>
+              <h2><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h2>
+              {renderEvents(byDate.get(date)!)}
+            </section>
+          ))}
+        </div>
+      ) : (
+        <div className="calendar-layout">
+          <section ref={dateGrid} className="calendar-sheet" aria-label={view === 'Week' ? 'Week dates' : 'Month dates'}>
+            <div className="calendar-weekdays" aria-hidden="true">
+              {weekdays.map(weekday => <span key={weekday}>{weekday}</span>)}
+            </div>
+            <div className="calendar-days">
+              {cells.map(date => {
+                const key = keyOf(date);
+                const items = byDate.get(key) ?? [];
+                return (
+                  <button key={key} type="button" className="calendar-day"
+                    aria-label={'Inspect ' + key + (items.length ? ', ' + items.length + (items.length === 1 ? ' event' : ' events') : '')}
+                    aria-current={key === today ? 'date' : undefined} aria-pressed={key === selected}
+                    data-outside-month={date.getUTCMonth() + 1 !== month || undefined}
+                    aria-controls="calendar-date-details" onClick={() => inspectDate(key, items.length > 0)}>
+                    <span className="calendar-day-number">{date.getUTCDate()}</span>
+                    {items.length > 0 && <span className="calendar-day-count" aria-hidden="true">{items.length > 9 ? '9+' : items.length}</span>}
+                    <span className="calendar-markers" aria-hidden="true">
+                      {items.slice(0,2).map(event => (
+                        <span className="calendar-marker" key={event.id} title={event.title}
+                          data-past={event.past || undefined}>
+                          <i style={{background:getSourceColor(event.origin)}}/>
+                          <span>{event.title}</span>
+                        </span>
+                      ))}
+                      {items.length > 2 && <span className="calendar-more">{'+' + (items.length - 2)}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+          <section ref={dateDetails} id="calendar-date-details" className="calendar-selection" tabIndex={-1} aria-label="Selected date">
+            <div className="calendar-selection-header">
+              <CalendarDays size={18} aria-hidden="true"/>
+              <h2><time dateTime={selected}>{dayLabel.format(asDate(selected))}</time></h2>
+              <span>{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</span>
+            </div>
+            {selectedEvents.length ? renderEvents(selectedEvents) : <p className="workspace-note">{emptyMessage}</p>}
+            <button className="workspace-text-link calendar-back-to-dates" type="button" onClick={()=>{
+              const date = dateGrid.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+              date?.focus({preventScroll:true});
+              date?.scrollIntoView({block:'center'});
+            }}>Back to dates</button>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

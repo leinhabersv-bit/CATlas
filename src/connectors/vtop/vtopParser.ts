@@ -48,7 +48,7 @@ export class VtopParser {
       },
       paths:[...new Set(html.match(/\/vtop\/[a-zA-Z/_-]+/g) || [])].slice(0,20),
       text: this.text(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi,''))
-        .split(/\s+/).slice(0,100).map(w => /^(?:no|not|found|available|published|examination|exam|schedule|data|record|records|please|select|semester|session|has|expired|invalid|access|denied|you|are|authorized|to|this|page|menu|error|request|try|again|later|something|went|wrong|internal|server|an|occurred|login|log|in|the|is|for|your|timed|out|enter|valid|details|information)[.!,:;]?$/i.test(w) ? w : '[text]').join(' '),
+        .split(/\s+/).slice(-250).map(w => /^(?:no|not|found|available|published|examination|exam|schedule|data|record|records|please|select|semester|session|has|expired|invalid|access|denied|you|are|authorized|to|this|page|menu|error|request|try|again|later|something|went|wrong|internal|server|an|occurred|login|log|in|the|is|for|your|timed|out|enter|valid|details|information)[.!,:;]?$/i.test(w) ? w : '[text]').join(' '),
       tables: (html.match(/<table\b/gi) || []).length,
       formInputs: [...html.matchAll(/<input\b[^>]*(?:name|id)=["']([^"']*)["']/gi)].map(m =>
         ['_csrf','authorizedID','authorizedIDX','username','password','captchaStr','semesterSubId'].includes(m[1]!) ? m[1] : '[other]'),

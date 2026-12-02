@@ -247,6 +247,18 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(result.success).toBe(true);expect(result.normalizedEvents[0]?.semesterId).toBe('CH20262702');
     expect(requests).toHaveLength(7);vi.useRealTimers();
   });
+  it('finds a newly published current-semester exam after an empty schedule',async()=>{
+    const form='<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option><option value="CH20262702">Winter Semester 2026-27</option></select>';
+    const dashboard='<div class="card-header">CURRENT SEMESTER COURSE REGISTRATION DETAILS WINSEM2026-27</div>';
+    const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
+    const responses=(schedule:string)=>[{body:form},{body:form},{body:protectedPage.replace('server-issued-id','server-id')},{body:dashboard},{body:timetable},{body:form},{body:schedule}];
+    upstream([...responses('<h2>Exam Schedule</h2><p>Examination Schedule Details Not Found</p>'),...responses(table(row('12-Dec-2026')))]);
+    const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
+    const empty=await connector.sync({studentId:'SYNTHETIC'});
+    expect(empty.success).toBe(true);expect(empty.normalizedEvents).toEqual([]);expect(connector.getStatusReport().semesterId).toBe('CH20262702');
+    const published=await connector.sync({studentId:'SYNTHETIC'});
+    expect(published.success).toBe(true);expect(published.normalizedEvents[0]).toMatchObject({semesterId:'CH20262702',startsOn:'2026-12-12'});
+  });
   it('keeps saved data if a candidate schedule cannot be verified',async()=>{
     const form='<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option><option value="CH20262702">Winter Semester 2026-27</option></select>';
     const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';

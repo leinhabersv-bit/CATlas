@@ -400,9 +400,21 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       label: o[2]!.replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').trim(), selected:/\bselected(?:\s|=|$)/i.test(o[1]!)
     })).filter(o => /^CH\d{8,}$/.test(o.id) && personalOptions.some(p=>p.id===o.id));
     this.semesters = personalOptions.map(({id,label}) => ({id,label}));
+    let currentSemester: string | undefined;
+    if (!semesterId && personalOptions.length > 1) {
+      const content = await makeHttpsRequest('/vtop/content', {
+        headers:{Cookie:personalState.cookies || cookies, Referer:`https://${this.host}/vtop/open/page`}, timeoutMs,
+      });
+      if (this.session !== personalState || needsVtopLogin(content)) throw new VtopRequestError('AUTH_EXPIRED','Your VTOP session expired. Reconnect VTOP to update your exams.');
+      if (content.statusCode !== 200 || extractAuthorizedIDX(content.body) !== authorizedID) throw new Error('SEMESTER_UNAVAILABLE: current semester could not be verified');
+      personalState.cookies = mergeCookies((personalState.cookies || cookies).split(/;\s*/),content.headers['set-cookie']).join('; ');
+      personalState.csrfToken = inputValue(content.body,['_csrf']) || personalState.csrfToken;
+      currentSemester = VtopParser.currentSemester(content.body,personalOptions);
+      if (!currentSemester) throw new Error('SEMESTER_UNAVAILABLE: current semester could not be verified');
+    }
     const selectedPersonal = personalOptions.filter(option => option.selected);
     const selectedExam = options.filter(option => option.selected);
-    let activeSemester = semesterId || personalOptions.find(option => option.id === this.preferredSemesterId)?.id ||
+    let activeSemester = semesterId || currentSemester || personalOptions.find(option => option.id === this.preferredSemesterId)?.id ||
       (selectedPersonal.length === 1 ? selectedPersonal[0]!.id : undefined) ||
       (personalOptions.length === 1 ? personalOptions[0]!.id : undefined) ||
       (selectedExam.length === 1 ? selectedExam[0]!.id : undefined) ||

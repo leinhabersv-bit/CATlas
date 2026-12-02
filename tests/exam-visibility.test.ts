@@ -7,14 +7,14 @@ describe('Official examination visibility',()=>{
     expect(isVisibleOfficialExam(official('2026-12-12'),now)).toBe(true);
     expect(isVisibleOfficialExam(official('2026-11-21'),now)).toBe(true);
     expect(isVisibleOfficialExam(official('2026-10-21'),now)).toBe(true);
-    expect(isVisibleOfficialExam(official('2026-10-20'),now)).toBe(false);
+    expect(isVisibleOfficialExam(official('2026-10-20'),now)).toBe(true);
   });
   it('excludes undated timetable placeholders from the active exam calendar',()=>{
     expect(isVisibleOfficialExam(official(),now)).toBe(false);
   });
   it('uses a calendar-month boundary safely at month-end',()=>{
     expect(isVisibleOfficialExam(official('2027-02-28'),new Date('2027-03-31T05:00:00Z'))).toBe(true);
-    expect(isVisibleOfficialExam(official('2027-02-27'),new Date('2027-03-31T05:00:00Z'))).toBe(false);
+    expect(isVisibleOfficialExam(official('2027-02-27'),new Date('2027-03-31T05:00:00Z'))).toBe(true);
   });
   it('leaves other academic source kinds unchanged',()=>{
     expect(isVisibleOfficialExam({origin:'lms',startsOn:undefined},now)).toBe(true);

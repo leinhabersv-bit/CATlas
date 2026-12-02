@@ -133,7 +133,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         {sourceReports.vtop?.registrationVerified && (
           <div className="text-xs text-[var(--ok)]">
             <p>Exam rows verified against your personal VTOP course registrations.</p>
-            <p>Showing upcoming exams and the previous calendar month. Older exams and undated placeholders are hidden.</p>
+            <p>Showing dated upcoming and past exams. Undated placeholders are hidden.</p>
           </div>
         )}
         {sourceReports.vtop?.semesters?.length ? (

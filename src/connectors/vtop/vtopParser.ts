@@ -3,6 +3,25 @@ import { VtopParsedExamRow, VtopParserResult } from './vtopTypes.js';
 import type { TimetableRegistration } from '../types.js';
 
 export class VtopParser {
+  /** Match VTOP's authenticated dashboard marker only to the student's personal options. */
+  public static currentSemester(html:string, options:Array<{id:string;label:string}>): string | undefined {
+    const window = new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
+    try {
+      const doc = new window.DOMParser().parseFromString(html,'text/html');
+      const header = doc.querySelector('#course-data .card-header');
+      if (!header || !/current\s+semester\s+course\s+registration\s+details/i.test(header.textContent)) return undefined;
+      const codes = [...header.textContent.matchAll(/\b(WIN|FALL|SUMMER)SEM(IND)?(20\d{2})\s*[-/]\s*(\d{2,4})\b/gi)];
+      const matches = options.filter(option=>codes.some(code=>{
+        const season = code[1]!.toUpperCase()==='WIN' ? 'winter' : code[1]!.toLowerCase();
+        const year = code[3]!, end = code[4]!.slice(-2);
+        return new RegExp(`\\b${season}\\s+semester\\b`, 'i').test(option.label) &&
+          new RegExp(`${year}\\s*[-/]\\s*(?:20)?${end}\\b`).test(option.label) &&
+          /industry/i.test(option.label) === !!code[2];
+      }));
+      return matches.length === 1 ? matches[0]!.id : undefined;
+    } finally { void window.happyDOM.close(); }
+  }
+
   /** Read only course/class registrations from the authenticated student's timetable. */
   public static parseRegistrations(html: string): TimetableRegistration[] {
     const window = new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});

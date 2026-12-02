@@ -166,13 +166,13 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     expect(data.events[0].ownerUserId).toBe('STUDENT_A');
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
-  it('excludes old and undated source rows from the event API without deleting stored history',async()=>{
+  it('keeps past exams visible while excluding undated source rows',async()=>{
     loginSession('token-a','STUDENT_A');
     repository.saveEvent(EventNormalizer.normalizeExam({sourceEventId:'future',courseCode:'TEST1001',examDate:'2099-12-12'},'STUDENT_A'));
     repository.saveEvent(EventNormalizer.normalizeExam({sourceEventId:'old',courseCode:'TEST1001',examDate:'2001-01-01'},'STUDENT_A'));
     repository.saveEvent(EventNormalizer.normalizeExam({sourceEventId:'unpublished',courseCode:'TEST1001'},'STUDENT_A'));
     const data=await (await request('/api/events','token-a')).json();
-    expect(data.events).toHaveLength(1);expect(data.events[0].sourceEventId).toBe('future');
+    expect(data.events.map((event:any)=>event.sourceEventId).sort()).toEqual(['future','old']);
     expect(repository.getAllEvents('STUDENT_A')).toHaveLength(3);
   });
   it('prevents notification reads across users and persists only the owner read',async()=>{

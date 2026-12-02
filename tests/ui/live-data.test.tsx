@@ -259,11 +259,11 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(document.querySelectorAll('[data-event-id]').length).toBe(1);
     expect(document.querySelector('[data-event-id="undated"]')).toBeNull();
   });
-  it('agenda includes upcoming and recent dates but hides older exams',()=>{
+  it('agenda includes upcoming and past exams',()=>{
     state.mockApp.events=[exam('one','2026-09-01'),exam('two','2026-10-25'),exam('three','2026-12-12')];
     render(<CalendarScreen onReconnectVtop={vi.fn()}/>);fireEvent.click(screen.getByRole('button',{name:'Agenda',exact:true}));
-    expect(document.querySelectorAll('[data-event-id]').length).toBe(2);
-    expect(screen.queryByText('1 September 2026')).toBeNull();
+    expect(document.querySelectorAll('[data-event-id]').length).toBe(3);
+    expect(screen.getByText('1 September 2026')).toBeDefined();
   });
   it('month navigation changes the displayed month',()=>{
     render(<CalendarScreen onReconnectVtop={vi.fn()}/>);fireEvent.click(screen.getByRole('button',{name:'Next month'}));

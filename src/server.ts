@@ -210,7 +210,7 @@ function visibleEvents(session: AppSession, data = repository) {
   return data.getAllEvents(session.user.studentId).filter(event => {
     if (!isVisibleOfficialExam(event)) return false;
     // Preserve last verified records during outages. Explicitly linked older semesters stay filtered.
-    if(event.origin==='vtop') return !semester || event.semesterId===semester;
+    if(event.origin==='vtop') return true;
     if(event.origin==='lms'||event.origin==='vitol'){
       const verifiedSemester=semester || connectors[event.origin].getStatusReport().semesterId;
       if(!verifiedSemester || event.semesterId!==verifiedSemester) return false;

@@ -439,7 +439,10 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       for (const option of options) {
         const item = await fetchCandidate(option.id);
         const parsed = VtopParser.parseExamHtml(item.html);
-        if (!parsed.success || parsed.isPartial) throw new Error('SEMESTER_UNAVAILABLE: examination schedule could not be verified');
+        if (!parsed.success || parsed.isPartial) {
+          if (process.env.VERCEL === '1') console.info('[VTOP candidate structure]', JSON.stringify(VtopParser.inspectStructure(item.html)));
+          throw new Error('SEMESTER_UNAVAILABLE: examination schedule could not be verified');
+        }
         const matched = parsed.exams.filter(exam => item.registrations.some(registration => registration.classId === exam.classId && registration.courseCode === exam.courseCode));
         if (parsed.exams.length && !matched.length) throw new Error('PERSONAL_REGISTRATION_MISMATCH');
         candidates.push({candidate:item, dates:matched.map(exam=>exam.examDate).filter((date):date is string => !!date)});

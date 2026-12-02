@@ -164,7 +164,7 @@ export class VtopParser {
         });
       }
     }
-    const explicitlyEmpty = /no\s+(?:(?:exam(?:ination)?\s+)?(?:schedule|records?|data)|examinations?)\s+(?:found|available|published)/i.test(this.text(html));
+    const explicitlyEmpty = /no\s+(?:(?:exam(?:ination)?\s+)?(?:schedule|records?|data)|examinations?)\s+(?:found|available|published)|\bexamination\s+schedule\s+details\s+not\s+found\b/i.test(this.text(html));
     const emptyScheduleContext = /exam(?:ination)?\s*schedule|no\s+examinations?\b/i.test(this.text(html));
     if (!recognized && !(explicitlyEmpty && emptyScheduleContext)) return fail('Unrecognized examination schedule structure.');
     if (invalidRows) warnings.push(`${invalidRows} schedule rows could not be verified.`);

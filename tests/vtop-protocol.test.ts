@@ -258,6 +258,11 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
 });
 
 describe('Schedule parser integrity',()=>{
+  it('recognizes VTOP examination schedule details not found as an empty schedule',()=>{
+    const result=VtopParser.parseExamHtml('<h2>Exam Schedule</h2><select><option>Semester</option></select><p>Examination Schedule Details Not Found</p>');
+    expect(result).toMatchObject({success:true,isPartial:false,exams:[]});
+  });
+
   it('accepts registered common courses without treating the course prefix as a degree filter',()=>{
     const html='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>BCHY101L Synthetic registered common course</td><td>CH0001</td></tr></table>';
     expect(VtopParser.parseRegistrations(html)).toEqual([{courseCode:'BCHY101L',classId:'CH0001',courseTitle:'Synthetic registered common course'}]);

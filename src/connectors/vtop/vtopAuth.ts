@@ -204,6 +204,38 @@ function extractCsrf(html: string): string | null {
   return inputValue(html, ['_csrf']);
 }
 
+function visibleMarkup(html:string) {
+  return html.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1>/gi,' ');
+}
+
+function studentLoginForm(html:string) {
+  return (visibleMarkup(html).match(/<form\b[^>]*>[\s\S]*?<\/form>/gi) || []).find(form =>
+    /<input\b[^>]*(?:name|id)\s*=\s*["']username["']/i.test(form) &&
+    /<input\b[^>]*(?:name|id)\s*=\s*["']password["']/i.test(form));
+}
+
+function interactiveLoginForm(form:string) {
+  return /\bg-recaptcha\b|\bname\s*=\s*["']gResponse["']/i.test(form) &&
+    !/<input\b[^>]*(?:name|id)\s*=\s*["']captchaStr["']/i.test(form);
+}
+
+function vtopLoginFailure(html:string): VtopAuthResult | undefined {
+  const form=studentLoginForm(html);
+  if (form && interactiveLoginForm(form)) {
+    return {success:false,error:'VTOP_INTERACTIVE_CHALLENGE',message:'VTOP requires an extra security check.'};
+  }
+  const text=visibleMarkup(html).replace(/<[^>]*>|&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ');
+  if (/invalid\s*captcha|captcha\s*(?:is\s*)?(?:incorrect|invalid)/i.test(text)) {
+    return {success:false,error:'INVALID_CAPTCHA',message:'VTOP rejected the CAPTCHA. Enter the characters from the new image.'};
+  }
+  if (/password\s*(?:(?:has|is)\s*)?expired/i.test(text)) {
+    return {success:false,error:'PASSWORD_EXPIRED',message:'Your VTOP password expired. Change it on the official portal.'};
+  }
+  if (/invalid\s*(?:user\s*name|login\s*id|user\s*id|password|credentials|registration\s*(?:number|no\.?))|user\s*does\s*not\s*exist/i.test(text)) {
+    return {success:false,error:'INVALID_CREDENTIALS',message:'VTOP rejected the username or password.'};
+  }
+}
+
 /** The upstream supplies authorizedID/authorizedIDX; neither is the student's input. */
 export function extractAuthorizedIDX(html: string): string | null {
   const studentAuthorizedId = inputValue(html, ['authorizedID', 'authorizedid']);
@@ -272,10 +304,9 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
   }
 
   if (nextUrl || pageWithCaptcha.statusCode !== 200) throw new Error('VTOP_LOGIN_PAGE_REJECTED');
-  const studentForm = (pageWithCaptcha.body.match(/<form\b[^>]*>[\s\S]*?<\/form>/gi) || [])
-    .find(form => /<input\b[^>]*(?:name|id)=["']username["']/i.test(form) && /<input\b[^>]*(?:name|id)=["']password["']/i.test(form));
+  const studentForm = studentLoginForm(pageWithCaptcha.body);
   if (!studentForm) throw new Error('VTOP_STUDENT_FORM_UNRECOGNIZED');
-  if (/g-recaptcha|name=["']gResponse["']/i.test(studentForm) && !/captchaStr/i.test(studentForm)) {
+  if (interactiveLoginForm(studentForm)) {
     throw new Error('VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED: Complete this challenge on the official university portal.');
   }
   const action = studentForm.match(/<form\b[^>]*action=["']([^"']+)["']/i)?.[1] || '/vtop/login';
@@ -378,81 +409,35 @@ export async function authenticateVtop(
     );
     currentCookies = mergeCookies(currentCookies, loginRes.headers['set-cookie']);
 
-    const loc = loginRes.headers.location ? String(loginRes.headers.location) : '';
-
-    // If redirected to an error endpoint or back to login
-    if (loginRes.statusCode === 302 && (loc.includes('/vtop/login/error') || loc.includes('error') || loc.endsWith('/vtop/login'))) {
-      const errRes = await makeHttpsRequest(loc || '/vtop/login/error', {
-        headers: {
-          Cookie: currentCookies.join('; '),
-          Referer: `https://${VTOP_HOST}/vtop/login`,
-        },
-      });
-      currentCookies = mergeCookies(currentCookies, errRes.headers['set-cookie']);
-      const errHtml = errRes.body;
-
-      if (/invalid\s*captcha/i.test(errHtml)) {
-        return {
-          success: false,
-          error: 'INVALID_CAPTCHA',
-          message: 'Invalid CAPTCHA code. Please enter the characters shown in the image.',
-        };
-      }
-
-      if (/invalid\s*(user\s*name|login\s*id|user\s*id|password|\/\s*password)/i.test(errHtml) || /user\s*does\s*not\s*exist/i.test(errHtml)) {
-        return {
-          success: false,
-          error: 'INVALID_CREDENTIALS',
-          message: 'Invalid Registration Number or Password.',
-        };
-      }
-
-      if (/password\s*expired|months/i.test(errHtml)) {
-        return {
-          success: false,
-          error: 'PASSWORD_EXPIRED',
-          message: 'VTOP password expired. Please change password on the official university portal.',
-        };
-      }
-
-      return {
-        success: false,
-        error: 'INVALID_CREDENTIALS',
-        message: 'Invalid Registration Number or Password.',
-      };
-    }
-
-    // Follow the actual redirect chain. A successful POST may itself return the
-    // authorizedIDX token; do not throw away that response when following 302s.
     const visitedHtml: string[] = [loginRes.body];
     let destPage = loginRes;
+    let destination = new URL(cached.loginAction || '/vtop/login', `https://${VTOP_HOST}`);
+    let visitedLoginAgain = false;
     for (let redirects = 0; redirects < 6; redirects++) {
       if (![301, 302, 303, 307, 308].includes(destPage.statusCode)) break;
       const next = destPage.headers.location;
-      if (!next) break;
-      const location = String(next);
-      if (/\/vtop\/login(?:\/error)?(?:[?#]|$)/i.test(location) && !/open\/page/i.test(location)) {
-        return { success: false, error: 'AUTH_FAILED', message: 'VTOP redirected back to login; verify the CAPTCHA and login details.' };
-      }
-      destPage = await makeHttpsRequest(location, {
-        headers: { Cookie: currentCookies.join('; '), Referer: `https://${VTOP_HOST}/vtop/login` },
+      if (typeof next !== 'string') break;
+      const previousUrl = destination.href;
+      destination = new URL(next, previousUrl);
+      visitedLoginAgain = /^\/vtop\/login(?:\/|$)/i.test(destination.pathname);
+      destPage = await makeHttpsRequest(destination.href, {
+        headers: { Cookie: currentCookies.join('; '), Referer: previousUrl },
       });
       currentCookies = mergeCookies(currentCookies, destPage.headers['set-cookie']);
       visitedHtml.push(destPage.body);
     }
-    if (destPage.statusCode >= 300) {
-      return { success: false, error: 'AUTH_RESPONSE_UNRECOGNIZED', message: 'VTOP returned an unexpected authentication redirect.' };
-    }
 
     const pageHtml = visitedHtml.join('\n');
-    if (/invalid\s*captcha|captcha\s*(?:is\s*)?(?:incorrect|invalid)/i.test(pageHtml)) {
-      return { success: false, error: 'INVALID_CAPTCHA', message: 'VTOP rejected the CAPTCHA. Load a fresh one and try again.' };
+    const failure = vtopLoginFailure(pageHtml);
+    if (failure) return failure;
+    if (visitedLoginAgain || destPage.statusCode === 401 || destPage.statusCode === 403) {
+      return { success:false,error:'AUTH_FAILED',message:'VTOP did not complete this sign-in. Use the new CAPTCHA and try again.' };
     }
-    if (/invalid\s*(?:user\s*name|login\s*id|user\s*id|password|credentials)|user\s*does\s*not\s*exist/i.test(pageHtml)) {
-      return { success: false, error: 'INVALID_CREDENTIALS', message: 'VTOP rejected the supplied username or password.' };
+    if (destPage.statusCode === 429 || destPage.statusCode >= 500) {
+      return { success:false,error:'UPSTREAM_ERROR',message:'VTOP could not process sign-in right now. Try again later.' };
     }
-    if (/password\s*expired/i.test(pageHtml)) {
-      return { success: false, error: 'PASSWORD_EXPIRED', message: 'VTOP password expired. Change it on the official portal.' };
+    if (destPage.statusCode >= 300) {
+      return { success:false,error:'AUTH_RESPONSE_UNRECOGNIZED',message:'VTOP returned an unexpected sign-in response. Try again.' };
     }
 
     // Require independent confirmation from a protected VTOP resource.
@@ -463,10 +448,10 @@ export async function authenticateVtop(
     currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
     const location = String(verified.headers.location || '');
     const protectedHtml = verified.body;
-    const looksLikeLogin = /<input\b[^>]*(?:name|id)\s*=\s*["'](?:username|captchaStr|password)["']/i.test(protectedHtml);
+    const looksLikeLogin = !!studentLoginForm(protectedHtml);
     const protectedMarker = /authorizedID(?:X)?|student\s*(?:dashboard|profile)|sign\s*out|log\s*out/i.test(protectedHtml);
     if (verified.statusCode !== 200 || /\/vtop\/login/i.test(location) || looksLikeLogin || !protectedMarker) {
-      return { success: false, error: 'PROTECTED_RESOURCE_REJECTED', message: 'VTOP did not verify the student session on a protected page.' };
+      return vtopLoginFailure(protectedHtml) ?? { success:false,error:'PROTECTED_RESOURCE_REJECTED',message:'VTOP did not confirm your session. Use the new CAPTCHA and try again.' };
     }
 
     // Do not confuse the student registration ID with VTOP's authorized session field.

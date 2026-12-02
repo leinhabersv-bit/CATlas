@@ -448,6 +448,8 @@ app.get('/api/sources/vtop/captcha', handleAsync(async (req: Request, res: Respo
   } catch (err: unknown) {
     const code = err instanceof Error ? /VTOP_[A-Z_]+/.exec(err.message)?.[0] : undefined;
     const interactive = code === 'VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED';
+    if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'vtop_sign_in_failed',
+      stage:'captcha',reason:interactive?'VTOP_INTERACTIVE_CHALLENGE':'CAPTCHA_UNAVAILABLE'}));
     res.status(502).json({
       success: false,
       error: interactive ? 'VTOP_INTERACTIVE_CHALLENGE' : 'VTOP_UNREACHABLE',
@@ -477,9 +479,13 @@ app.post('/api/sources/vtop/login', handleAsync(async (req: Request, res: Respon
   const authRes = await authenticateVtop(sessionId, username, password, captchaStr,
     store ? id => store.takeCaptcha<VtopSessionState>(id) : undefined);
   if (!authRes.success || !authRes.cookies || !authRes.authorizedID || !authRes.studentId || !authRes.csrf) {
-    return res.status(401).json({
+    const error=authRes.error || 'AUTH_RESPONSE_UNRECOGNIZED';
+    if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'vtop_sign_in_failed',stage:'verification',reason:error}));
+    const status=error==='VTOP_INTERACTIVE_CHALLENGE' ? 409 : error==='UPSTREAM_TIMEOUT' ? 504 :
+      ['UPSTREAM_ERROR','UPSTREAM_REDIRECT_REJECTED','TLS_VERIFICATION_ERROR','PROTECTED_RESOURCE_REJECTED','AUTH_RESPONSE_UNRECOGNIZED'].includes(error) ? 502 : 401;
+    return res.status(status).json({
       success: false,
-      error: authRes.error || 'AUTH_RESPONSE_UNRECOGNIZED',
+      error,
       message: authRes.message || 'VTOP did not verify your student login.',
     });
   }
@@ -519,7 +525,10 @@ app.post('/api/sources/vtop/login', handleAsync(async (req: Request, res: Respon
     const key = sessionKey(token);
     await store.createSession(key, studentId, saveSession(session), session.createdAt + SESSION_TTL_MS,
       oldToken ? sessionKey(oldToken) : undefined);
-    const job = await store.reserveJob(studentId,key,syncAll ? 'all' : 'vtop');
+    const job = await store.reserveJob(studentId,key,syncAll ? 'all' : 'vtop').catch(()=>{
+      console.warn('Could not reserve exam sync after verified VTOP sign-in.');
+      return undefined;
+    });
     const queued = job && await enqueue(job);
     return res.json({success:true, protectedResourceVerified:true, user, studentName:authRes.studentName,
       report:connector.getStatusReport(),

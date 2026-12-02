@@ -188,6 +188,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     if (requestId !== captchaRequest.current) return;
     setCaptchaStr('');
     setIsSyncing(false);
+    if (res.error === 'VTOP_INTERACTIVE_CHALLENGE') {
+      onChallenge();
+      return;
+    }
     if (res.success) {
       const manager = browserPasswordManager();
       if (manager) {

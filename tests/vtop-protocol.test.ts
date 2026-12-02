@@ -77,6 +77,41 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect((await authenticateVtop('attempt','SYNTHETIC','wrong','MANUAL')).error).toBe('INVALID_CREDENTIALS');
   });
 
+  it('does not blame credentials when VTOP redirects back to sign-in without a rejection',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([{status:303,headers:{location:'login/error'}},
+      {body:'<p>Try again.</p><script>const errors=["Invalid Password"];</script>'}]);
+    expect(await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).toMatchObject({
+      success:false,error:'AUTH_FAILED',
+    });
+    expect(requests.map(item=>[item.options.method,item.options.path])).toEqual([
+      ['POST','/vtop/login'],['GET','/vtop/login/error'],
+    ]);
+  });
+
+  it('distinguishes an extra verification page returned after submitting credentials',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([{status:302,headers:{location:'/vtop/login'}},
+      {body:'<form><input name = "username"><input name="password"><div class="g-recaptcha"></div></form>'}]);
+    expect(await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).toMatchObject({
+      success:false,error:'VTOP_INTERACTIVE_CHALLENGE',
+    });
+    expect(requests.filter(item=>item.options.method==='POST')).toHaveLength(1);
+  });
+
+  it('accepts a verified protected page with an unrelated password field',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([
+      {status:302,headers:{location:'/vtop/open/page','set-cookie':['JSESSIONID=verified']}},
+      {body:'<script>const message = "Invalid credentials";</script>'},
+      {body:protectedPage+'<form><input name="password"></form>'},
+    ]);
+    expect(await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).toMatchObject({
+      success:true,authorizedID:'server-issued-id',csrf:'rotated-csrf',
+    });
+    expect(requests.at(-1)?.options.path).toBe('/vtop/content');
+  });
+
   it('never forwards cookies to a foreign host, HTTP, or a URL with userinfo',async()=>{
     const spy=vi.spyOn(https,'request');
     for (const url of ['https://example.com/vtop/login','http://vtopcc.vit.ac.in/vtop/login','https://user@vtopcc.vit.ac.in/vtop/login']) {

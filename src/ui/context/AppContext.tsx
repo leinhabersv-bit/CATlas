@@ -444,6 +444,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       authEpoch.current++;
       setIsLoading(true);
+      setFeedbackMessage(null);
       const res = await fetch('/api/sources/vtop/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -489,12 +490,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: true, syncSuccess: data.syncSuccess, message: data.message, eventCount: data.events?.length };
       } else {
         const msg = typeof data?.message === 'string' ? data.message : 'Could not complete VTOP sign-in. Refresh the CAPTCHA and try again.';
-        setFeedbackMessage({ text: msg, type: 'error' });
         return { success: false, message: msg, error: typeof data?.error === 'string' ? data.error : undefined };
       }
     } catch {
       const msg = 'Could not reach CATalystCC for VTOP sign-in. Please try again.';
-      setFeedbackMessage({ text: msg, type: 'error' });
       return { success: false, message: msg };
     } finally {
       setIsLoading(false);

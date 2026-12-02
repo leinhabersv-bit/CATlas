@@ -375,7 +375,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
 
       expect(res.success).toBe(false);
       expect(res.error).toBe('INVALID_CAPTCHA');
-      expect(res.message).toContain('Invalid CAPTCHA');
+      expect(res.message).toContain('VTOP rejected the CAPTCHA');
     });
 
     it('authenticateVtop correctly parses upstream Invalid Login ID / Password and returns INVALID_CREDENTIALS', async () => {
@@ -414,7 +414,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
 
       expect(res.success).toBe(false);
       expect(res.error).toBe('INVALID_CREDENTIALS');
-      expect(res.message).toContain('Invalid Registration Number or Password');
+      expect(res.message).toContain('VTOP rejected the username or password');
     });
 
     it('authenticateVtop verifies student session on success and extracts authorizedID and cookies', async () => {

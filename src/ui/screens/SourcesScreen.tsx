@@ -79,6 +79,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           </label>
         </div>
         <p className="text-sm text-[var(--ink-2)]">CATalystCC checks connected portals daily while their sessions are valid.</p>
+        <Button size="sm" variant="outline" disabled={!dailySync.enabled || isOffline || !!syncJob} onClick={()=>void syncSource('vtop',undefined,true)}>Check automatic sync now</Button>
       </section>}
 
       {/* Source 1: VTOP */}

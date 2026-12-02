@@ -814,6 +814,8 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
     return res.status(400).json({ success: false, error: 'INVALID_SOURCE' });
   }
   const semesterId = req.body?.semesterId;
+  const dailyTest = req.body?.dailyTest === true;
+  if (dailyTest && (source !== 'vtop' || semesterId !== undefined)) return res.status(400).json({success:false,error:'INVALID_SOURCE'});
   if (semesterId !== undefined && (!['vtop','all'].includes(source) || typeof semesterId !== 'string' || !/^CH\d{8,}$/.test(semesterId))) {
     return res.status(400).json({success:false,error:'INVALID_SEMESTER'});
   }
@@ -823,7 +825,9 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   }
   const store = sharedStorage();
   if (store) {
-    const job = await store.reserveJob(session.user.studentId,sessionKey(session.token),source,semesterId);
+    if (dailyTest && (!dailyAllowed() || !await store.dailyEnabled(session.user.studentId))) return res.status(409).json({success:false,error:'DAILY_SYNC_UNAVAILABLE'});
+    const day = dailyTest ? new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()) : undefined;
+    const job = await store.reserveJob(session.user.studentId,sessionKey(session.token),source,semesterId,day);
     if (!job || !await enqueue(job)) return res.status(503).json({success:false,message:'Could not queue the sync. Try again.'});
     return res.status(202).json({success:true, job:publicJob(job)});
   }

@@ -8,8 +8,10 @@ import type {CanonicalEvent} from '../types.js';
 
 const examDateLabel = new Intl.DateTimeFormat('en-IN', {day:'numeric', month:'short', timeZone:'Asia/Kolkata'});
 
-function ExamGroups({upcoming,past,compact=false}:{upcoming:CanonicalEvent[];past:CanonicalEvent[];compact?:boolean}) {
-  const {navigateTo,sourceReports}=useApp();
+function ExamGroups({upcoming,past,compact=false,onOpenVtop}:{upcoming:CanonicalEvent[];past:CanonicalEvent[];compact?:boolean;onOpenVtop?:()=>void}) {
+  const {navigateTo,sourceReports,isOffline,syncJob}=useApp();
+  const vtop=sourceReports.vtop;
+  const needsSignIn=vtop?.status==='auth_required' || vtop?.status==='unconfigured';
   const cards=(list:CanonicalEvent[])=>list.map(event=><ExamTicketCard key={event.id} event={event} density={compact ? 'dashboard' : undefined}>
     <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exam-detail',{eventId:event.id})}>Exam details and seating <ArrowRight size={15}/></button>
   </ExamTicketCard>);
@@ -20,7 +22,12 @@ function ExamGroups({upcoming,past,compact=false}:{upcoming:CanonicalEvent[];pas
         {compact && <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exams')}>All exams <ArrowRight size={15}/></button>}
       </div>
       {upcoming.length ? <div className="space-y-3">{cards(compact?upcoming.slice(0,2):upcoming)}</div>
-        : <p className="workspace-note">{sourceReports.vtop?.lastErrorMessage ||
+        : needsSignIn ? <div className="workspace-note flex flex-wrap items-center justify-between gap-2">
+          <p>{isOffline ? 'Go online to check for new exams.' : 'Sign in to VTOP to check for new exams.'}</p>
+          {!isOffline && onOpenVtop && !syncJob && <button type="button" className="workspace-text-link" onClick={onOpenVtop}>
+            {vtop?.status==='auth_required' ? 'Reconnect VTOP' : 'Connect VTOP'}
+          </button>}
+        </div> : <p className="workspace-note">{sourceReports.vtop?.lastErrorMessage ||
           (sourceReports.vtop?.status==='live_synced'?'No upcoming exams were returned.':'Sync VTOP to check for upcoming exams.')}</p>}
     </section>
     {past.length>0 && <section aria-label="Recent past exams" className="workspace-panel">
@@ -46,15 +53,15 @@ function useExamGroups() {
   };
 }
 
-export function ExamsScreen() {
+export function ExamsScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
   const groups=useExamGroups();
   return <div className="space-y-5">
     <div className="workspace-section-heading"><div><p className="workspace-kicker">VTOP</p><h1>Exams</h1></div></div>
-    <ExamGroups {...groups}/>
+    <ExamGroups {...groups} onOpenVtop={onOpenVtop}/>
   </div>;
 }
 
-export function DashboardScreen() {
+export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
   const {events,sourceReports,navigateTo}=useApp();
   const groups=useExamGroups();
   const semester=sourceReports.vtop?.semesters?.find(option=>option.id===sourceReports.vtop.semesterId);
@@ -87,7 +94,7 @@ export function DashboardScreen() {
         <ArrowRight size={16} aria-hidden="true"/>
       </button>)}
     </div>
-    <ExamGroups {...groups} compact/>
+    <ExamGroups {...groups} onOpenVtop={onOpenVtop} compact/>
     <div className="workspace-portal-grid">
       <PortalWork source="lms" compact/>
       <PortalWork source="vitol" compact/>

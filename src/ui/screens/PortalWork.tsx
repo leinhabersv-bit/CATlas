@@ -9,6 +9,10 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
   const page=isLms?'assignments':'quizzes';
   const title=isLms?'LMS assignments':'VITOL quizzes';
   const report=sourceReports[source];
+  const vtopStatus=sourceReports.vtop?.status;
+  const statusMessage=vtopStatus==='auth_required' || vtopStatus==='unconfigured'
+    ? 'VTOP sign-in required for updates.'
+    : report?.lastErrorMessage;
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)
     .sort((a,b)=>(a.dueAt || a.startsOn || '').localeCompare(b.dueAt || b.startsOn || ''));
@@ -29,11 +33,11 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
         : <button type="button" className="workspace-text-link" onClick={()=>navigateTo('sources')}>Source settings <ArrowUpRight size={15}/></button>}
     </div>
 
-    {report?.lastErrorMessage && <p className="workspace-note" role="status">{report.lastErrorMessage}</p>}
+    {statusMessage && <p className="workspace-note" role="status">{statusMessage}</p>}
     {visible.length ? <div className="space-y-3">
       {!compact && <h2 className="font-semibold">Dated {page}</h2>}
       {visible.map(event=><ExamTicketCard key={event.id} event={event} density={compact ? 'dashboard' : undefined}/>)}
-    </div> : !report?.lastErrorMessage && <p className="workspace-note">
+    </div> : !statusMessage && <p className="workspace-note">
       {courses === undefined ? `Choose Sync → ${source.toUpperCase()} to check your courses.`
         : courses.length ? isLms ? 'No upcoming assignments for the matched courses.' : 'No dated assessments were returned for the matched courses.'
         : 'No enrolled courses could be matched to this VTOP timetable.'}

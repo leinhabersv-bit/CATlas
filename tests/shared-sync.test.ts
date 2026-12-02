@@ -248,6 +248,33 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect((await signIn('new-attempt')).status).toBe(200);
   });
 
+  it('queues all sources after a verified reconnect and blocks Sync All after disconnect',async()=>{
+    await storage.putCaptcha('sync-all-attempt',{cookies:['fixture'],csrf:'csrf-fixture',createdAt:Date.now()},future());
+    vi.spyOn(vtopAuth,'authenticateVtop').mockImplementation(async (id,_student,_pw,_captcha,take)=>{
+      if (!await take?.(id)) return {success:false,error:'SESSION_EXPIRED'};
+      return {success:true,studentId:'STUDENT_TEST',authorizedID:'server-fixture',cookies:'upstream=private',csrf:'private-csrf'};
+    });
+    vi.spyOn(VtopConnector.prototype,'sync').mockResolvedValue({
+      source:'vtop',success:true,items:[],normalizedEvents:[],isPartial:false,
+      sourceStatus:'live_synced',connectionMethod:'attended_session',fetchedAt:new Date().toISOString(),
+    });
+    const response=await request('/api/sources/vtop/login','catalyst_login=sync-all-attempt',
+      post({sessionId:'sync-all-attempt',username:'SAMPLE',password:'fictional-password',captchaStr:'MANUAL',syncAll:true}));
+    expect(response.status).toBe(200);
+    const cookie=response.headers.getSetCookie()[0]!.split(';')[0]!;
+    const {syncJob}=await response.json();
+    expect(syncJob).toMatchObject({source:'all',status:'queued'});
+    await vi.waitFor(async()=>{
+      const result=await request('/api/sources/sync/'+syncJob.id,cookie);
+      expect((await result.json()).job).toMatchObject({status:'failed',message:'Some sources synced. Check Sources for sync details.'});
+    });
+    const disconnected=await request('/api/sources/disconnect',cookie,post({source:'vtop'}));
+    expect(disconnected.status).toBe(200);
+    const attempt=await request('/api/sources/sync',cookie,post({source:'all'}));
+    expect(attempt.status).toBe(409);
+    expect(await attempt.json()).toMatchObject({error:'VTOP_CONNECTION_REQUIRED'});
+  });
+
   it('serves a dashboard burst from saved records while a worker waits for the portal',async()=>{
     const event = EventNormalizer.normalizeExam({sourceEventId:'fictional-event',courseCode:'TEST1001',examDate:'2099-12-12'},'STUDENT_TEST');
     let release!:()=>void;

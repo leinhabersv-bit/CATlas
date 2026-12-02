@@ -17,6 +17,7 @@ import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../do
 
 type SyncJobView = {id:string; source:string; status:string; message?:string};
 type DailySyncPreference = {available:boolean; enabled:boolean};
+type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean};
 
 interface AppContextType {
   activeScreen: ScreenId;
@@ -32,7 +33,7 @@ interface AppContextType {
 
   // Real VTOP Auth Flow
   fetchVtopCaptcha: () => Promise<{ success: boolean; sessionId?: string; captchaImage?: string; error?: string; interactiveChallenge?: boolean }>;
-  loginVtop: (params: { sessionId: string; username: string; password: string; captchaStr: string }) => Promise<{ success: boolean; syncSuccess?: boolean; message?: string; error?: string; eventCount?: number }>;
+  loginVtop: (params: VtopLoginFields) => Promise<{ success: boolean; syncSuccess?: boolean; message?: string; error?: string; eventCount?: number }>;
   
   // Real API state
   events: CanonicalEvent[];
@@ -434,7 +435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return {success: false, error: failure};
   };
 
-  const loginVtop = async (params: { sessionId: string; username: string; password: string; captchaStr: string }) => {
+  const loginVtop = async (params: VtopLoginFields) => {
     try {
       authEpoch.current++;
       setIsLoading(true);

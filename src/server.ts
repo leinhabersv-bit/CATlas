@@ -453,13 +453,14 @@ app.get('/api/sources/vtop/captcha', handleAsync(async (req: Request, res: Respo
 
 // 5.2 Real VTOP Login & Ingest
 app.post('/api/sources/vtop/login', handleAsync(async (req: Request, res: Response) => {
-  const { sessionId, username, password, captchaStr } = req.body || {};
+  const { sessionId, username, password, captchaStr, syncAll = false } = req.body || {};
   if (![sessionId, username, password, captchaStr].every((v) => typeof v === 'string' && v.length > 0)) {
     return res.status(400).json({ success: false, error: 'MISSING_FIELDS' });
   }
   if ([sessionId, username, password, captchaStr].some((v) => v.length > 512)) {
     return res.status(400).json({ success: false, error: 'INPUT_TOO_LONG' });
   }
+  if (typeof syncAll !== 'boolean') return res.status(400).json({success:false,error:'INVALID_SOURCE'});
   if (parseCookie(req.headers.cookie).catalyst_login !== sessionId) {
     return res.status(403).json({success:false,error:'LOGIN_CHALLENGE_MISMATCH',message:'Load a fresh CAPTCHA in this browser.'});
   }
@@ -511,12 +512,25 @@ app.post('/api/sources/vtop/login', handleAsync(async (req: Request, res: Respon
     const key = sessionKey(token);
     await store.createSession(key, studentId, saveSession(session), session.createdAt + SESSION_TTL_MS,
       oldToken ? sessionKey(oldToken) : undefined);
-    const job = await store.reserveJob(studentId,key,'vtop');
+    const job = await store.reserveJob(studentId,key,syncAll ? 'all' : 'vtop');
     const queued = job && await enqueue(job);
     return res.json({success:true, protectedResourceVerified:true, user, studentName:authRes.studentName,
       report:connector.getStatusReport(),
       syncJob:queued ? publicJob(job) : undefined,
-      message:queued ? 'VTOP sign-in verified. Exam sync is queued.' : 'VTOP sign-in verified. Use Sync to retry scheduling the exam sync.'});
+      message:queued ? (syncAll ? 'Signed in to VTOP. Syncing all sources next.' : 'VTOP sign-in verified. Exam sync is queued.')
+        : 'VTOP sign-in verified. Use Sync to try again.'});
+  }
+
+  if (syncAll) {
+    const result = await performSync(session,'all',undefined,()=>appSessions.get(token)===session,
+      (source,events,partial)=>{detector.processBatch(source,events,partial,false);});
+    if (!result || appSessions.get(token)!==session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+    const events = visibleEvents(session);
+    const statusReports = personalSourceStatus(session,repository,events);
+    const syncSuccess = Object.keys(result.failures).length===0;
+    return res.json({success:true,protectedResourceVerified:true,user,studentName:authRes.studentName,
+      syncSuccess, events, report:statusReports.vtop, statusReports, health:personalHealth(session,repository,statusReports),
+      message:syncSuccess ? 'All sources synced.' : syncFailureMessage(session,result)});
   }
 
   // Exam-fetch failure is not login failure, and login success is not sync success.
@@ -548,6 +562,17 @@ const queueTopic = 'catalyst-sync';
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const dailyAllowed = () => process.env.CATALYST_ALLOW_DAILY_SYNC === 'true';
 const publicJob = (job: SyncJob) => ({id:job.id, source:job.source, status:job.status, message:job.message});
+const connectToSync = 'Sign in to VTOP to sync your sources. Saved exams are still available.';
+
+function syncFailureMessage(session:AppSession, result:{successes:number; failures:Record<string,string>}) {
+  if (!getConnectors(session).vtop.getSession()) return connectToSync;
+  const entries = Object.entries(result.failures);
+  const prefix = result.successes ? 'Some sources synced. ' : '';
+  if (entries.length > 1) return prefix + 'Check Sources for sync details.';
+  const [source,code] = entries[0]!;
+  const report = getConnectors(session)[source as Exclude<SyncSource,'all'>].getStatusReport();
+  return prefix + (report.lastErrorMessage || `${source.toUpperCase()} sync failed (${code}).`);
+}
 
 async function enqueue(job: SyncJob) {
   if (job.status !== 'queued' || job.dispatched_at) return true;
@@ -592,6 +617,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         continue;
       }
       if (key !== 'vtop' && !timetable) {
+        if (source === 'all' && !connectors.vtop.getSession()) break;
         throw new PortalCredentialError('INVALID_CONFIG', 'Verify your VTOP timetable first. Choose your semester in Sources if VTOP lists more than one.');
       }
       if (key === 'vitol' && session.vitolSessionSemester !== timetable?.semesterId) connectors.vitol.clearSession();
@@ -693,11 +719,8 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
   const retry = !result.successes && codes.length > 0 && job.attempts < 3 &&
     codes.every(code=>['RATE_LIMITED','NETWORK_TIMEOUT','UPSTREAM_5XX'].includes(code));
   const status = retry ? 'queued' : authRequired ? 'auth_required' : codes.length ? 'failed' : 'succeeded';
-  const detail = Object.entries(result.failures).map(([source,code]) =>
-    source.toUpperCase() + ': ' + (getConnectors(session)[source as Exclude<SyncSource,'all'>].getStatusReport().lastErrorMessage || code)).join(' • ');
   const message = retry ? 'University portal temporarily unavailable. Retrying.' :
-    authRequired ? (result.successes ? 'Some sources synced. ' : '') + 'Sign in again to resume the remaining sync.' :
-    codes.length ? (result.successes ? 'Some sources synced. ' : '') + detail :
+    codes.length ? syncFailureMessage(session,result) :
     'Verified source sync completed for ' + job.source.toUpperCase() + '.';
   return store.finishJob(job,status,message,{
     revision:saved.revision,session:saveSession(session),
@@ -720,6 +743,10 @@ app.post('/api/sources/sync', handleAsync(async (req: Request, res: Response) =>
   if (semesterId !== undefined && (source !== 'vtop' || typeof semesterId !== 'string' || !/^CH\d{8,}$/.test(semesterId))) {
     return res.status(400).json({success:false,error:'INVALID_SEMESTER'});
   }
+  if (source === 'all' && !getConnectors(session).vtop.getSession()) {
+    return res.status(409).json({success:false,error:'VTOP_CONNECTION_REQUIRED',message:connectToSync,
+      statusReports:personalSourceStatus(session)});
+  }
   const store = sharedStorage();
   if (store) {
     const job = await store.reserveJob(session.user.studentId,sessionKey(session.token),source,semesterId);
@@ -735,6 +762,7 @@ app.post('/api/sources/sync', handleAsync(async (req: Request, res: Response) =>
     success: Object.keys(failures).length === 0,
     outcomes,
     failures,
+    message: Object.keys(failures).length ? syncFailureMessage(session,result) : undefined,
     statusReports: personalSourceStatus(session),
     health: personalHealth(session),
   });

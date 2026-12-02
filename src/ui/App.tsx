@@ -45,8 +45,10 @@ export function App() {
     try {return localStorage.getItem(INTRO_SEEN_KEY)!=='1' && sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';}
     catch {return false;}
   });
-  const [showLogin,setShowLogin]=useState(false);
-  const openLogin=()=>setShowLogin(true);
+  const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
+  const showLogin=loginTarget!==null;
+  const openSyncLogin=(syncAll=false)=>setLoginTarget(syncAll?'all':'vtop');
+  const openLogin=()=>openSyncLogin();
   const closeIntro=useCallback(()=>setShowIntro(false),[]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const checkedTutorial=useRef(false);
@@ -117,19 +119,19 @@ export function App() {
     </section>;
     if (!isAuthenticated) return <LandingScreen onOpenLogin={openLogin} installButton={installButton}/>;
     switch (page) {
-      case 'exams': return <ExamsScreen/>;
+      case 'exams': return <ExamsScreen onOpenVtop={openLogin}/>;
       case 'calendar': return <CalendarScreen onReconnectVtop={openLogin}/>;
       case 'exam-detail': return <ExamDetailScreen/>;
       case 'assignments': return <PortalWork source="lms"/>;
       case 'quizzes': return <PortalWork source="vitol"/>;
       case 'updates': return <UpdatesScreen/>;
-      case 'sources': return <SourcesScreen onOpenVtop={openLogin}/>;
+      case 'sources': return <SourcesScreen onOpenVtop={openSyncLogin}/>;
       case 'rooms': return <RoomsScreen/>;
       case 'room-detail': return <RoomDetailScreen/>;
       case 'new-deadline': return <NewDeadlineScreen/>;
       case 'invite': return <InviteModal/>;
       case 'settings': return <SettingsScreen/>;
-      default: return <DashboardScreen/>;
+      default: return <DashboardScreen onOpenVtop={openLogin}/>;
     }
   };
 
@@ -148,7 +150,7 @@ export function App() {
     <a href="#main-content" className="workspace-skip-link">Skip to content</a>
     {showIntro && page!=='not-found' && <IntroOverlay onComplete={closeIntro}/>}
     <InstallAppInstructions open={appInstall.showInstructions} onClose={appInstall.closeInstructions}/>
-    <VtopConnectModal isOpen={showLogin} onClose={()=>setShowLogin(false)}/>
+    <VtopConnectModal isOpen={showLogin} syncAll={loginTarget==='all'} onClose={()=>setLoginTarget(null)}/>
     {feedbackMessage && <div ref={toast} className="workspace-toast" data-tone={feedbackMessage.type}>
       <span role={feedbackMessage.type==='error' || feedbackMessage.type==='warning' ? 'alert' : 'status'}>{feedbackMessage.text}</span>
       <button type="button" className="workspace-icon-button" onClick={clearFeedback} aria-label="Dismiss feedback"><X size={17}/></button>
@@ -160,7 +162,7 @@ export function App() {
           <span>CATalyst<span className="workspace-brand-campus">CC</span></span>
         </button>
         <div className="workspace-header-actions">
-          {isAuthenticated && <SyncButton onReconnectVtop={openLogin}/>}
+          {isAuthenticated && <SyncButton onReconnectVtop={openSyncLogin}/>}
           <button type="button" className="workspace-help-button" aria-label="Help" aria-current={page==='help' || page==='onboarding'?'page':undefined}
             onClick={openHelp}>
             <CircleHelp size={18} aria-hidden="true"/><span>Help</span>

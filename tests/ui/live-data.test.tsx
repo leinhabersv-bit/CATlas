@@ -179,6 +179,10 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(reconnect).toHaveBeenCalledOnce();
     expect(state.mockApp.syncSource).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog',{name:'What would you like to sync?'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Sync',exact:true}));
+    fireEvent.click(screen.getByRole('button',{name:'All',exact:true}));
+    expect(reconnect).toHaveBeenLastCalledWith(true);
+    expect(state.mockApp.syncSource).not.toHaveBeenCalled();
   });
   it('uses source sync buttons after VTOP login without separate LMS or VITOL credential forms',()=>{
     state.mockApp.sourceReports.lms={status:'connected',isConfigured:true};state.mockApp.sourceReports.vitol={status:'connected',isConfigured:true};
@@ -505,16 +509,17 @@ describe('React authentication state',()=>{
       user:{...emptyWorkspace.user,vtopConnected:false},
       statusReports:{vtop:{status:'auth_required',isConfigured:false}},
     };
-    const job={id:'vtop-fixture',source:'vtop',status:'queued'};
+    const job={id:'vtop-fixture',source:queued?'all':'vtop',status:'queued'};
     let signedIn=false;
     let finishRefresh!:(response:Response)=>void;
     const delayedRefresh=new Promise<Response>(resolve=>{finishRefresh=resolve;});
     try {
-      vi.stubGlobal('fetch',vi.fn(async(path:string)=>{
+      vi.stubGlobal('fetch',vi.fn(async(path:string,options?:RequestInit)=>{
         if (path==='/api/sources/vtop/captcha') {
           return Response.json({success:true,sessionId:'fixture',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
         }
         if (path==='/api/sources/vtop/login') {
+          expect(JSON.parse(String(options?.body)).syncAll).toBe(queued?true:undefined);
           signedIn=true;
           return Response.json({success:true,user:emptyWorkspace.user,syncJob:queued?job:undefined});
         }
@@ -522,7 +527,13 @@ describe('React authentication state',()=>{
         return signedIn ? delayedRefresh : Response.json(expiredWorkspace);
       }));
       render(<AppProvider><App/></AppProvider>);
-      fireEvent.click(await screen.findByRole('button',{name:'Reconnect VTOP',exact:true}));
+      if (queued) {
+        fireEvent.click(await screen.findByRole('button',{name:'Sync',exact:true}));
+        fireEvent.click(screen.getByRole('button',{name:'All',exact:true}));
+        expect(screen.getByText('Sign in to sync VTOP, LMS and VITOL.')).toBeDefined();
+      } else {
+        fireEvent.click(await screen.findByRole('button',{name:'Reconnect VTOP',exact:true}));
+      }
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
       fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'),{target:{value:'SYNTHETIC'}});
       fireEvent.change(screen.getByLabelText('VTOP Password'),{target:{value:'fictional-password'}});

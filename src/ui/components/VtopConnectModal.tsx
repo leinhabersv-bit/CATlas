@@ -37,11 +37,13 @@ function chooseLoginVideo() {
 
 interface VtopConnectModalProps {
   isOpen: boolean;
+  syncAll?: boolean;
   onClose: () => void;
 }
 
 export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   isOpen,
+  syncAll = false,
   onClose,
 }) => {
   const { currentUser, fetchVtopCaptcha, loginVtop } = useApp();
@@ -185,6 +187,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       username: submittedUsername,
       password: submittedPassword,
       captchaStr: captchaStr.trim(),
+      ...(syncAll ? {syncAll:true} : {}),
     }).finally(() => { loginInProgress.current = false; });
 
     if (requestId !== captchaRequest.current) return;
@@ -245,6 +248,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         ) : (
           <>
             <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3.5">
+              {syncAll && <p className="workspace-note">Sign in to sync VTOP, LMS and VITOL.</p>}
               <div>
                 <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                   VTOP Registration Number / Username

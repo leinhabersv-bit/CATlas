@@ -18,7 +18,7 @@ import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 
-export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
+export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
   const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, currentUser } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
   const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required';
@@ -52,10 +52,11 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => syncSource('all')}
+          onClick={() => canSyncVtop ? void syncSource('all') : onOpenVtop(true)}
+          disabled={isOffline || !!syncJob}
           leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
         >
-          Check All Sources
+          Sync all sources
         </Button>
       </div>
 
@@ -150,7 +151,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
             size="sm"
             variant="primary"
             disabled={isOffline || !!syncJob}
-            onClick={canSyncVtop ? ()=>void syncSource('vtop') : onOpenVtop}
+            onClick={canSyncVtop ? ()=>void syncSource('vtop') : ()=>onOpenVtop()}
           >
             {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
           </Button>
@@ -214,7 +215,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
           <Button size="sm" variant="outline" onClick={() => syncSource('lms')}>
             Sync LMS Deadlines
           </Button>
-          <Button size="sm" variant="ghost" onClick={onOpenVtop}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="ghost" onClick={()=>onOpenVtop()}>Reconnect through VTOP</Button>
           <Button size="sm" variant="ghost" onClick={()=>disconnectSource('lms')}>Disconnect LMS</Button>
         </div>
       </div>
@@ -273,7 +274,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:()=>void}) {
           <Button
             size="sm"
             variant="ghost"
-            onClick={onOpenVtop}
+            onClick={()=>onOpenVtop()}
           >
             Reconnect through VTOP
           </Button>

@@ -15,10 +15,14 @@ const options = [
 
 type SyncSource = typeof options[number]['id'];
 
-export function SyncButton({onReconnectVtop}:{onReconnectVtop:()=>void}){
-  const {syncSource,syncJob,sourceReports,isOffline}=useApp();
+export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)=>void}){
+  const {syncSource,syncJob,sourceReports,currentUser,isOffline}=useApp();
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState<SyncSource|null>(null);
   const activeLabel = syncJob?.status === 'running' ? 'Syncing…' : 'Waiting to sync';
+  const vtop = sourceReports.vtop;
+  const needsReconnect = vtop?.status === 'auth_required';
+  const needsConnection = vtop?.status === 'unconfigured' || !(vtop?.isConfigured ?? currentUser?.vtopConnected);
+  const needsSignIn = needsReconnect || needsConnection;
   const sync=async(source:SyncSource)=>{
     if(busy || syncJob || isOffline)return;
     setBusy(source);
@@ -37,16 +41,14 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:()=>void}){
           ? 'Reconnect to sync. Your saved schedule is still available.'
           : 'Get the latest from VIT. The last synced schedule stays available offline.'}</p>
         {options.map(({id,label,description,Icon}) => {
-          const needsReconnect = id === 'vtop' && sourceReports.vtop?.status === 'auth_required';
-          const needsConnection = id === 'vtop' && sourceReports.vtop?.status === 'unconfigured';
-          const actionLabel = needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : label;
+          const actionLabel = id !== 'vtop' ? label : needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : label;
           return (
           <button key={id} type="button" className="sync-option" data-source={id}
             aria-label={actionLabel} aria-describedby={`sync-description-${id}`}
             disabled={isOffline || busy !== null || !!syncJob} onClick={()=>{
-              if (needsReconnect || needsConnection) {
+              if (needsSignIn) {
                 setOpen(false);
-                onReconnectVtop();
+                onReconnectVtop(id === 'all');
               } else {
                 void sync(id);
               }
@@ -54,7 +56,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:()=>void}){
             <span className="sync-option-icon"><Icon size={19} aria-hidden="true"/></span>
             <span className="sync-option-copy">
               <strong>{id === 'all' ? 'Sync all sources' : actionLabel}</strong>
-              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : needsReconnect || needsConnection ? 'Sign in here to update exams and seating' : description}</span>
+              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : needsSignIn ? 'VTOP sign-in required' : description}</span>
               {id !== 'all' && <LastSuccessfulSync at={sourceReports[id]?.lastSuccessfulSyncAt}/>}
             </span>
             {busy === id

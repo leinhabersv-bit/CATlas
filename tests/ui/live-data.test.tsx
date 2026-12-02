@@ -117,6 +117,17 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(screen.queryByText(/Desk seat updated|24-Hour Prior Alert/)).toBeNull();
   });
 
+  it('requires an explicit semester when VTOP reports multiple options',()=>{
+    state.mockApp.sourceReports.vtop={status:'degraded',semesters:[{id:'CH20262701',label:'Winter'},{id:'CH20262702',label:'Fall'}]};
+    state.mockApp.syncSource=vi.fn();
+    render(<SourcesScreen onOpenVtop={vi.fn()}/>);
+    const select=screen.getByRole('combobox',{name:'Academic semester'}) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(select.selectedOptions[0]?.textContent).toBe('Choose a semester to sync');
+    fireEvent.change(select,{target:{value:'CH20262701'}});
+    expect(state.mockApp.syncSource).toHaveBeenCalledWith('vtop','CH20262701');
+  });
+
   it('shows both portal sections and keeps a matched course visible even without assessments',()=>{
     state.mockApp.events=[];
     state.mockApp.sourceReports.vtop={semesterId:'CH20262701',semesters:[{id:'CH20262701',label:'Fall Semester 2026–27'}]};

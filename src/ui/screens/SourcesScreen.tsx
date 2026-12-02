@@ -140,8 +140,9 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <label className="block text-xs text-[var(--text-muted)]">Academic semester
             <select aria-label="Academic semester" value={sourceReports.vtop.semesterId || ''}
               disabled={!canSyncVtop || isOffline || !!syncJob}
-              onChange={e => void syncSource('vtop', e.target.value)}
+              onChange={e => { if (e.target.value) void syncSource('vtop', e.target.value); }}
               className="block mt-1 p-2 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
+              <option value="" disabled>Choose a semester to sync</option>
               {sourceReports.vtop.semesters.map(s => <option key={s.id} value={s.id}>{s.label || s.id}</option>)}
             </select>
           </label>

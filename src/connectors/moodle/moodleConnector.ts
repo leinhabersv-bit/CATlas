@@ -163,6 +163,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         }));
       }
       const matched=matchCourses(relevant,timetable.registrations,true);
+      if (!matched.size && process.env.VERCEL === '1') console.info(JSON.stringify({event:'moodle_course_matching',source:this.id,enrolled:enrolled.length,relevant:relevant.length,registrations:timetable.registrations.length,facultyPresent:timetable.registrations.filter(r=>!!r.faculty).length,teachersPresent:relevant.filter(c=>!!c.teachers).length}));
       if(!matched.size) return failure('PARSER_ERROR','No portal courses could be verified against your VTOP timetable. Previously verified records are retained.');
       if(relevant.some(course=>!matched.has(course.id))) partial=true;
       checkBudget();

@@ -36,6 +36,7 @@ export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabe
     const term=semesterLabel?.match(/fall|winter|summer/i)?.[0],year=semesterLabel?.match(/20\d{2}/)?.[0];
     selected=term && year?candidates.filter(c=>new RegExp(`\\b${term}\\b`,'i').test(c.label) && c.label.includes(year)):[];
   }
+  if (process.env.VERCEL === '1' && source === 'vitol' && selected.length !== 1) console.info(JSON.stringify({event:'vitol_account_matching',count:candidates.length,selected:selected.length,termPresent:!!semesterLabel?.match(/fall|winter|summer/i),accounts:candidates.map(c=>({winter:/winter/i.test(c.label),win:/\bwin\b|winsem/i.test(c.label),fall:/fall/i.test(c.label),summer:/summer/i.test(c.label),year:/20\d{2}/.test(c.label),special:/special/i.test(c.label)}))}));
   if(selected.length!==1)throw new PortalCredentialError('PARSER_ERROR',candidates.length?'VTOP account selection is ambiguous for the verified semester. No portal link or password was guessed.':'VTOP did not publish an account for this source.');
   const {username,password,host}=selected[0]!;return {username,password,host};
 }

@@ -322,7 +322,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         : 'CATalystCC could not complete VTOP sync. Saved events were kept.';
       if (/PERSONAL_REGISTRATION_MISMATCH/.test(errStr)) this.lastErrorMessage = 'Exam rows did not match your personal VTOP course registrations. No data was imported.';
       if (/PERSONAL_TIMETABLE_UNRECOGNIZED/.test(errStr)) this.lastErrorMessage = 'Your personal course registrations could not be verified. No data was imported.';
-      if (/SEMESTER_UNAVAILABLE/.test(errStr)) this.lastErrorMessage = 'A unique personal examination semester could not be verified. Select an eligible semester in Sources.';
+      if (/SEMESTER_UNAVAILABLE/.test(errStr)) this.lastErrorMessage = 'CATalyst could not determine a unique personal examination semester. Saved exams were kept.';
       if (/EXAM_SEMESTER_UNAVAILABLE/.test(errStr)) this.lastErrorMessage = 'Your timetable was verified, but VTOP has not listed this semester in its examination schedule.';
 
       return {
@@ -398,38 +398,62 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     this.semesters = personalOptions.map(({id,label}) => ({id,label}));
     const selectedPersonal = personalOptions.filter(option => option.selected);
     const selectedExam = options.filter(option => option.selected);
-    const activeSemester = semesterId || personalOptions.find(option => option.id === this.preferredSemesterId)?.id ||
+    let activeSemester = semesterId || personalOptions.find(option => option.id === this.preferredSemesterId)?.id ||
       (selectedPersonal.length === 1 ? selectedPersonal[0]!.id : undefined) ||
       (personalOptions.length === 1 ? personalOptions[0]!.id : undefined) ||
       (selectedExam.length === 1 ? selectedExam[0]!.id : undefined) ||
       (options.length === 1 ? options[0]!.id : undefined);
-    if (!activeSemester) throw new Error('SEMESTER_UNAVAILABLE: choose a personal semester from Sources; upstream selection is ambiguous');
-    if (!personalOptions.some(o => o.id === activeSemester)) throw new Error('SEMESTER_UNAVAILABLE');
-    const timetableHtml = await this.fetchLiveTimeTable(personalState.cookies!,authorizedID,personalState.csrfToken!,activeSemester,timeoutMs);
-    const registrations = VtopParser.parseRegistrations(timetableHtml);
-    if (!registrations.length || this.session !== personalState) throw new Error('PERSONAL_TIMETABLE_UNRECOGNIZED');
+    if (activeSemester && !personalOptions.some(o => o.id === activeSemester)) throw new Error('SEMESTER_UNAVAILABLE');
+    const fetchCandidate = async (id:string) => {
+      const timetableHtml = await this.fetchLiveTimeTable(personalState.cookies!,authorizedID,personalState.csrfToken!,id,timeoutMs);
+      const registrations = VtopParser.parseRegistrations(timetableHtml);
+      if (!registrations.length || this.session !== personalState) throw new Error('PERSONAL_TIMETABLE_UNRECOGNIZED');
+      if (examMenuError) throw examMenuError;
+      if (!options.some(o => o.id === id)) throw new Error('EXAM_SEMESTER_UNAVAILABLE');
+      const postBody = new URLSearchParams({authorizedID:String(authorizedID), semesterSubId:id, _csrf:String(personalState.csrfToken)}).toString();
+      const html = await this.makeHttpsPost('/vtop/examinations/doSearchExamScheduleForStudent',personalState.cookies!,postBody,timeoutMs);
+      return {id, registrations, html};
+    };
+    let candidate: Awaited<ReturnType<typeof fetchCandidate>>;
+    if (activeSemester) {
+      // Retain a verified timetable even if the examination menu is temporarily unavailable.
+      if (examMenuError || !options.some(o => o.id === activeSemester)) {
+        const timetable = await this.fetchLiveTimeTable(personalState.cookies!,authorizedID,personalState.csrfToken!,activeSemester,timeoutMs);
+        const registrations = VtopParser.parseRegistrations(timetable);
+        if (!registrations.length || this.session !== personalState) throw new Error('PERSONAL_TIMETABLE_UNRECOGNIZED');
+        this.semesterId = activeSemester; this.registrations = registrations; this.timetableVerified = true;
+        if (examMenuError) throw examMenuError;
+        throw new Error('EXAM_SEMESTER_UNAVAILABLE');
+      }
+      candidate = await fetchCandidate(activeSemester);
+    } else {
+      // Compare only personal semesters, and require every response to be understood.
+      // A failed candidate must never be mistaken for an empty schedule.
+      if (examMenuError) throw examMenuError;
+      if (!options.length || options.length > 4) throw new Error('SEMESTER_UNAVAILABLE: unable to determine the active examination semester');
+      const candidates: Array<{candidate:Awaited<ReturnType<typeof fetchCandidate>>; dates:string[]}> = [];
+      for (const option of options) {
+        const item = await fetchCandidate(option.id);
+        const parsed = VtopParser.parseExamHtml(item.html);
+        if (!parsed.success || parsed.isPartial) throw new Error('SEMESTER_UNAVAILABLE: examination schedule could not be verified');
+        const matched = parsed.exams.filter(exam => item.registrations.some(registration => registration.classId === exam.classId && registration.courseCode === exam.courseCode));
+        if (parsed.exams.length && !matched.length) throw new Error('PERSONAL_REGISTRATION_MISMATCH');
+        candidates.push({candidate:item, dates:matched.map(exam=>exam.examDate).filter((date):date is string => !!date)});
+      }
+      const today = new Date(Date.now()+330*60000).toISOString().slice(0,10);
+      const upcoming = candidates.flatMap(item=>item.dates.filter(date=>date>=today).map(date=>({item,date}))).sort((a,b)=>a.date.localeCompare(b.date));
+      const past = candidates.flatMap(item=>item.dates.filter(date=>date<today).map(date=>({item,date}))).sort((a,b)=>b.date.localeCompare(a.date));
+      const best = upcoming[0] || past[0];
+      const ranked = upcoming.length ? upcoming : past;
+      if (!best || ranked.some(item=>item.date===best.date && item.item.candidate.id!==best.item.candidate.id)) throw new Error('SEMESTER_UNAVAILABLE: no unique dated personal examination schedule');
+      candidate = best.item.candidate;
+      activeSemester = candidate.id;
+    }
     this.semesterId = activeSemester;
-    this.registrations = registrations;
+    this.registrations = candidate.registrations;
     this.timetableVerified = true;
     if (semesterId) this.preferredSemesterId = semesterId;
-    if (examMenuError) throw examMenuError;
-    if (!options.some(o => o.id === activeSemester)) throw new Error('EXAM_SEMESTER_UNAVAILABLE');
-    cookies = this.session?.cookies || cookies;
-    csrf = this.session?.csrfToken || csrf;
-
-    // Call real VTOP exam schedule endpoint
-    const postBody = new URLSearchParams({
-      authorizedID: String(authorizedID),
-      semesterSubId: activeSemester || '',
-      _csrf: String(csrf),
-    }).toString();
-
-    return this.makeHttpsPost(
-      '/vtop/examinations/doSearchExamScheduleForStudent',
-      cookies,
-      postBody,
-      timeoutMs
-    );
+    return candidate.html;
   }
 
   public async fetchLiveTimeTable(

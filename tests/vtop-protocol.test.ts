@@ -234,14 +234,25 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(result.success).toBe(false);expect(result.normalizedEvents).toEqual([]);
     expect(result.errorMessage).toContain('did not match your personal');
   });
-  it('never guesses the first semester when multiple personal semesters remain eligible',async()=>{
-    const form='<select id="semesterSubId"><option value="CH20262701">Fall</option><option value="CH20252605">Winter</option></select>';
-    const requests=upstream([{body:form},{body:form}]);
+  it('automatically selects the semester with the nearest verified upcoming exam',async()=>{
+    vi.useFakeTimers({toFake:['Date']}); vi.setSystemTime(new Date('2026-12-02T00:00:00Z'));
+    const form='<select id="semesterSubId"><option value="CH20262701">Fall</option><option value="CH20262702">Winter</option></select>';
+    const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
+    const requests=upstream([{body:form},{body:form},{body:timetable},{body:table(row('10-Jan-2027'))},{body:timetable},{body:table(row('12-Dec-2026'))}]);
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
     const result=await connector.sync({studentId:'SYNTHETIC'});
-    expect(result.success).toBe(false);expect(requests).toHaveLength(2);
-    expect(connector.getStatusReport().semesters).toHaveLength(2);
+    expect(result.success).toBe(true);expect(result.normalizedEvents[0]?.semesterId).toBe('CH20262702');
+    expect(requests).toHaveLength(6);vi.useRealTimers();
   });
+  it('keeps saved data if a candidate schedule cannot be verified',async()=>{
+    const form='<select id="semesterSubId"><option value="CH20262701">Fall</option><option value="CH20262702">Winter</option></select>';
+    const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
+    upstream([{body:form},{body:form},{body:timetable},{body:'<p>unknown response</p>'}]);
+    const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
+    const result=await connector.sync({studentId:'SYNTHETIC'});
+    expect(result.success).toBe(false);expect(result.normalizedEvents).toEqual([]);
+  });
+
 });
 
 describe('Schedule parser integrity',()=>{

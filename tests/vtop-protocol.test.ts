@@ -200,10 +200,36 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     const connector=new VtopConnector();
     connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'old-csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
     expect((await connector.sync({studentId:'SYNTHETIC'})).normalizedEvents).toHaveLength(1);
-    expect(requests[1]!.options.path).toBe('/vtop/content');
+    expect(requests[1]!.options.path).toBe('/vtop/open/page');
     expect(requests[2]!.options.path).toBe(requests[0]!.options.path);
     expect(requests[2]!.options.headers.Cookie).toBe('JSESSIONID=refreshed');
     expect(new URLSearchParams(requests[2]!.body).get('_csrf')).toBe('rotated-csrf');
+  });
+
+  it('falls back to an authenticated exam semester candidate but still verifies the personal timetable',async()=>{
+    const semesters='<select id="semesterSubId"><option value="CH20262701">Fall</option></select>';
+    const requests=upstream([
+      {status:404},{body:protectedPage},{status:404},
+      {body:semesters},
+      {body:'<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>'},
+      {body:'<p>Exam menu</p>'},{body:table(row())},
+    ]);
+    const connector=new VtopConnector();
+    connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'old-csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    const result=await connector.sync({studentId:'SYNTHETIC'});
+    expect(result.success).toBe(true);
+    expect(requests[4]!.options.path).toBe('/vtop/processViewTimeTable');
+    expect(connector.getVerifiedTimetable()?.semesterId).toBe('CH20262701');
+  });
+
+  it('keeps an authenticated session when the private credentials menu still returns 404',async()=>{
+    const requests=upstream([{status:404},{body:protectedPage},{status:404}]);
+    const connector=new VtopConnector();
+    connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'old-csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    await expect(connector.fetchPortalAccount('vitol')).rejects.toMatchObject({code:'INVALID_CONFIG'});
+    expect(requests[1]!.options.path).toBe('/vtop/open/page');
+    expect(connector.getSession()?.csrfToken).toBe('rotated-csrf');
+    expect(connector.getStatusReport().status).not.toBe('auth_required');
   });
 
   it('asks for attended reconnect when a timetable 404 is followed by a login redirect',async()=>{

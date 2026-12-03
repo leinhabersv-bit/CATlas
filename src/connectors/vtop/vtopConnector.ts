@@ -123,6 +123,37 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     return { semesterId: this.semesterId, registrations: this.registrations.map(row => ({...row})) };
   }
 
+  private async refreshAuthenticatedPage(state:SourceAuthSession, timeoutMs:number) {
+    // The authenticated landing page is /open/page (also used by UniCC).
+    // /content is not a reliable independent authentication test on every VTOP version.
+    let response = await makeHttpsRequest('/vtop/open/page', {
+      headers:{Cookie:state.cookies!,Referer:`https://${this.host}/vtop/open/page`},timeoutMs,
+    });
+    if ([404,405].includes(response.statusCode)) {
+      state.cookies=mergeCookies(state.cookies!.split(/;\s*/),response.headers['set-cookie']).join('; ');
+      response=await makeHttpsRequest('/vtop/content',{
+        headers:{Cookie:state.cookies,Referer:`https://${this.host}/vtop/open/page`},timeoutMs,
+      });
+    }
+    if (this.session!==state) throw new VtopRequestError('AUTH_EXPIRED','VTOP connection changed during sync.');
+    if (needsVtopLogin(response)) throw new VtopRequestError('AUTH_EXPIRED','Your VTOP session expired. Reconnect VTOP to update your exams.');
+    const csrf=inputValue(response.body,['_csrf']);
+    if(response.statusCode!==200 || !csrf || extractAuthorizedIDX(response.body)!==state.authorizedId)
+      throw new VtopRequestError('INVALID_CONFIG','VTOP could not refresh the authenticated page. Saved data was kept.',response.statusCode);
+    state.cookies=mergeCookies(state.cookies!.split(/;\s*/),response.headers['set-cookie']).join('; ');
+    state.csrfToken=csrf;
+    return response.body;
+  }
+
+  private async retryMenuOn404(path: keyof typeof vtopPages,state:SourceAuthSession,body:string,timeoutMs:number) {
+    try {return await this.makeHttpsPost(path,state.cookies!,body,timeoutMs);}
+    catch(error){
+      if(!(error instanceof VtopRequestError) || error.status!==404)throw error;
+      await this.refreshAuthenticatedPage(state,timeoutMs);
+      return this.makeHttpsPost(path,state.cookies!,body,timeoutMs);
+    }
+  }
+
   public async fetchPortalAccount(source:'lms'|'vitol') {
     const state=this.session;
     if(!state?.cookies || !state.csrfToken || !state.authorizedId || this.authExpired ||
@@ -130,7 +161,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if(this.syncing)throw new PortalCredentialError('RATE_LIMITED','A VTOP request is already running. Wait for it to finish.');
     this.syncing=true;
     try{
-      const html=await this.makeHttpsPost('/vtop/proctor/viewStudentCredentials',state.cookies,new URLSearchParams({_csrf:state.csrfToken,authorizedID:state.authorizedId,verifyMenu:'true',nocache:Date.now().toString()}).toString(),10000);
+      const html=await this.retryMenuOn404('/vtop/proctor/viewStudentCredentials',state,new URLSearchParams({_csrf:state.csrfToken,authorizedID:state.authorizedId,verifyMenu:'true',nocache:Date.now().toString()}).toString(),10000);
       if(this.session!==state)throw new PortalCredentialError('AUTH_EXPIRED','VTOP was disconnected during credentials retrieval.');
       return parsePortalAccount(html,source,this.semesters.find(s=>s.id===this.semesterId)?.label);
     }catch(error){
@@ -355,32 +386,21 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   ): Promise<string> {
     // Timetable semester availability is scoped by the authenticated registration.
     const personalState = this.session!;
-    const loadSemesters = () => this.makeHttpsPost('/vtop/academics/common/StudentTimeTableChn', cookies,
-      new URLSearchParams({_csrf:csrf,authorizedID,verifyMenu:'true',x:Date.now().toString()}).toString(), timeoutMs);
-    const personalHtml = await loadSemesters().catch(async error => {
-      if (!(error instanceof VtopRequestError) || error.status !== 404) throw error;
-      const content = await makeHttpsRequest('/vtop/content', {
-        headers: {Cookie: personalState.cookies || cookies, Referer: `https://${this.host}/vtop/open/page`},
-        timeoutMs,
-      }).catch(() => undefined);
-      if (this.session !== personalState) throw error;
-      if (content && needsVtopLogin(content)) {
-        throw new VtopRequestError('AUTH_EXPIRED', 'Your VTOP session expired. Reconnect VTOP to update your exams.');
-      }
-      const freshCsrf = content?.statusCode === 200 && inputValue(content.body, ['_csrf']);
-      if (!content || !freshCsrf || extractAuthorizedIDX(content.body) !== authorizedID) throw error;
-      personalState.cookies = mergeCookies((personalState.cookies || cookies).split(/;\s*/), content.headers['set-cookie']).join('; ');
-      personalState.csrfToken = freshCsrf;
-      return loadSemesters();
+    let personalMenuUnavailable=false;
+    const personalHtml = await this.retryMenuOn404('/vtop/academics/common/StudentTimeTableChn',personalState,
+      new URLSearchParams({_csrf:csrf,authorizedID,verifyMenu:'true',x:Date.now().toString(),nocache:Date.now().toString()}).toString(),timeoutMs).catch(error=>{
+      if(!(error instanceof VtopRequestError)||error.status!==404||error.code==='AUTH_EXPIRED')throw error;
+      personalMenuUnavailable=true;
+      return '';
     });
     const personalSelect = (personalHtml.match(/<select\b[^>]*>[\s\S]*?<\/select>/gi) || [])
       .find(tag=>/(?:name|id)\s*=\s*["']semesterSubId["']/i.test(tag));
-    const personalOptions = [...(personalSelect || '').matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)].map(o=>({
+    let personalOptions = [...(personalSelect || '').matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)].map(o=>({
       id:o[1]!.match(/value\s*=\s*["']([^"']*)["']/i)?.[1] || '',
       label:o[2]!.replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').trim(),
       selected:/\bselected(?:\s|=|$)/i.test(o[1]!)
     })).filter(o=>/^CH\d{8,}$/.test(o.id));
-    if (!personalOptions.length) throw new Error('SEMESTER_UNAVAILABLE: personal timetable semester discovery failed');
+    if (!personalOptions.length && !personalMenuUnavailable) throw new Error('SEMESTER_UNAVAILABLE: personal timetable semester discovery failed');
 
     // Intersect with published exam-form availability; never use its first global option.
     let examMenuError: unknown;
@@ -395,20 +415,25 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if (/session\s*(?:has\s*)?expired|captchaStr|<input\b[^>]*name=["']username["']/i.test(viewHtml)) throw new Error('AUTH_EXPIRED');
     const select = (viewHtml.match(/<select\b[^>]*>[\s\S]*?<\/select>/gi) || [])
       .find(tag => /(?:name|id)\s*=\s*["']semesterSubId["']/i.test(tag));
-    const options = [...(select || '').matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)].map(o => ({
+    const publishedOptions = [...(select || '').matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)].map(o => ({
       id: o[1]!.match(/value\s*=\s*["']([^"']*)["']/i)?.[1] || '',
       label: o[2]!.replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').trim(), selected:/\bselected(?:\s|=|$)/i.test(o[1]!)
-    })).filter(o => /^CH\d{8,}$/.test(o.id) && personalOptions.some(p=>p.id===o.id));
-    this.semesters = personalOptions.map(({id,label}) => ({id,label}));
+    })).filter(o => /^CH\d{8,}$/.test(o.id));
+    if(personalMenuUnavailable){
+      // Exam-menu options are only candidates, not proof of enrolment.
+      // Reuse a previously verified personal semester if possible; otherwise
+      // confirm the current semester and load its actual personal timetable.
+      if(examMenuError)throw examMenuError;
+      const prior=this.getVerifiedTimetable();
+      const priorOption=prior && publishedOptions.find(o=>o.id===prior.semesterId);
+      personalOptions=priorOption && (!semesterId||semesterId===priorOption.id) ? [priorOption] : publishedOptions;
+      if(!personalOptions.length)throw new Error('SEMESTER_UNAVAILABLE: no published semester candidates');
+    }
+    const options = publishedOptions.filter(o=>personalOptions.some(p=>p.id===o.id));
+    if(!personalMenuUnavailable)this.semesters = personalOptions.map(({id,label}) => ({id,label}));
     let currentSemester: string | undefined;
     if (!semesterId && personalOptions.length > 1) {
-      const content = await makeHttpsRequest('/vtop/content', {
-        headers:{Cookie:personalState.cookies || cookies, Referer:`https://${this.host}/vtop/open/page`}, timeoutMs,
-      });
-      if (this.session !== personalState || needsVtopLogin(content)) throw new VtopRequestError('AUTH_EXPIRED','Your VTOP session expired. Reconnect VTOP to update your exams.');
-      if (content.statusCode !== 200 || extractAuthorizedIDX(content.body) !== authorizedID) throw new Error('SEMESTER_UNAVAILABLE: current semester could not be verified');
-      personalState.cookies = mergeCookies((personalState.cookies || cookies).split(/;\s*/),content.headers['set-cookie']).join('; ');
-      personalState.csrfToken = inputValue(content.body,['_csrf']) || personalState.csrfToken;
+      await this.refreshAuthenticatedPage(personalState,timeoutMs);
       const dashboard = await this.makeHttpsPost('/vtop/get/dashboard/current/semester/course/details',personalState.cookies!,new URLSearchParams({authorizedID,_csrf:String(personalState.csrfToken),x:new Date().toUTCString()}).toString(),timeoutMs);
       currentSemester = VtopParser.currentSemester(dashboard,personalOptions);
       if (!currentSemester) throw new Error('SEMESTER_UNAVAILABLE: current semester could not be verified');
@@ -425,6 +450,10 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       const timetableHtml = await this.fetchLiveTimeTable(personalState.cookies!,authorizedID,personalState.csrfToken!,id,timeoutMs);
       const registrations = VtopParser.parseRegistrations(timetableHtml);
       if (!registrations.length || this.session !== personalState) throw new Error('PERSONAL_TIMETABLE_UNRECOGNIZED');
+      if (activeSemester===id) {
+        this.semesterId=id; this.registrations=registrations; this.timetableVerified=true;
+        if(personalMenuUnavailable)this.semesters=personalOptions.filter(option=>option.id===id).map(({id,label})=>({id,label}));
+      }
       if (examMenuError) throw examMenuError;
       if (!options.some(o => o.id === id)) throw new Error('EXAM_SEMESTER_UNAVAILABLE');
       // Loading a timetable changes VTOP's active menu. Reopen exams before searching.
@@ -474,6 +503,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     this.semesterId = activeSemester;
     this.registrations = candidate.registrations;
     this.timetableVerified = true;
+    if(personalMenuUnavailable)this.semesters=personalOptions.filter(option=>option.id===activeSemester).map(({id,label})=>({id,label}));
     if (semesterId) this.preferredSemesterId = semesterId;
     return candidate.html;
   }
@@ -552,7 +582,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if (status < 200 || status >= 300) {
       if (process.env.VERCEL === '1') console.info(JSON.stringify({event: 'vtop_request_failed', page, status}));
       const code = status === 429 ? 'RATE_LIMITED' : status === 408 ? 'NETWORK_TIMEOUT' : status >= 500 ? 'UPSTREAM_5XX' : 'INVALID_CONFIG';
-      const action = status === 404 ? 'Reconnect VTOP in Sources and try again.'
+      const action = status === 404 ? 'This portal menu is unavailable. Try syncing later.'
         : status === 403 ? 'Sign in to VTOP again, then retry.'
         : status === 429 || status >= 500 || status === 408 ? 'Try syncing again later.' : '';
       throw new VtopRequestError(code, `VTOP returned HTTP ${status} for the ${page}.${action ? ' ' + action : ''}`,status);

@@ -1002,6 +1002,33 @@ app.post('/api/sources/connect',handleAsync(async (req,res)=>{
   return res.status(409).json({success:false,error:'USE_VTOP_LOGIN',message:'Sign in through VTOP, then sync LMS or VITOL to use the private account details published there.'});
 }));
 
+// Optional direct VITOL login when VTOP's published credentials menu is unavailable.
+// The university account is constrained to the authenticated CATlas student.
+app.post('/api/sources/vitol/connect',handleAsync(async (req,res)=>{
+  const session=await requireSession(req,res);if(!session)return;
+  const password=req.body?.password,site=req.body?.site;
+  if(typeof password!=='string'||!password.length||password.length>512||!['vitolcc','vitolcc1','vitolcc2'].includes(site))
+    return res.status(400).json({success:false,message:'Enter your VITOL password and select its official portal.'});
+  delete req.body.password;
+  const store=sharedStorage();
+  if(store && await store.activeJob(session.user.studentId))
+    return res.status(409).json({success:false,message:'An academic sync is running. Try again when it finishes.'});
+  const connectors=getConnectors(session);
+  try {
+    await connectors.vitol.authenticatePublished({username:session.user.studentId,password,host:site+'.vit.ac.in'});
+    session.vitolSessionSemester=connectors.vtop.getVerifiedTimetable()?.semesterId;
+    if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
+      return res.status(409).json({success:false,message:'Your workspace changed. Open Sources and try again.'});
+    if(!store && appSessions.get(session.token)!==session)
+      return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+    res.setHeader('Cache-Control','no-store');
+    return res.json({success:true,message:'VITOL connected. Sync your quizzes after your VTOP timetable is verified.'});
+  } catch(error) {
+    const message=error instanceof MoodleError?error.message:'VITOL could not confirm your login. Try again.';
+    return res.status(502).json({success:false,message});
+  }
+}));
+
 app.post('/api/sources/disconnect',handleAsync(async (req,res)=>{
   const session=await requireSession(req,res);if(!session)return;
   const source=req.body?.source;

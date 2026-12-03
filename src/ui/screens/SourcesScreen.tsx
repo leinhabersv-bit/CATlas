@@ -19,8 +19,26 @@ import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
-  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser } = useApp();
+  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
+  const [vitolLogin,setVitolLogin]=useState(false);
+  const [vitolSite,setVitolSite]=useState('vitolcc');
+  const [vitolBusy,setVitolBusy]=useState(false);
+  const [vitolMessage,setVitolMessage]=useState('');
+  const connectVitol=async(event:React.FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();if(vitolBusy)return;
+    const form=event.currentTarget;
+    const password=String(new FormData(form).get('password')||'');
+    setVitolBusy(true);setVitolMessage('');
+    try{
+      const response=await fetch('/api/sources/vitol/connect',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({site:vitolSite,password})});
+      const result=await response.json();
+      if(!response.ok||!result.success){setVitolMessage(result.message||'VITOL connection failed.');return;}
+      form.reset();setVitolLogin(false);await refreshData();
+      setVitolMessage('VITOL connected. Select Sync VITOL Quizzes.');
+    }catch{setVitolMessage('VITOL connection unavailable. Try again.');}
+    finally{setVitolBusy(false);}
+  };
   const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required';
   const canSyncVtop = !needsVtopReconnect && (sourceReports.vtop?.isConfigured ?? !!currentUser?.vtopConnected);
   const vtopSyncActive = syncJob && (syncJob.source === 'vtop' || syncJob.source === 'all');
@@ -63,7 +81,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       {/* Security Architecture Callout */}
       <div className="workspace-source-guidance">
         <Lock size={17} aria-hidden="true"/>
-        <p>Sign in through VTOP to sync all three portals. CATlas uses the LMS and VITOL sign-in details listed in your VTOP account.</p>
+        <p>Sign in through VTOP to sync all three portals. If VTOP cannot provide VITOL account details, connect VITOL directly below.</p>
       </div>
 
       {dailySync?.available && <section className="workspace-panel" aria-labelledby="daily-sync-title">
@@ -272,17 +290,23 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={() => syncSource('vitol')}>
             Sync VITOL Quizzes
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={()=>onOpenVtop()}
-          >
-            Reconnect through VTOP
-          </Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>{setVitolMessage('');setVitolLogin(true);}}>Connect VITOL directly</Button>
           <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>disconnectSource('vitol')}>Disconnect VITOL</Button>
         </div>
       </div>
 
+      <Modal isOpen={vitolLogin} onClose={()=>setVitolLogin(false)} closeDisabled={vitolBusy} title="Connect VITOL" maxWidth="md">
+        <form onSubmit={connectVitol} className="space-y-4">
+          <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password. Quiz imports still require your verified VTOP timetable.</p>
+          <label className="block text-sm">Registration number<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--border)] bg-[var(--card-overlay)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
+          <label className="block text-sm">VITOL portal<select className="block w-full mt-1 p-3 rounded-lg border border-[var(--border)] bg-[var(--card-overlay)]" value={vitolSite} onChange={event=>setVitolSite(event.target.value)}><option value="vitolcc">vitolcc.vit.ac.in</option><option value="vitolcc1">vitolcc1.vit.ac.in</option><option value="vitolcc2">vitolcc2.vit.ac.in</option></select></label>
+          <label className="block text-sm">VITOL password<input name="password" type="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--border)] bg-[var(--card-overlay)]"/></label>
+          {vitolMessage&&<p role="alert">{vitolMessage}</p>}
+          <Button type="submit" isLoading={vitolBusy} disabled={vitolBusy}>Connect VITOL</Button>
+        </form>
+      </Modal>
+      {!vitolLogin&&vitolMessage&&<p role="status" className="workspace-note">{vitolMessage}</p>}
       {sourceReports.vitol?.credentialsVerified && <p className="text-xs text-[var(--ok)]">VITOL connected.</p>}
       {sourceReports.vitol?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">VITOL: {sourceReports.vitol.lastErrorMessage}</p>}
     </div>

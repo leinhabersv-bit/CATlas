@@ -168,7 +168,7 @@ export function App() {
     <header className="workspace-header">
       <div className="workspace-header-inner">
         <button type="button" onClick={()=>navigateTo(isAuthenticated?'dashboard':'landing')} className="workspace-brand" aria-label="CATlas">
-          <img src="/icons/catalystcc-192.png" width="36" height="36" alt=""/>
+          <img src="/icons/catlas.svg" width="36" height="36" alt=""/>
           <span>CATlas</span>
         </button>
         <div className="workspace-header-actions">

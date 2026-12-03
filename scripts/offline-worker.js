@@ -6,7 +6,7 @@ self.addEventListener('push', event => {
   try { message = event.data?.json(); } catch { return; }
   if (typeof message?.title !== 'string' || typeof message.body !== 'string') return;
   event.waitUntil(self.registration.showNotification(message.title,{
-    body:message.body, tag:message.tag, icon:'/icons/catalystcc-192.png',
+    body:message.body, tag:message.tag, icon:'/icons/catlas-192.png',
     data:{url:message.url === '/settings' ? '/settings' : '/calendar'},
   }));
 });

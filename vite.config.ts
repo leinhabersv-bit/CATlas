@@ -19,8 +19,8 @@ export default defineConfig({
       enforce: 'post',
       generateBundle(_options, bundle) {
         const files = ['/index.html', '/manifest.webmanifest',
-          '/icons/catlas.svg', '/catlas-intro.html',
-          ...[32,180,192,512].flatMap(size => [`/icons/catlas-${size}.png`, `/icons/catalystcc-${size}.png`]),
+          '/icons/catlas.svg', '/icons/catlas-atlas.svg', '/catlas-intro.html',
+          ...[32,180,192,512].flatMap(size => [`/icons/catlas-${size}.png`, `/icons/catalystcc-${size}.png`, `/icons/catlas-atlas-${size}.png`]),
           ...Object.keys(bundle).filter(file => /\.(js|css|jpg|webp)$/.test(file)).sort().map(file => '/' + file)];
         const worker = readFileSync(path.join(__dirname, 'scripts', 'offline-worker.js'), 'utf8');
         const hash=createHash('sha256').update(worker+JSON.stringify(files));

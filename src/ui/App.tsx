@@ -160,7 +160,7 @@ export function App() {
   </a>;
 
   // Keep the boot screen until the first workspace request settles, never on later syncs.
-  if (!startupComplete && isLoading) return (<div className="catlas-boot" aria-label="Loading CATlas"><div className="catlas-boot-center"><div className="catlas-boot-mark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#5145cd"/><path d="M71.57 30.57 A29 29 0 1 0 71.57 69.43 M37 65 L50 34 L63 65 M42.5 52 H57.5" fill="none" stroke="#fff" strokeWidth="6.4" strokeLinecap="round" strokeLinejoin="round"/><circle cx="78.5" cy="50" r="4.8" fill="#f9cc76"/></svg></div><p className="catlas-boot-name">CATlas</p><p className="catlas-boot-tag">Your semester, mapped.</p></div><div className="catlas-boot-footer"><div className="catlas-boot-track" aria-hidden="true"><i></i></div><span role="status">Opening your workspace…</span><a className="catlas-boot-retry" href="">Taking longer than expected? Reload</a></div></div>);
+  if (!startupComplete && isLoading) return (<div className="catlas-boot" aria-label="Loading CATlas"><div className="catlas-boot-center"><div className="catlas-boot-mark"><img src="/icons/catlas-atlas.svg" alt="" width={104} height={104}/></div><p className="catlas-boot-name">CATlas</p><p className="catlas-boot-tag">Your semester, mapped.</p></div><div className="catlas-boot-footer"><div className="catlas-boot-track" aria-hidden="true"><i></i></div><span role="status">Opening your workspace…</span><a className="catlas-boot-retry" href="">Taking longer than expected? Reload</a></div></div>);
   return <div className="workspace" data-tutorial={activeTutorial?.id}>
     <a href="#main-content" className="workspace-skip-link">Skip to content</a>
     {showIntro && page!=='not-found' && <IntroOverlay onComplete={closeIntro}/>}
@@ -177,7 +177,7 @@ export function App() {
     <header className="workspace-header">
       <div className="workspace-header-inner">
         <button type="button" onClick={()=>navigateTo(isAuthenticated?'dashboard':'landing')} className="workspace-brand" aria-label="CATlas">
-          <img src="/icons/catlas.svg" width="36" height="36" alt=""/>
+          <img src="/icons/catlas-atlas.svg" width="36" height="36" alt=""/>
           <span>CATlas</span>
         </button>
         <div className="workspace-header-actions">

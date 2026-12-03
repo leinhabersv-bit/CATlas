@@ -10,13 +10,13 @@
   "background_color": "#5145cd",
   "icons": [
     {
-      "src": "/icons/catlas-192.png",
+      "src": "/icons/catlas-atlas-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/icons/catlas-512.png",
+      "src": "/icons/catlas-atlas-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

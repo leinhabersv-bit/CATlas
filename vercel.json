@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "npm run typecheck && npx vitest run tests/vtop-protocol.test.ts tests/moodle-protocol.test.ts tests/microsoft-teams.test.ts tests/backend-hardening.test.ts && npm run build:ui",
+  "buildCommand": "npm run typecheck && npx vitest run tests/vtop-protocol.test.ts tests/moodle-protocol.test.ts tests/microsoft-teams.test.ts tests/backend-hardening.test.ts tests/branding.test.ts && npm run build:ui",
   "outputDirectory": "public/dist",
   "functions": {
     "api/backend.ts": {
@@ -31,7 +31,7 @@
       "dest": "/api/backend?__catalystRoute=$1"
     },
     {
-      "src": "^/(catlas-version\\.json|sw\\.js)$",
+      "src": "^/(catlas-version\\.json|sw\\.js|manifest\\.webmanifest)$",
       "headers": {
         "Cache-Control": "no-store, max-age=0, must-revalidate"
       },

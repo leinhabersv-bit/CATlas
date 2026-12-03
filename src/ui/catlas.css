@@ -4,8 +4,8 @@ html.dark {--action:#b8b0ff;--action-hover:#d1cbff;--action-ink:#211a4e;--hero-s
 .workspace {background:var(--bg);font-size:14px;}
 .workspace-header {background:var(--surface);backdrop-filter:none;}
 .workspace-header-inner {height:68px;max-width:1600px;}
-.workspace-brand {font-size:1.65rem;letter-spacing:-.065em;font-weight:780;}
-.workspace-brand img {width:34px;height:34px;border-radius:10px;box-shadow:none;}
+.workspace-brand {font-size:1.6rem;letter-spacing:-.045em;font-weight:780;}
+.workspace-brand img {width:36px;height:36px;border-radius:11px;box-shadow:none;}
 .workspace-layout {max-width:1600px;grid-template-columns:228px minmax(0,1fr);min-height:calc(100dvh - 68px);}
 .workspace-sidebar {background:var(--surface);padding:28px 16px;}
 .workspace-sidebar .workspace-kicker {color:var(--ink-3);font-size:.68rem;font-weight:650;letter-spacing:.1em;}

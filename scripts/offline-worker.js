@@ -6,7 +6,7 @@ self.addEventListener('push', event => {
   try { message = event.data?.json(); } catch { return; }
   if (typeof message?.title !== 'string' || typeof message.body !== 'string') return;
   event.waitUntil(self.registration.showNotification(message.title,{
-    body:message.body, tag:message.tag, icon:'/icons/catlas-192.png',
+    body:message.body, tag:message.tag, icon:'/icons/catlas-atlas-192.png',
     data:{url:message.url === '/settings' ? '/settings' : '/calendar'},
   }));
 });
@@ -39,6 +39,8 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () =>
       (url.pathname === '/catlas-intro.html' ? await caches.match('/catlas-intro.html', {cacheName}) : await caches.match('/index.html', {cacheName})) || Response.error()));
+  } else if(url.pathname === '/manifest.webmanifest') {
+    event.respondWith(fetch(request,{cache:'no-store'}).catch(()=>caches.match(url.pathname,{cacheName}).then(saved=>saved||Response.error())));
   } else if (appFiles.has(url.pathname)) {
     event.respondWith(caches.match(url.pathname, {cacheName}).then(saved => saved || fetch(request)));
   }

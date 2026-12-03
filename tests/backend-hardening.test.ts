@@ -25,6 +25,9 @@ describe('Backend error contracts',()=>{
   it('rejects malformed JSON with a client error instead of a server failure',async()=>{
     const r=await fetch(base+'/api/sources/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:'{'});expect(r.status).toBe(400);expect(await r.json()).toMatchObject({success:false});
   });
+  it('exposes only a boolean availability flag for Microsoft, not configuration details',async()=>{
+    const r=await fetch(base+'/api/microsoft/availability');expect(r.status).toBe(200);const data=await r.json();expect(data).toEqual({success:true,available:expect.any(Boolean)});
+  });
   it('does not allow unauthenticated Microsoft activity',async()=>{
     const r=await fetch(base+'/api/microsoft/status');expect(r.status).toBe(401);expect(await r.json()).toMatchObject({error:'AUTH_REQUIRED'});
   });

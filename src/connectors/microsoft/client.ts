@@ -38,7 +38,7 @@ async function token(c:MicrosoftConfig,fields:Record<string,string>):Promise<Tok
   if(!res.ok){
     const code=typeof data.error==='string'?data.error:'';
     if(code==='invalid_grant'||code==='interaction_required'||code==='consent_required')throw new MicrosoftError(401,'Microsoft requires you to reconnect or grant consent.');
-    throw new MicrosoftError(502,'Microsoft could not authorize CATlas. Check university consent and app configuration.');
+    throw new MicrosoftError(502,'Microsoft could not authorize CATlas. Try again later or contact support.');
   }
   if(typeof data.access_token!=='string'||!Number.isFinite(Number(data.expires_in))||Number(data.expires_in)<=0)throw new MicrosoftError(502,'Microsoft returned an incomplete authorization response.');
   return data;

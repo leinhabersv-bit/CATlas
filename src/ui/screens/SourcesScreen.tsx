@@ -86,7 +86,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      <section className="workspace-panel"><h2>Microsoft Teams</h2><p className="workspace-note">Optional read-only connection for files, announcements and Microsoft calendar activity. Sign in directly with Microsoft.</p><Button type="button" variant="outline" onClick={()=>navigateTo('teams')}>Open Microsoft Teams</Button></section>
+      <section className="workspace-panel"><h2>Microsoft Teams</h2><p className="workspace-note">Study materials, announcements and academic events. Check whether Teams sync is available.</p><Button type="button" variant="outline" onClick={()=>navigateTo('teams')}>View Teams</Button></section>
       {/* Header */}
       <div className="workspace-section-heading">
         <div>

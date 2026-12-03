@@ -80,7 +80,7 @@ export function SyncButton({onReconnectVtop,onOpenTeams}:{onReconnectVtop:(syncA
         <div className="sync-independent-label">Independent connector</div>
         <button type="button" className="sync-option" data-source="teams" aria-label="Microsoft Teams" aria-describedby="sync-description-teams" disabled={isOffline || busy!==null} onClick={()=>{setOpen(false);onOpenTeams();}}>
           <span className="sync-option-icon"><Users size={19} aria-hidden="true"/></span>
-          <span className="sync-option-copy"><strong>Microsoft Teams</strong><span id="sync-description-teams">{teamsStatus==='setup'?'Setup required · Open Teams':teamsStatus==='checking'?'Checking connection…':'Connect or refresh files, posts and events'}</span></span>
+          <span className="sync-option-copy"><strong>Microsoft Teams</strong><span id="sync-description-teams">{teamsStatus==='setup'?'Coming soon':teamsStatus==='checking'?'Checking availability…':teamsStatus==='unknown'?'Check availability':'Connect or refresh files, posts and events'}</span></span>
           <ArrowRight size={17} className="sync-option-arrow" aria-hidden="true"/>
         </button>
       </div>

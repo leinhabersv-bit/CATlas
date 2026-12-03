@@ -12,8 +12,8 @@ export function registerMicrosoftRoutes(app:Express,requireSession:Require,wrap:
     try{return await fn(req,res,session);}
     catch(error){const e=error instanceof MicrosoftError?error:new MicrosoftError(503,'Microsoft connection is temporarily unavailable. Try again.');return res.status(e.status).json({success:false,message:e.message});}
   });
-  const configured=()=>{const c=microsoftConfig();if(!c)throw new MicrosoftError(503,'Microsoft Teams is awaiting university-approved application setup.');return c;};
-  const storage=()=>{const s=sharedStorage();if(!s)throw new MicrosoftError(503,'Secure Microsoft token storage is unavailable.');return s;};
+  const configured=()=>{const c=microsoftConfig();if(!c){console.info(JSON.stringify({event:'microsoft_sync_unavailable',reason:'missing_or_invalid_configuration'}));throw new MicrosoftError(503,'Teams sync is not available yet.');}return c;};
+  const storage=()=>{const s=sharedStorage();if(!s)throw new MicrosoftError(503,'Teams sync is temporarily unavailable. Try again later.');return s;};
   const connected=async(s:AppSession):Promise<Connected & {revision:string}>=>{
     const c=configured(),db=storage(),id=sessionKey(s.token),row=await db.readMicrosoft<MicrosoftState>(id);
     if(row?.state.kind!=='connected')throw new MicrosoftError(409,'Connect Microsoft Teams first.');

@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Button} from '../components/Button.js';
+import {useApp} from '../context/AppContext.js';
 
 type Option={id:string;name:string};
 type Item={id:string;title:string;author?:string;createdAt?:string;modifiedAt?:string;modifiedBy?:string;summary?:string;date?:string;timezone?:string;url?:string};
@@ -8,7 +9,7 @@ type Activity={files:Item[];posts:Item[];warnings:string[];partial:boolean};
 type Schedule={events:Item[];assignments:Item[];warnings:string[];partial:boolean};
 class TeamsRequestError extends Error{constructor(public status:number,message:string){super(message);}}
 async function api<T>(path:string,body?:object):Promise<T>{
-  const response=await fetch('/api/microsoft/'+path,{credentials:'same-origin',cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  const response=await fetch('/api/microsoft/'+path,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(55000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||!data.success)throw new TeamsRequestError(response.status,data.message||'Microsoft connection unavailable.');
   return data as T;
@@ -31,6 +32,7 @@ function Items({title,items,empty}:{title:string;items:Item[];empty:string}){
   </article>)}</div>}</section>;
 }
 export function TeamsScreen({refreshOnOpen=false}:{refreshOnOpen?:boolean}){
+  const {navigateTo}=useApp();
   const [status,setStatus]=useState<Status|null>(null),[email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const [teams,setTeams]=useState<Option[]>([]),[channels,setChannels]=useState<Option[]>([]),[team,setTeam]=useState(''),[channel,setChannel]=useState('');
   const [activity,setActivity]=useState<Activity|null>(null),[schedule,setSchedule]=useState<Schedule|null>(null);
@@ -38,19 +40,20 @@ export function TeamsScreen({refreshOnOpen=false}:{refreshOnOpen?:boolean}){
   const run=async(fn:()=>Promise<void>)=>{setBusy(true);setMessage('');try{await fn();}catch(e){if(e instanceof TeamsRequestError&&e.status===401){setStatus(old=>old?{...old,connected:false}:old);setActivity(null);setSchedule(null);setTeams([]);setChannels([]);setTeam('');setChannel('');}setMessage(e instanceof Error?e.message:'Microsoft connection unavailable.');}finally{setBusy(false);}};
   const loadTeams=async()=>{const result=await api<{teams:Option[];partial:boolean}>('teams');setTeams(result.teams);if(team&&!result.teams.some(t=>t.id===team)){setTeam('');setChannel('');setChannels([]);setActivity(null);}setListWarning(result.partial?'Showing a limited list of teams.':'');};
   const discover=async()=>{const result=await api<{email?:string}>('discover',{});if(result.email)setEmail(old=>old||result.email||'');else setMessage('VTOP did not confirm a Microsoft email. Enter your university email manually.');};
-  useEffect(()=>{if(mounted.current)return;mounted.current=true;void run(async()=>{
+  const loadStatus=()=>run(async()=>{
     const s=await api<Status>('status');setStatus(s);if(s.connected){setEmail(s.email||'');await loadTeams();if(refreshOnOpen)setSchedule(await api<Schedule>('schedule'));}else if(s.available)await discover();
-  });},[]);
+  });
+  useEffect(()=>{if(mounted.current)return;mounted.current=true;void loadStatus();},[]);
   const connect=async()=>run(async()=>{const result=await api<{url:string}>('start',{email:email.trim(),origin:location.origin});const u=new URL(result.url);if(u.origin!=='https://login.microsoftonline.com')throw new Error('Invalid Microsoft sign-in address.');location.assign(u.href);});
   const selectTeam=async(value:string)=>{setTeam(value);setChannel('');setChannels([]);setActivity(null);if(!value)return;await run(async()=>{const r=await api<{channels:Option[];partial:boolean}>('channels?team='+encodeURIComponent(value));setChannels(r.channels);setListWarning(r.partial?'Showing a limited list of channels.':'');});};
   const sync=async()=>run(async()=>{if(team&&channel)setActivity(await api<Activity>('activity?'+new URLSearchParams({team,channel})));});
   const loadSchedule=async()=>run(async()=>setSchedule(await api<Schedule>('schedule')));
   const disconnect=async()=>run(async()=>{await api('disconnect',{});setStatus(s=>s?{...s,connected:false,email:undefined}:s);setActivity(null);setSchedule(null);setTeams([]);setChannels([]);setTeam('');setChannel('');setMessage('Microsoft disconnected from this CATlas session.');});
   return <div className="grid gap-4">
-    <header className="workspace-panel"><p className="workspace-kicker">Connected academics</p><h1>Microsoft Teams</h1><p className="workspace-note">Study materials, channel posts and academic activity, with read-only Microsoft access.</p></header>
+    <header className="workspace-panel"><p className="workspace-kicker">Academic sources</p><h1>Microsoft Teams</h1><p className="workspace-note">Study materials, announcements and academic events in one place.</p></header>
     {message&&<p role="status" className="workspace-note">{message}</p>}
-    {!status&&<p role="status">{busy?'Checking Microsoft availability…':'Microsoft availability could not be checked.'}</p>}
-    {status&&!status.available&&<section className="workspace-panel"><h2>Microsoft setup required</h2><p className="workspace-note">The Teams connector is installed, but CATlas has not yet been configured with a Microsoft Entra application. Student sign-in and sync will become available after configuration and any required university consent. VTOP, LMS and VITOL are unaffected.</p><a className="workspace-text-link" href="https://teams.microsoft.com/" target="_blank" rel="noreferrer">Open official Microsoft Teams</a></section>}
+    {!status&&<section className="workspace-panel grid gap-3"><p role="status">{busy?'Checking availability…':'Could not check Teams availability.'}</p>{!busy&&<Button variant="outline" onClick={()=>void loadStatus()}>Try again</Button>}</section>}
+    {status&&!status.available&&<section className="workspace-panel grid gap-3"><h2>Coming soon</h2><p className="workspace-note">Teams sync is not available yet. For now, continue using your Teams app for class materials and announcements.</p><Button variant="outline" onClick={()=>navigateTo('dashboard')}>Back to Home</Button></section>}
     {status?.available&&!status.connected&&<section className="workspace-panel grid gap-3">
       <h2>Connect your university account</h2>
       <form className="grid gap-3" onSubmit={e=>{e.preventDefault();void connect();}}>

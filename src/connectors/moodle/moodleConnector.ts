@@ -89,11 +89,17 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
     this.lastAttemptAt=new Date().toISOString();
     try{
       const host=this.id==='vitol' && site==='vitolcc1'?MOODLE_HOSTS.vitolcc1:this.id==='vitol' && site==='vitolcc2'?MOODLE_HOSTS.vitolcc2:MOODLE_HOSTS[this.id];
-      this.host=host;
       const session=await new MoodleClient(host).login(username,password);
+      if(session.host!==host)throw new MoodleError('INVALID_CONFIG','University session does not belong to the selected portal.');
       if(generation!==this.generation)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during login.');
+      // Commit host and cookies together, only after successful login. A failed switch must never send old cookies to a new host.
+      if(this.host!==host || (this.session && this.session.userId!==session.userId)){
+        this.matchedCourses=undefined;this.verifiedAssignmentIds.clear();this.syncedSemester=undefined;
+        this.itemsDetected=0;this.lastSuccessfulSyncAt=undefined;
+      }
+      this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;this.credentialsVerified=false;
       this.host=host;this.session=session;this.createdAt=new Date().toISOString();this.status='connected';this.lastErrorMessage=undefined;this.lastErrorCode=undefined;
-    }catch(error){this.lastErrorMessage=error instanceof MoodleError?error.message:'University login failed.';this.lastErrorCode=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';this.status=this.lastErrorCode==='AUTH_EXPIRED'?'auth_required':'degraded';throw error;}
+    }catch(error){if(generation!==this.generation)throw error;this.lastErrorMessage=error instanceof MoodleError?error.message:'University login failed.';this.lastErrorCode=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';this.status=this.lastErrorCode==='AUTH_EXPIRED'?'auth_required':'degraded';throw error;}
     finally{this.busy=false;}
   }
   async authenticatePublished(account:PortalAccount){
@@ -103,7 +109,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
     if(this.host!==account.host){this.clearSession();throw new MoodleError('INVALID_CONFIG','VTOP account host does not match this source.');}
     this.credentialsVerified=true;
   }
-  recordFailure(code:ConnectorErrorCode,message:string){this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;this.lastErrorCode=code;this.lastErrorCode=code;this.lastErrorMessage=message;this.status=code==='AUTH_EXPIRED'?'auth_required':'degraded';}
+  recordFailure(code:ConnectorErrorCode,message:string){this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;this.lastErrorCode=code;this.lastErrorMessage=message;this.status=code==='AUTH_EXPIRED'?'auth_required':'degraded';}
   // Internal session interface only; browser routes never accept university cookies or tokens.
   setSession(session:SourceAuthSession){
     if(session.cookies && session.csrfToken && session.authorizedId){
@@ -146,9 +152,10 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:code,errorMessage:message,sourceStatus:this.status,connectionMethod:this.session?'attended_session':'unconfigured',fetchedAt};
     };
     if(!this.session)return failure(this.lastErrorCode || 'AUTH_EXPIRED',this.lastErrorMessage || 'Source not connected');
+    if(this.session.host!==this.host){this.session=undefined;return failure('AUTH_EXPIRED','University session does not match this portal. Reconnect this source.');}
     if(!options.timetable?.semesterId || !options.timetable.registrations.length)return failure('INVALID_CONFIG','Verify your VTOP timetable before synchronizing assignments or quizzes.');
     if(options.semesterId && options.semesterId!==options.timetable.semesterId)return failure('INVALID_CONFIG','Selected semester does not match the verified VTOP timetable.');
-    if(this.busy)return failure('RATE_LIMITED','A source request is already running.');
+    if(this.busy)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'RATE_LIMITED',errorMessage:'A source request is already running.',sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
     this.busy=true;const session=this.session;
     this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;
     try{
@@ -161,7 +168,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       let partial=false, fallback=false, unmatched=0, detailFailures=0;
       const checkBudget=()=>{if(Date.now()>=budget)throw new MoodleError('NETWORK_TIMEOUT','Source synchronization exceeded its time budget.');};
       const enrolled=await client.enrolledCourses(session,timeout());
-      if(this.session!==session)return failure('AUTH_EXPIRED','Source was disconnected during synchronization.');
+      if(this.session!==session)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source was disconnected during synchronization.',sourceStatus:this.status,connectionMethod:'unconfigured',fetchedAt};
       this.enrolledCourseCount=enrolled.length;this.courseCheckSemester=timetable.semesterId;
       if(!enrolled.length){
         // An authenticated, fully parsed enrolled-course response is authoritative.
@@ -227,7 +234,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if(candidates.length>60){partial=true;if(!fallback)enriched.push(...candidates.slice(60));}
       if(fallback&&links.length&&!enriched.length)throw new MoodleError('PARSER_ERROR','Calendar links were found but no assessment could be verified.');
       items=enriched;
-      if(this.session!==session)return failure('AUTH_EXPIRED','Source was disconnected during synchronization.');
+      if(this.session!==session)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source was disconnected during synchronization.',sourceStatus:this.status,connectionMethod:'unconfigured',fetchedAt};
       const normalizedEvents=items.flatMap(raw=>{
         const event=this.id==='lms'?EventNormalizer.normalizeAssignment(raw,options.studentId,fetchedAt):EventNormalizer.normalizeQuiz(raw,options.studentId,fetchedAt);
         const registration=matched.get(Number(raw.classId?.slice('COURSE-'.length)));
@@ -245,6 +252,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       this.status=partial?'degraded':'live_synced';this.itemsDetected=normalizedEvents.length;
       return {source:this.id,success:true,items,normalizedEvents,isPartial:partial,sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
     }catch(error){
+      if(this.session!==session)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source was disconnected during synchronization.',sourceStatus:this.status,connectionMethod:'unconfigured',fetchedAt};
       this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;
       const code=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';
       const message=error instanceof MoodleError?error.message:'University assessment response could not be verified.';

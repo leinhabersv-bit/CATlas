@@ -155,6 +155,7 @@ export class MoodleClient {
   }
 
   async courseTeachers(session: MoodleSession, courseId: number, timeout = 10000) {
+    if(session.host!==this.host)fail('AUTH_EXPIRED','University session belongs to another portal. Reconnect this source.');
     const page = await this.request(`/course/info.php?id=${courseId}`, session.cookies, undefined, undefined, timeout);
     if (/name=["']password["']/i.test(page)) fail('AUTH_EXPIRED','University session expired. Sign in again.');
     const teachers = /<ul\b[^>]*class=["'][^"']*\bteachers\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i.exec(page)?.[1];
@@ -183,6 +184,7 @@ export class MoodleClient {
   }
 
   private async personalDashboard(session: MoodleSession, timeout: number) {
+    if(session.host!==this.host)fail('AUTH_EXPIRED','University session belongs to another portal. Reconnect this source.');
     const dashboard = await this.request('/my/',session.cookies,undefined,undefined,timeout);
     const identity=this.identity(dashboard);
     if(identity.userId!==session.userId)fail('AUTH_EXPIRED','University session identity changed. Reconnect this source.');
@@ -191,6 +193,7 @@ export class MoodleClient {
   }
 
   async activity(session:MoodleSession, url:string, activity:'assign'|'quiz', timeout=8000) {
+    if(session.host!==this.host)fail('AUTH_EXPIRED','University session belongs to another portal. Reconnect this source.');
     const page = await this.request(url,session.cookies,undefined,undefined,timeout);
     return assessmentDetails(page,this.host,activity);
   }

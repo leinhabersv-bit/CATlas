@@ -182,7 +182,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       setIsLoading(true);
       if (!navigator.onLine) throw new Error('Offline');
-      const response = await fetch('/api/v1/workspace',{cache:'no-store',credentials:'same-origin'});
+      const response = await fetch('/api/v1/workspace',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(20000)});
       if (!isCurrent()) return;
       if (response.status === 401) {
         const body=await response.json().catch(()=>null);
@@ -254,7 +254,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (checking || document.hidden || controller.signal.aborted || epoch !== authEpoch.current) return;
       checking = true;
       try {
-        const response = await fetch('/api/v1/sync/' + encodeURIComponent(watchedJob),{signal:controller.signal,cache:'no-store'});
+        const response = await fetch('/api/v1/sync/' + encodeURIComponent(watchedJob),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),cache:'no-store'});
         if (controller.signal.aborted || epoch !== authEpoch.current) return;
         if (response.status === 401 || response.status === 404) {
           finishedJob.current = watchedJob;
@@ -325,6 +325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source, semesterId }),
+        signal:AbortSignal.timeout(25000),
       });
       const data = await res.json();
       if(epoch!==authEpoch.current)return;
@@ -366,6 +367,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const disconnectSource=async(source:'vtop'|'lms'|'vitol')=>{
     const res=await fetch('/api/sources/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source})});
     if(res.ok)await refreshData();
+    else{const data=await res.json().catch(()=>null);setFeedbackMessage({text:data?.message||'Could not disconnect this source. Try again.',type:'warning'});}
   };
 
   useEffect(() => {

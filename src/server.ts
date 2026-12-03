@@ -727,6 +727,10 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         if (key !== 'vtop') connectors[key].recordFailure('AUTH_EXPIRED', 'Sign in again to sync this source.');
         continue;
       }
+      if(key!=='vtop' && semesterId && timetable?.semesterId!==semesterId){
+        connectors[key].recordFailure('INVALID_CONFIG','The requested semester could not be verified. Previous-semester data was not synchronized.');
+        failures[key]='INVALID_CONFIG';continue;
+      }
       if(key!=='vtop' && !timetable){
         connectors[key].recordFailure('INVALID_CONFIG','Verify your personal VTOP timetable before importing assessments.');
         failures[key]='INVALID_CONFIG';continue;
@@ -1100,8 +1104,9 @@ app.post('/api/sources/disconnect',handleAsync(async (req,res)=>{
   const session=await requireSession(req,res);if(!session)return;
   const source=req.body?.source;
   if(!['vtop','lms','vitol'].includes(source))return res.status(400).json({success:false,error:'INVALID_SOURCE'});
-  getConnectors(session)[source as 'vtop'|'lms'|'vitol'].clearSession();
   const store = sharedStorage();
+  if(store && await store.activeJob(session.user.studentId))return res.status(409).json({success:false,error:'SYNC_ACTIVE',message:'An academic sync is running. Wait for it to finish before disconnecting.'});
+  getConnectors(session)[source as 'vtop'|'lms'|'vitol'].clearSession();
   if (store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session))) {
     return res.status(409).json({success:false,error:'SESSION_CHANGED'});
   }
@@ -1141,10 +1146,6 @@ app.post('/api/classrooms', handleAsync(async (req, res) => {
     res.status(error.status).json({ message: error.message });
   }
 }));
-
-app.use((error: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
-  if (!res.headersSent) res.status(500).json({success:false,error:'INTERNAL_ERROR',message:'The operation could not be completed safely.'});
-});
 
 // SPA Client Route Fallback
 app.use('/api',(_req:Request,res:Response)=>res.status(404).json({success:false,error:'NOT_FOUND',message:'This API endpoint does not exist.'}));

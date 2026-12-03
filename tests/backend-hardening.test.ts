@@ -18,6 +18,9 @@ describe('Backend error contracts',()=>{
   it('returns JSON for unknown modifying API routes',async()=>{
     const r=await fetch(base+'/api/nonexistent',{method:'POST'});expect(r.status).toBe(404);expect(await r.json()).toMatchObject({success:false,error:'NOT_FOUND'});
   });
+  it('rejects malformed JSON with a client error instead of a server failure',async()=>{
+    const r=await fetch(base+'/api/sources/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:'{'});expect(r.status).toBe(400);expect(await r.json()).toMatchObject({success:false});
+  });
   it('does not allow unauthenticated Microsoft activity',async()=>{
     const r=await fetch(base+'/api/microsoft/status');expect(r.status).toBe(401);expect(await r.json()).toMatchObject({error:'AUTH_REQUIRED'});
   });

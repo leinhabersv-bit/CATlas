@@ -21,6 +21,29 @@ function upstream(replies:Array<{status?:number;headers?:any;body?:string}>){
 }
 afterEach(()=>vi.restoreAllMocks());
 describe('Moodle attended protocol with fictional data',()=>{
+  it('keeps the old VITOL host and cookies together after a failed portal switch',async()=>{
+    const connector=new VitolConnector();
+    const login=vi.spyOn(MoodleClient.prototype,'login').mockResolvedValueOnce({host:'vitolcc.vit.ac.in',cookies:['MoodleSession=old'],sesskey:'oldKey',userId:42}).mockRejectedValueOnce(new Error('Synthetic outage'));
+    await connector.authenticate('SYNTHETIC','test-only');
+    await expect(connector.authenticate('SYNTHETIC','test-only','vitolcc2')).rejects.toThrow('Synthetic outage');
+    expect(login).toHaveBeenCalledTimes(2);
+    expect(connector.getStatusReport().host).toBe('vitolcc.vit.ac.in');
+    expect(connector.getSession()?.cookies).toBe('MoodleSession=old');
+  });
+  it('refuses to use another host’s session before any network request',async()=>{
+    const client=new MoodleClient('vitolcc2.vit.ac.in');
+    const requests=upstream([]);
+    await expect(client.enrolledCourses({host:'vitolcc.vit.ac.in',cookies:['MoodleSession=old'],sesskey:'oldKey',userId:42})).rejects.toMatchObject({code:'AUTH_EXPIRED'});
+    expect(requests).toHaveLength(0);
+  });
+  it('does not restore stale connection state after a pending login is disconnected',async()=>{
+    const connector=new VitolConnector();let reject!: (error:Error)=>void;
+    vi.spyOn(MoodleClient.prototype,'login').mockImplementation(()=>new Promise((_resolve,rejectLogin)=>{reject=rejectLogin;}));
+    const pending=connector.authenticate('SYNTHETIC','test-only');connector.clearSession();reject(new Error('Synthetic outage'));
+    await expect(pending).rejects.toThrow('Synthetic outage');
+    expect(connector.getStatusReport().status).toBe('unconfigured');
+    expect(connector.getSession()).toBeUndefined();
+  });
   it('does not treat a course list with upstream warnings as an authoritative empty list',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');
     upstream([{body:protectedPage},{body:JSON.stringify([{error:false,data:{courses:[],warnings:[{warningcode:'partial'}]}}])}]);

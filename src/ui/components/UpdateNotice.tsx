@@ -46,7 +46,7 @@ export function UpdateNotice({busy}:{busy:boolean}){
       checking=true;
       try{
         // Version checks do not depend on service worker installation events.
-        const response=await fetch('/catlas-version.json?t='+Date.now(),{cache:'no-store',credentials:'same-origin'});
+        const response=await fetch('/catlas-version.json?t='+Date.now(),{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(10000)});
         if(!response.ok)return;
         const data=await response.json();
         if(typeof data.release==='string'&&/^[a-zA-Z0-9-]{7,80}$/.test(data.release)){

@@ -1,10 +1,11 @@
 import type {ScreenId} from './ui/types.js';
 
 const pages = ['landing', 'onboarding', 'dashboard', 'exams', 'assignments', 'quizzes',
-  'calendar', 'updates', 'teams', 'sources', 'rooms', 'settings', 'new-deadline', 'invite', 'help'] as const;
+  'calendar', 'updates', 'sources', 'rooms', 'settings', 'new-deadline', 'invite', 'help'] as const;
 
 export function readPageRoute(pathname: string): {screen: ScreenId; eventId?: string; roomId?: string} {
   if (pathname === '/') return {screen: 'landing'};
+  if (/^\/teams\/?$/.test(pathname)) return {screen:'dashboard'}; // Retired bookmark.
   const match = /^\/([^/]+)(?:\/([^/]+))?\/?$/.exec(pathname);
   if (!match) return {screen: 'not-found'};
 

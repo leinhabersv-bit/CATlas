@@ -8,7 +8,6 @@ import {CalendarScreen} from './screens/CalendarScreen.js';
 import {ExamDetailScreen} from './screens/ExamDetailScreen.js';
 import {UpdatesScreen} from './screens/UpdatesScreen.js';
 import {SourcesScreen} from './screens/SourcesScreen.js';
-import {TeamsScreen} from './screens/TeamsScreen.js';
 import {RoomsScreen} from './screens/RoomsScreen.js';
 import {RoomDetailScreen} from './screens/RoomDetailScreen.js';
 import {NewDeadlineScreen} from './screens/NewDeadlineScreen.js';
@@ -32,7 +31,6 @@ const academic=[
   {id:'rooms',label:'Classrooms',icon:Users},
   {id:'assignments',label:'Assignments',icon:BookOpen},
   {id:'quizzes',label:'Quizzes',icon:GraduationCap},
-  {id:'teams',label:'Teams',icon:Users},
 ] as const;
 const tools=[
   {id:'updates',label:'Notifications',icon:Bell},
@@ -49,7 +47,6 @@ export function App() {
     try {return localStorage.getItem(INTRO_SEEN_KEY)!=='1' && sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';} catch {return false;}
   });
   const [mobileMore,setMobileMore]=useState(false);
-  const [teamsSyncRequest,setTeamsSyncRequest]=useState(0);
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
   const [blockedLoginTarget,setBlockedLoginTarget]=useState<'vtop'|'all'|null>(null);
   const showLogin=loginTarget!==null;
@@ -136,7 +133,6 @@ export function App() {
       case 'assignments': return <PortalWork source="lms"/>;
       case 'quizzes': return <PortalWork source="vitol"/>;
       case 'updates': return <UpdatesScreen/>;
-      case 'teams': return <TeamsScreen key={teamsSyncRequest} refreshOnOpen={teamsSyncRequest>0}/>;
       case 'sources': return <SourcesScreen onOpenVtop={openSyncLogin}/>;
       case 'rooms': return <RoomsScreen/>;
       case 'room-detail': return <RoomDetailScreen/>;
@@ -181,7 +177,7 @@ export function App() {
           <span>CATlas</span>
         </button>
         <div className="workspace-header-actions">
-          {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin} onOpenTeams={()=>{setMobileMore(false);setTeamsSyncRequest(n=>n+1);if(page!=='teams')navigateTo('teams');else window.scrollTo({top:0,behavior:'instant'});}}/>}
+          {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
           <button type="button" className="workspace-help-button" aria-label="Help" aria-current={page==='help' || page==='onboarding'?'page':undefined}
             onClick={openHelp}>
             <CircleHelp size={18} aria-hidden="true"/><span>Help</span>
@@ -235,7 +231,7 @@ export function App() {
       <AppTutorial step={tutorialStep} onStep={setTutorialStep} onClose={closeTutorial} onHelp={openHelp}/>}
     {showWorkspace && <nav className="workspace-mobile workspace-mobile-bar" aria-label="Mobile navigation">
       {mobileMore && <div className="workspace-mobile-more" role="group" aria-label="More pages">
-        {academic.filter(item=>item.id==='assignments'||item.id==='quizzes'||item.id==='teams').map(navLink)}
+        {academic.filter(item=>item.id==='assignments'||item.id==='quizzes').map(navLink)}
         {tools.map(navLink)}
       </div>}
       <div className="workspace-mobile-primary" role="group" aria-label="Academics">

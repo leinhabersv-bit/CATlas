@@ -38,10 +38,18 @@
       "continue": true
     },
     {
+      "src": "^/(teams/?|microsoft-callback\\.html)$",
+      "status": 302,
+      "headers": {
+        "Location": "/dashboard",
+        "Cache-Control": "no-store"
+      }
+    },
+    {
       "handle": "filesystem"
     },
     {
-      "src": "^/(?:(?:landing|onboarding|dashboard|exams|assignments|quizzes|calendar|updates|inbox|teams|sources|rooms|settings|new-deadline|invite|help)/?)?$",
+      "src": "^/(?:(?:landing|onboarding|dashboard|exams|assignments|quizzes|calendar|updates|inbox|sources|rooms|settings|new-deadline|invite|help)/?)?$",
       "dest": "/index.html"
     },
     {

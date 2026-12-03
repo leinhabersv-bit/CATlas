@@ -23,7 +23,6 @@ export type ScreenId =
   | 'calendar'
   | 'exam-detail'
   | 'updates'
-  | 'teams'
   | 'sources'
   | 'rooms'
   | 'room-detail'

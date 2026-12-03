@@ -19,7 +19,7 @@ import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
-  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData, navigateTo } = useApp();
+  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
   const [vitolLogin,setVitolLogin]=useState(false);
   const [vitolSite,setVitolSite]=useState('vitolcc');
@@ -86,7 +86,6 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      <section className="workspace-panel"><h2>Microsoft Teams</h2><p className="workspace-note">Study materials, announcements and academic events. Check whether Teams sync is available.</p><Button type="button" variant="outline" onClick={()=>navigateTo('teams')}>View Teams</Button></section>
       {/* Header */}
       <div className="workspace-section-heading">
         <div>

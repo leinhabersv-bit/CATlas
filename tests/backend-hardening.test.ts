@@ -25,11 +25,13 @@ describe('Backend error contracts',()=>{
   it('rejects malformed JSON with a client error instead of a server failure',async()=>{
     const r=await fetch(base+'/api/sources/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:'{'});expect(r.status).toBe(400);expect(await r.json()).toMatchObject({success:false});
   });
-  it('exposes only a boolean availability flag for Microsoft, not configuration details',async()=>{
-    const r=await fetch(base+'/api/microsoft/availability');expect(r.status).toBe(200);const data=await r.json();expect(data).toEqual({success:true,available:expect.any(Boolean)});
-  });
-  it('does not allow unauthenticated Microsoft activity',async()=>{
-    const r=await fetch(base+'/api/microsoft/status');expect(r.status).toBe(401);expect(await r.json()).toMatchObject({error:'AUTH_REQUIRED'});
+  it('does not expose retired Microsoft connector endpoints',async()=>{
+    for(const path of ['availability','status','teams','schedule']){
+      const r=await fetch(base+'/api/microsoft/'+path);expect(r.status).toBe(404);expect(await r.json()).toMatchObject({success:false,error:'NOT_FOUND'});
+    }
+    for(const path of ['start','complete','discover']){
+      const r=await fetch(base+'/api/microsoft/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});expect(r.status).toBe(404);
+    }
   });
 });
 describe('Shared storage recovery',()=>{
@@ -96,5 +98,14 @@ describe('Academic event data integrity',()=>{
     const {repo,detector}=setup();
     detector.processEvent(EventNormalizer.normalizeAssignment(raw,'OWNER','2026-12-01T00:00:00Z'));
     expect(JSON.stringify(repo.snapshot().notifications)).toContain('2026-12-04 01:30');
+  });
+});
+
+import {readPageRoute} from '../src/pageRoute.js';
+import {readFileSync} from 'node:fs';
+describe('Retired Teams integration',()=>{
+  it('routes old Teams bookmarks to the dashboard',()=>expect(readPageRoute('/teams').screen).toBe('dashboard'));
+  it('removes Microsoft Teams from public navigation and sources',()=>{
+    for(const path of ['src/ui/App.tsx','src/ui/components/SyncButton.tsx','src/ui/screens/SourcesScreen.tsx'])expect(readFileSync(path,'utf8')).not.toMatch(/Microsoft Teams|TeamsScreen|onOpenTeams|teamsStatus/);
   });
 });

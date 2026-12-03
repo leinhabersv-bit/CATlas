@@ -37,6 +37,8 @@ export interface SyncOptions {
   forceFixture?: boolean;
   timeoutMs?: number;
   semesterId?: string;
+  /** Server-selected, known semester candidate for the direct UniCC retrieval protocol. */
+  directSemesterId?: string;
   timetable?: VerifiedTimetable;
 }
 

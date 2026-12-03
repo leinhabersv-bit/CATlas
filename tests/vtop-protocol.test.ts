@@ -134,7 +134,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).toMatchObject({
       success:true,authorizedID:'server-issued-id',csrf:'rotated-csrf',
     });
-    expect(requests.at(-1)?.options.path).toBe('/vtop/content');
+    expect(requests.at(-1)?.options.path).toBe('/vtop/open/page');
   });
 
   it('never forwards cookies to a foreign host, HTTP, or a URL with userinfo',async()=>{
@@ -149,6 +149,27 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(mergeCookies(['JSESSIONID=old','SERVERID=node'],['JSESSIONID=; Max-Age=0; Path=/vtop'])).toEqual(['SERVERID=node']);
   });
 
+  it('uses UniCC direct timetable and exam calls without loading any menu',async()=>{
+    const requests=upstream([
+      {headers:{'set-cookie':['JSESSIONID=rotated']},body:'<input name="_csrf" value="rotated-csrf"><table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table><script>const err="Session expired";</script>'},
+      {body:table(row())+'<div hidden>Session expired</div>'},
+    ]);
+    const connector=new VtopConnector();
+    connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    const result=await connector.sync({studentId:'SYNTHETIC',directSemesterId:'CH20262705'});
+    expect(result.success).toBe(true);
+    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/processViewTimeTable','/vtop/examinations/doSearchExamScheduleForStudent']);
+    expect(requests[1]!.options.headers.Cookie).toBe('JSESSIONID=rotated');
+    expect(new URLSearchParams(requests[1]!.body).get('_csrf')).toBe('rotated-csrf');
+    expect(result.normalizedEvents[0]?.semesterId).toBe('CH20262705');
+  });
+  it('stops direct retrieval on an actual login redirect',async()=>{
+    const requests=upstream([{status:302,headers:{location:'/vtop/login'}}]);
+    const connector=new VtopConnector();
+    connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    expect(await connector.sync({studentId:'SYNTHETIC',directSemesterId:'CH20262705'})).toMatchObject({success:false,errorClassification:'AUTH_EXPIRED'});
+    expect(requests).toHaveLength(1);
+  });
   it('discovers only authenticated semester options and continues rotated cookies/CSRF',async()=>{
     const requests=upstream([
       {body:'<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option></select>'},

@@ -70,7 +70,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         <Button
           size="sm"
           variant="outline"
-          onClick={() => canSyncVtop ? void syncSource('all') : onOpenVtop(true)}
+          onClick={() => canSyncVtop || (sourceReports.vtop?.registrationVerified && (sourceReports.lms?.isConfigured||sourceReports.vitol?.isConfigured)) ? void syncSource('all') : onOpenVtop(true)}
           disabled={isOffline || !!syncJob || syncInProgress}
           leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
         >

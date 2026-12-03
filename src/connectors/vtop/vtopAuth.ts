@@ -215,6 +215,22 @@ function studentLoginForm(html:string) {
     /<input\b[^>]*(?:name|id)\s*=\s*["']password["']/i.test(form));
 }
 
+/** Detect a real login page, not JavaScript or hidden error templates. */
+export function isVtopLoginMarkup(html:string):boolean {
+  const markup=visibleMarkup(html);
+  if (extractAuthorizedIDX(markup) && extractCsrf(markup)) return false;
+  if (studentLoginForm(markup)) return true;
+  if (!/session\s*(?:has\s*)?expired/i.test(markup)) return false;
+  const window=new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
+  try {
+    const doc=window.DOMParser ? new window.DOMParser().parseFromString(markup,'text/html') : undefined;
+    doc?.querySelectorAll('[hidden], [aria-hidden="true"], .d-none, [style]').forEach(element=>{
+      if(element.hasAttribute('hidden')||element.getAttribute('aria-hidden')==='true'||element.classList.contains('d-none')||/display\s*:\s*none|visibility\s*:\s*hidden/i.test(element.getAttribute('style')||''))element.remove();
+    });
+    return /session\s*(?:has\s*)?expired/i.test(doc?.body?.textContent||'');
+  } finally {void window.happyDOM.close();}
+}
+
 function interactiveLoginForm(form:string) {
   return /\bg-recaptcha\b|\bname\s*=\s*["']gResponse["']/i.test(form) &&
     !/<input\b[^>]*(?:name|id)\s*=\s*["']captchaStr["']/i.test(form);
@@ -477,12 +493,12 @@ export async function authenticateVtop(
       /student\s*(?:dashboard|profile)|sign\s*out|log\s*out/i.test(html);
     let verified = destPage;
     if (!authenticatedPage(destPage.body)) {
-      verified = await makeHttpsRequest('/vtop/content', {
+      verified = await makeHttpsRequest('/vtop/open/page', {
         headers: { Cookie: currentCookies.join('; '), Referer: `https://${VTOP_HOST}/vtop/login` },
       });
       currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
       if ([404,405].includes(verified.statusCode)) {
-        verified = await makeHttpsRequest('/vtop/open/page', {headers:{Cookie:currentCookies.join('; '),Referer:`https://${VTOP_HOST}/vtop/login`}});
+        verified = await makeHttpsRequest('/vtop/content', {headers:{Cookie:currentCookies.join('; '),Referer:`https://${VTOP_HOST}/vtop/login`}});
         currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
       }
     }

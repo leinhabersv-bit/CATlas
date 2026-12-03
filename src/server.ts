@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { AcademicEventRepository } from './persistence/repository.js';
 import { NotificationGenerator } from './engine/notificationGenerator.js';
 import { ChangeDetector, SyncOutcome } from './engine/changeDetector.js';
-import { VtopConnector } from './connectors/vtop/vtopConnector.js';
+import { VtopConnector, UNICC_DEFAULT_SEMESTER } from './connectors/vtop/vtopConnector.js';
 import { LmsConnector } from './connectors/lms/lmsConnector.js';
 import { VitolConnector } from './connectors/vitol/vitolConnector.js';
 import {MoodleError} from './connectors/moodle/moodleClient.js';
@@ -624,7 +624,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   }
 
   // Exam-fetch failure is not login failure, and login success is not sync success.
-  const syncResult=await connector.sync({studentId});
+  const syncResult=await connector.sync({studentId,directSemesterId:connector.getVerifiedTimetable()?.semesterId||UNICC_DEFAULT_SEMESTER});
   if (appSessions.get(token) !== session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   if (syncResult.success) {
     detector.processBatch('vtop', syncResult.normalizedEvents, syncResult.isPartial, false);
@@ -655,7 +655,7 @@ const publicJob = (job: SyncJob) => ({id:job.id, source:job.source, status:job.s
 const connectToSync = 'Sign in to VTOP to sync your sources. Saved exams are still available.';
 
 function syncFailureMessage(session:AppSession, result:{successes:number; failures:Record<string,string>}) {
-  if (result.failures.vtop === 'AUTH_EXPIRED' || (!result.successes && !getConnectors(session).vtop.getSession())) return connectToSync;
+  if (result.failures.vtop === 'AUTH_EXPIRED') return (result.successes ? 'Some sources synced. ' : '') + 'VTOP requires reconnection. Saved academic data is retained.';
   const entries = Object.entries(result.failures);
   const prefix = result.successes ? 'Some sources synced. ' : '';
   if (entries.length > 1) return prefix + 'Check Sources for sync details.';
@@ -727,7 +727,10 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         }
         await connectFromVtop(key);
       }
-      result=await connectors[key].sync({studentId:session.user.studentId,semesterId,timetable});
+      result=key==='vtop'
+        ? await connectors.vtop.sync({studentId:session.user.studentId,semesterId,
+          directSemesterId:semesterId||connectors.vtop.getVerifiedTimetable()?.semesterId||UNICC_DEFAULT_SEMESTER})
+        : await connectors[key].sync({studentId:session.user.studentId,timetable});
       // Renew an expired Moodle session once from VTOP; never retain its password.
       if(!existingSessionsOnly && key!=='vtop' && prepared && !result.success && result.errorClassification==='AUTH_EXPIRED'){
         await connectFromVtop(key);
@@ -838,7 +841,9 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   if (semesterId !== undefined && (!['vtop','all'].includes(source) || typeof semesterId !== 'string' || !/^CH\d{8,}$/.test(semesterId))) {
     return res.status(400).json({success:false,error:'INVALID_SEMESTER'});
   }
-  if (source === 'all' && !getConnectors(session).vtop.getSession()) {
+  const connections=getConnectors(session);
+  if (source === 'all' && !connections.vtop.getSession() &&
+      !(connections.vtop.getVerifiedTimetable() && (connections.lms.getSession() || connections.vitol.getSession()))) {
     return res.status(409).json({success:false,error:'VTOP_CONNECTION_REQUIRED',message:connectToSync,
       statusReports:personalSourceStatus(session)});
   }

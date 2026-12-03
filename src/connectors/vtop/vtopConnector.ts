@@ -13,7 +13,7 @@ import {
 import { RawExamItem, EventNormalizer } from '../../adapters/normalizer.js';
 import { VtopParser } from './vtopParser.js';
 import { CanonicalEvent } from '../../domain/types.js';
-import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX } from './vtopAuth.js';
+import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup } from './vtopAuth.js';
 import {parsePortalAccount,PortalCredentialError} from './vtopPortalCredentials.js';
 
 const vtopPages = {
@@ -32,13 +32,16 @@ class VtopRequestError extends Error {
 }
 
 function needsVtopLogin({statusCode, headers, body}: Awaited<ReturnType<typeof makeHttpsRequest>>) {
-  const loginInput = (name: string) => new RegExp(`<input\\b[^>]*(?:name|id)\\s*=\\s*["']${name}["']`, 'i').test(body);
   return statusCode === 401 ||
     (statusCode >= 300 && statusCode < 400 && typeof headers.location === 'string' &&
       /^(?:https:\/\/vtopcc\.vit\.ac\.in)?\/vtop\/login(?:[/?#]|$)/i.test(headers.location)) ||
-    loginInput('captchaStr') || (loginInput('username') && loginInput('password')) ||
-    /session\s*(?:has\s*)?expired/i.test(body);
+    isVtopLoginMarkup(body);
 }
+
+// UniCC config.json and Main.tsx select the penultimate configured semester.
+// This is a candidate only: the authenticated personal timetable is required.
+export const UNICC_DEFAULT_SEMESTER = 'CH20262705';
+const UNICC_DEFAULT_SEMESTER_LABEL = 'Winter Semester 2026-27';
 
 export class VtopConnector implements ISourceConnector<RawExamItem> {
   public readonly id = 'vtop';
@@ -242,18 +245,16 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       const authorizedID = this.session.authorizedId;
       if (!authorizedID || !this.session.csrfToken) throw new Error('INVALID_CONFIG: VTOP session is missing server-issued identifiers');
       const csrf = this.session.csrfToken || '';
-      const html = await this.fetchLiveExamSchedule(
-        this.session.cookies,
-        authorizedID,
-        csrf,
-        options.semesterId,
-        options.timeoutMs || 10000
-      );
+      const html = options.directSemesterId
+        ? await this.fetchDirectSchedule(state,options.directSemesterId,options.timeoutMs||10000)
+        : await this.fetchLiveExamSchedule(
+          this.session.cookies, authorizedID, csrf, options.semesterId, options.timeoutMs || 10000
+        );
       const parseResult = VtopParser.parseExamHtml(html);
       this.parserDiagnostic = VtopParser.inspectStructure(html);
 
       // Check for session expiry or auth challenges
-      if (/(?:session\s*(?:has\s*)?expired|unauthorized|<form[^>]*[\s\S]*?captchaStr|name=[\"']username[\"'])/i.test(html)) {
+      if (isVtopLoginMarkup(html)) {
         this.authExpired = true;
         this.session = undefined;
         this.lastErrorMessage = 'VTOP session expired or captcha challenged. Attended re-authentication required.';
@@ -377,6 +378,22 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     }
   }
 
+  /** UniCC's direct timetable + exam requests, without prerequisite menu POSTs. */
+  private async fetchDirectSchedule(state:SourceAuthSession,id:string,timeoutMs:number):Promise<string> {
+    if(id!==UNICC_DEFAULT_SEMESTER && !this.semesters.some(option=>option.id===id) && this.getVerifiedTimetable()?.semesterId!==id)
+      throw new Error('SEMESTER_UNAVAILABLE: unknown semester candidate');
+    const authorizedID=state.authorizedId!;
+    const timetableBody=new URLSearchParams({authorizedID,semesterSubId:id,_csrf:state.csrfToken!,x:Date.now().toString()}).toString();
+    const timetableHtml=await this.retryMenuOn404('/vtop/processViewTimeTable',state,timetableBody,timeoutMs);
+    const registrations=VtopParser.parseRegistrations(timetableHtml);
+    if(!registrations.length||this.session!==state)throw new Error('PERSONAL_TIMETABLE_UNRECOGNIZED');
+    // The candidate is personal only after successful timetable retrieval.
+    this.semesterId=id;this.registrations=registrations;this.timetableVerified=true;
+    if(!this.semesters.some(option=>option.id===id))this.semesters.push({id,label:id===UNICC_DEFAULT_SEMESTER?UNICC_DEFAULT_SEMESTER_LABEL:id});
+    const body=new URLSearchParams({authorizedID,semesterSubId:id,_csrf:state.csrfToken!}).toString();
+    return this.retryMenuOn404('/vtop/examinations/doSearchExamScheduleForStudent',state,body,timeoutMs);
+  }
+
   private async fetchLiveExamSchedule(
     cookies: string,
     authorizedID: string,
@@ -412,7 +429,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       examMenuError = error;
       return '';
     });
-    if (/session\s*(?:has\s*)?expired|captchaStr|<input\b[^>]*name=["']username["']/i.test(viewHtml)) throw new Error('AUTH_EXPIRED');
+    if (isVtopLoginMarkup(viewHtml)) throw new Error('AUTH_EXPIRED');
     const select = (viewHtml.match(/<select\b[^>]*>[\s\S]*?<\/select>/gi) || [])
       .find(tag => /(?:name|id)\s*=\s*["']semesterSubId["']/i.test(tag));
     const publishedOptions = [...(select || '').matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)].map(o => ({

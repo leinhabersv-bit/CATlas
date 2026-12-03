@@ -41,7 +41,8 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
           ? 'Reconnect to sync. Your saved schedule is still available.'
           : 'Get the latest from VIT. The last synced schedule stays available offline.'}</p>
         {options.map(({id,label,description,Icon}) => {
-          const requiresLogin=needsSignIn && (id==='vtop'||id==='all'||!sourceReports[id]?.isConfigured||sourceReports[id]?.status==='auth_required');
+          const independent=!!vtop?.registrationVerified && (id==='all' ? !!(sourceReports.lms?.isConfigured||sourceReports.vitol?.isConfigured) : id!=='vtop' && !!sourceReports[id]?.isConfigured && sourceReports[id]?.status!=='auth_required');
+          const requiresLogin=needsSignIn && !independent;
           const actionLabel = id !== 'vtop' ? label : needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : label;
           return (
           <button key={id} type="button" className="sync-option" data-source={id}

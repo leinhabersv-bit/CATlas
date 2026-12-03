@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import toothless from '../assets/toothless-tips.webp';
+import toothless from '../assets/toothless-classroom.webp';
 import {ArrowRight, Link2, Plus, Users} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {Modal} from '../components/Modal.js';
@@ -44,19 +44,20 @@ export function RoomsScreen() {
         leftIcon={<Link2 size={18} aria-hidden="true"/>}>Join group</Button>
     </div>
     <section className="workspace-panel classroom-tips" aria-labelledby="classroom-tips-title">
-      <div className="classroom-tips-head">
-        <img src={toothless} alt="Toothless smiling" width={80} height={80} decoding="async"/>
-        <div>
-          <h2 id="classroom-tips-title">Toothless’s tips</h2>
-          <p>Don't let deadlines sneak up on your squad.</p>
-        </div>
+      <div className="classroom-tips-portrait">
+        <img src={toothless} alt="Toothless looking curiously at you" width={512} height={512} decoding="async"/>
       </div>
-      <ol className="classroom-tips-steps">
-        <li><strong>Create or join.</strong> Make a group for your class, or join using an invite link or code.</li>
-        <li><strong>Bring your classmates.</strong> Open your group and tap Share invite.</li>
-        <li><strong>Plan together.</strong> Leaders and helpers publish deadlines and reminders; members can suggest them for approval.</li>
-        <li><strong>Stay on track.</strong> Check shared reminders and mark your tasks done.</li>
-      </ol>
+      <div className="classroom-tips-copy">
+        <p className="workspace-kicker">Your classroom guide</p>
+        <h2 id="classroom-tips-title">Toothless’s tips</h2>
+        <p className="classroom-tips-intro">Don't let deadlines sneak up on your squad.</p>
+        <ol className="classroom-tips-steps">
+          <li><strong>Create or join.</strong> Make a class group or use an invite link or code.</li>
+          <li><strong>Invite your classmates.</strong> Open the group and tap Share invite.</li>
+          <li><strong>Plan together.</strong> Leaders and helpers publish reminders; members can suggest them.</li>
+          <li><strong>Stay on track.</strong> Check shared deadlines and mark your tasks done.</li>
+        </ol>
+      </div>
     </section>
     <section className="workspace-panel">
       <div className="classroom-panel-heading"><Users size={20} aria-hidden="true"/><h2>Your class groups</h2></div>

@@ -89,3 +89,20 @@ html.dark {--action:#b8b0ff;--action-hover:#d1cbff;--action-ink:#211a4e;--hero-s
 .catlas-automation-status[data-ready] {border-color:color-mix(in srgb,var(--brand) 42%,var(--line)); background:var(--brand-soft);}
 .catlas-automation-status-icon {display:grid; place-items:center; width:24px; height:24px; flex:none; color:var(--brand);}
 @media(max-width:600px){.catlas-empty-exams-image{max-width:100%;}}
+
+/* Shared responsive workspace geometry; no fake content to fill short pages. */
+.workspace-header-inner {max-width:1600px;}
+.workspace-content {max-width:none;min-width:0;padding:clamp(20px,2.6vw,40px);}
+.workspace-content > :where(div,section,header,article,footer) {min-width:0;}
+.workspace-footer:empty {display:none;}
+.workspace-panel {overflow-wrap:anywhere;}
+.classroom-hero {background:radial-gradient(ellipse at 90% 0%,#5145cd80,transparent 70%),#251f5b;}
+.classroom-page {gap:clamp(14px,2vw,22px);}
+.classroom-layout {grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);}
+@media(max-width:1000px){.classroom-layout {grid-template-columns:minmax(0,1fr);}}
+@media(max-width:800px){
+ .workspace-content {padding:16px clamp(12px,3.8vw,24px) calc(var(--mobile-nav-height,72px) + env(safe-area-inset-bottom,0px) + 20px);}
+ .workspace-content .workspace-panel {padding:clamp(14px,3.5vw,20px);}
+ .workspace-content .classroom-tips {padding:14px;}
+}
+@media(max-width:360px){.classroom-entry-actions {grid-template-columns:minmax(0,1fr);}}

@@ -225,10 +225,10 @@ export function App() {
           <button type="button" className="workspace-text-link" onClick={()=>void refreshData()}>Check connection</button>
         </div>}
         {renderScreen()}
-        <footer className="workspace-footer">
+        {((page==='settings' && isAuthenticated) || (!isLanding && installButton)) && <footer className="workspace-footer">
           {(page==='settings' && isAuthenticated) && <span>Created by <strong>RITHIK SV</strong></span>}
           {!isLanding && installButton}
-        </footer>
+        </footer>}
       </main>
     </div>
     {activeTutorial && tutorialStep!==null &&

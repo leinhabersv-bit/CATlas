@@ -600,17 +600,25 @@
  .workspace-reconnect {flex-wrap:wrap;}
 }
 
-/* Classroom quick-start guide, shared by both themes. */
-.classroom-tips {display:grid;gap:12px;}
-.classroom-tips-head {display:flex;align-items:center;gap:14px;}
-.classroom-tips-head img {flex:none;width:80px;height:80px;object-fit:cover;border-radius:14px;}
-.classroom-tips-head h2 {margin:0 0 5px;font-size:1.06rem;font-weight:750;color:var(--ink);}
-.classroom-tips-head p {margin:0;color:var(--ink-2);font-size:.86rem;line-height:1.4;}
-.classroom-tips-steps {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 20px;margin:0;padding:0;list-style:none;counter-reset:tip;}
-.classroom-tips-steps li {position:relative;padding-inline-start:30px;counter-increment:tip;color:var(--ink-2);font-size:.85rem;line-height:1.5;}
-.classroom-tips-steps li::before {content:counter(tip);position:absolute;left:0;top:1px;display:grid;place-items:center;width:22px;height:22px;background:var(--brand-soft);color:var(--brand);font-weight:750;border-radius:7px;}
+/* Classroom quick-start guide — a large portrait and readable live text. */
+.classroom-tips {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);align-items:center;gap:clamp(16px,3vw,32px);overflow:hidden;}
+.classroom-tips-portrait {min-width:0;aspect-ratio:1;overflow:hidden;border-radius:14px;background:var(--surface-2);}
+.classroom-tips-portrait img {display:block;width:100%;height:100%;object-fit:cover;}
+.classroom-tips-copy {min-width:0;display:grid;gap:10px;}
+.classroom-tips-copy h2 {margin:0;font:750 clamp(1.4rem,2.5vw,2.15rem)/1.1 var(--display);letter-spacing:-.035em;color:var(--ink);}
+.classroom-tips-intro {margin:0;color:var(--ink-2);font-size:.9rem;line-height:1.5;}
+.classroom-tips-steps {display:grid;gap:12px;margin:4px 0 0;padding:0;list-style:none;counter-reset:tip;}
+.classroom-tips-steps li {position:relative;padding-inline-start:32px;counter-increment:tip;color:var(--ink-2);font-size:.9rem;line-height:1.45;overflow-wrap:anywhere;}
+.classroom-tips-steps li::before {content:counter(tip);position:absolute;left:0;top:1px;display:grid;place-items:center;width:24px;height:24px;background:var(--brand-soft);color:var(--brand);font-weight:750;border-radius:8px;}
 .classroom-tips-steps strong {color:var(--ink);}
-@media(max-width:560px){.classroom-tips-steps {grid-template-columns:1fr;}.workspace-mobile-primary .workspace-nav-item{font-size:clamp(.61rem,2.65vw,.72rem);}}
-
+@media(max-width:600px){
+ .classroom-tips {grid-template-columns:minmax(0,1fr);gap:16px;}
+ .classroom-tips-portrait {aspect-ratio: 5/4;}
+ .classroom-tips-portrait img {object-position:center 36%;}
+ .classroom-tips-copy {padding:0 2px 3px;}
+ .classroom-entry-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+ .classroom-entry-actions > button {width:100%;min-width:0;}
+ .workspace-mobile-primary .workspace-nav-item {font-size:clamp(.61rem,2.65vw,.72rem);}
+}
 .sync-option[data-source=teams]{--source-bg:var(--brand-soft);--source-text:var(--brand);}
 .sync-independent-label{margin:4px 0 0;padding:5px 2px 0;border-top:1px solid var(--line);font-size:.72rem;font-weight:650;color:var(--ink-2);}

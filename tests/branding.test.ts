@@ -27,3 +27,18 @@ describe('CATlas branding assets',()=>{
     expect(read('pwa/catlas-intro.html')).toContain('catlas-intro-complete');
   });
 });
+
+describe('Classroom guide and workspace layout',()=>{
+  it('uses the supplied full-size classroom portrait instead of the old thumbnail',()=>{
+    const s=read('src/ui/screens/RoomsScreen.tsx');
+    expect(s).toContain('toothless-classroom.webp');expect(s).toContain('width={512} height={512}');
+    expect(s).toContain('classroom-tips-copy');expect(s).not.toContain('toothless-tips.webp');
+    const b=readFileSync('src/ui/assets/toothless-classroom.webp');
+    expect(b.toString('ascii',0,4)).toBe('RIFF');expect(b.toString('ascii',8,12)).toBe('WEBP');
+  });
+  it('keeps classroom actions and shared workspace responsive',()=>{
+    expect(read('src/ui/workspace.css')).toContain('.classroom-tips-portrait');
+    expect(read('src/ui/catlas.css')).toContain('.workspace-footer:empty');
+    expect(read('src/ui/App.tsx')).toContain("page==='settings' && isAuthenticated");
+  });
+});

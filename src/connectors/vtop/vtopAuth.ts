@@ -265,8 +265,11 @@ export async function initVtopSession(store?: CaptchaStore): Promise<VtopInitRes
 async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Promise<VtopInitResult> {
   let cookies: string[] = [];
 
-  // 1. GET /vtop/login to obtain initial session cookies and initial CSRF
-  const r1 = await makeHttpsRequest('/vtop/login');
+  // UniCC prelogin protocol (MIT; see third_party/UniCC-LICENSE.txt).
+  let r1 = await makeHttpsRequest('/vtop/prelogin/setup');
+  if (r1.statusCode === 404 || (r1.statusCode === 200 && !extractCsrf(r1.body))) {
+    r1 = await makeHttpsRequest('/vtop/login');
+  }
   cookies = mergeCookies(cookies, r1.headers['set-cookie']);
 
   const csrf = extractCsrf(r1.body);
@@ -296,8 +299,13 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
 
   // 3. Follow redirect loop (302 -> /vtop/init/page -> 302 -> /vtop/login)
   let pageWithCaptcha = r2;
+  // UniCC explicitly loads the login page after prelogin setup.
+  if (r2.statusCode === 200 && !studentLoginForm(r2.body)) {
+    pageWithCaptcha = await makeHttpsRequest('/vtop/login', {headers:{Cookie:cookies.join('; ')}});
+    cookies = mergeCookies(cookies, pageWithCaptcha.headers['set-cookie']);
+  }
   let redirectCount = 0;
-  let nextUrl = r2.headers.location ? String(r2.headers.location) : undefined;
+  let nextUrl = pageWithCaptcha.headers.location ? String(pageWithCaptcha.headers.location) : undefined;
 
   while (nextUrl && redirectCount < 5) {
     redirectCount++;
@@ -348,7 +356,10 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
         Referer: `https://${VTOP_HOST}/vtop/login`,
       },
     });
-    captchaImage = `data:image/jpeg;base64,${imgRes.rawBody.toString('base64')}`;
+    if (imgRes.statusCode !== 200) throw new Error('VTOP_CAPTCHA_IMAGE_UNAVAILABLE');
+    cookies = mergeCookies(cookies, imgRes.headers['set-cookie']);
+    const imageType = imgRes.rawBody.subarray(0,4).equals(Buffer.from([137,80,78,71])) ? 'png' : 'jpeg';
+    captchaImage = `data:image/${imageType};base64,${imgRes.rawBody.toString('base64')}`;
   }
 
   const finalCsrf = extractCsrf(studentForm);
@@ -448,12 +459,22 @@ export async function authenticateVtop(
       return { success:false,error:'AUTH_RESPONSE_UNRECOGNIZED',message:'VTOP returned an unexpected sign-in response. Try again.' };
     }
 
-    // Require independent confirmation from a protected VTOP resource.
-    // Redirects or public login HTML must not count as successful authentication.
-    const verified = await makeHttpsRequest('/vtop/content', {
-      headers: { Cookie: currentCookies.join('; '), Referer: `https://${VTOP_HOST}/vtop/login` },
-    });
-    currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
+    // The authenticated landing page already contains the session fields in the
+    // UniCC flow. Do not repeat a protected-page request when it is conclusive.
+    const authenticatedPage = (html: string) => !studentLoginForm(html) &&
+      !!extractAuthorizedIDX(html) && !!extractCsrf(html) &&
+      /student\s*(?:dashboard|profile)|sign\s*out|log\s*out/i.test(html);
+    let verified = destPage;
+    if (!authenticatedPage(destPage.body)) {
+      verified = await makeHttpsRequest('/vtop/content', {
+        headers: { Cookie: currentCookies.join('; '), Referer: `https://${VTOP_HOST}/vtop/login` },
+      });
+      currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
+      if ([404,405].includes(verified.statusCode)) {
+        verified = await makeHttpsRequest('/vtop/open/page', {headers:{Cookie:currentCookies.join('; '),Referer:`https://${VTOP_HOST}/vtop/login`}});
+        currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
+      }
+    }
     const location = String(verified.headers.location || '');
     const protectedHtml = verified.body;
     const looksLikeLogin = !!studentLoginForm(protectedHtml);

@@ -33,7 +33,7 @@ type CalendarItem = {
 };
 
 export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
-  const { events, rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline } = useApp();
+  const { events, rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline, syncInProgress } = useApp();
   const examSync = sourceReports.vtop;
   const syncingExams = !isOffline && (syncJob?.source === 'vtop' || syncJob?.source === 'all');
   const needsReconnect = examSync?.status === 'auth_required';
@@ -186,7 +186,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
             {events.some(event=>event.origin === 'vtop') && ' Showing saved exams.'}
           </span>}
         </p>
-        {!isOffline && !syncJob && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
+        {!isOffline && !syncJob && !syncInProgress && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
           <button type="button" className="workspace-text-link"
             onClick={needsReconnect || needsConnection ? onReconnectVtop : ()=>void syncSource('vtop')}>
             {needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : 'Retry VTOP sync'}

@@ -4,18 +4,7 @@ import { Modal } from './Modal.js';
 import { Button } from './Button.js';
 import { PasswordInput } from './PasswordInput.js';
 import { officialVtopUrl } from '../vtop.js';
-import { 
-  RotateCcw, 
-  Lock, 
-  Loader2 
-} from 'lucide-react';
-
-const loginVideos = [
-  new URL('../assets/login-sync-1.mp4', import.meta.url).href,
-  new URL('../assets/login-sync-2.mp4', import.meta.url).href,
-  new URL('../assets/login-sync-3.mp4', import.meta.url).href,
-  new URL('../assets/login-sync-4.mp4', import.meta.url).href,
-];
+import { Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 
 interface BrowserPasswordCredential extends Credential {
   readonly password: string;
@@ -28,11 +17,6 @@ function browserPasswordManager() {
   if (PasswordCredential && navigator.credentials) {
     return {PasswordCredential, credentials: navigator.credentials};
   }
-}
-
-function chooseLoginVideo() {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-  return loginVideos[Math.floor(Math.random() * loginVideos.length)];
 }
 
 interface VtopConnectModalProps {
@@ -58,67 +42,73 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const signInForm = useRef<HTMLFormElement>(null);
   const [captchaStr, setCaptchaStr] = useState('');
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [captchaImage, setCaptchaImage] = useState<string | null>(null);
-  const [isLoadingCaptcha, setIsLoadingCaptcha] = useState(false);
+  const [isPreparingSignIn, setIsPreparingSignIn] = useState(false);
+  const [automationReady, setAutomationReady] = useState(false);
+  const [automationMessage, setAutomationMessage] = useState('Preparing secure sign-in…');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
   const [isSyncing, setIsSyncing] = useState(false);
-  const [syncVideo, setSyncVideo] = useState<string>();
-  const [videoPlaying, setVideoPlaying] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!isOpen || !video) return;
-    if (isSyncing) {
-      void video.play().catch(() => {}); // The sign-in state remains visible if playback is blocked.
-    } else {
-      video.pause();
-      video.currentTime = 0;
-    }
-  }, [isOpen, isSyncing, syncVideo]);
-
-  // Load CAPTCHA automatically when modal opens
-  const loadCaptcha = async (clearError = true) => {
+  const prepareAutomatedSignIn = async (clearError = true) => {
     const requestId = ++captchaRequest.current;
-    setSessionId(null); setCaptchaImage(null);
-    setIsLoadingCaptcha(true);
-    if (clearError) setErrorMessage(null);
+    setSessionId(null);
     setCaptchaStr('');
+    setAutomationReady(false);
+    setIsPreparingSignIn(true);
+    setAutomationMessage('Preparing secure sign-in…');
+    if (clearError) setErrorMessage(null);
 
     const res = await fetchVtopCaptcha();
     if (requestId !== captchaRequest.current) return;
-    setIsLoadingCaptcha(false);
     if (res.interactiveChallenge) {
+      setIsPreparingSignIn(false);
       onChallenge();
       return;
     }
 
     if (res.success && res.sessionId && res.captchaImage) {
-      setSessionId(res.sessionId);
-      setCaptchaImage(res.captchaImage);
+      try {
+        const {solveCaptcha} = await import('../uniCaptcha/solveCaptcha.js');
+        const answer = await solveCaptcha(res.captchaImage);
+        if (requestId !== captchaRequest.current) return;
+        if (/^[A-Z2-9]{6}$/.test(answer)) {
+          setSessionId(res.sessionId);
+          setCaptchaStr(answer);
+          setAutomationReady(true);
+          setAutomationMessage('Secure sign-in is ready. CAPTCHA was handled automatically.');
+        } else {
+          setAutomationMessage('CATlas could not verify the VTOP CAPTCHA automatically. Try again.');
+          setErrorMessage('Automatic VTOP verification did not complete. Try again in CATlas or use official VTOP if the portal is blocking automation.');
+        }
+      } catch {
+        if (requestId !== captchaRequest.current) return;
+        setAutomationMessage('CATlas could not solve the VTOP CAPTCHA automatically.');
+        setErrorMessage('Automatic VTOP verification is currently unavailable in this browser. Try again or continue on official VTOP.');
+      }
     } else {
-      setErrorMessage(res.error || 'Failed to connect to VTOP upstream. Please check your network or try again.');
+      setErrorMessage(res.error || 'Failed to prepare VTOP sign-in. Please try again.');
+      setAutomationMessage('Secure sign-in is not ready yet.');
     }
+    if (requestId === captchaRequest.current) setIsPreparingSignIn(false);
   };
 
   useEffect(() => {
     if (isOpen) {
       setIsSyncing(false);
-      setSyncVideo(chooseLoginVideo());
-      setVideoPlaying(false);
       setIsChoosingPassword(false);
       setPasswordManagerMessage('');
-      setCaptchaStr('');
       setErrorMessage(null);
       setUsername(currentUser?.studentId || '');
-      void loadCaptcha();
+      void prepareAutomatedSignIn();
     } else {
       captchaRequest.current++;
-      setUsername(''); setCaptchaStr(''); setSessionId(null); setCaptchaImage(null);
+      setUsername('');
+      setSessionId(null);
+      setCaptchaStr('');
+      setAutomationReady(false);
+      setAutomationMessage('Preparing secure sign-in…');
     }
     return () => { captchaRequest.current++; };
-  }, [isOpen]);
+  }, [isOpen, currentUser?.studentId]);
 
   const useSavedPassword = async () => {
     const manager = browserPasswordManager();
@@ -135,7 +125,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       if (saved?.type === 'password' && usernameInput instanceof HTMLInputElement && passwordInput instanceof HTMLInputElement) {
         usernameInput.value = saved.id;
         passwordInput.value = saved.password;
-        setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
+        setUsername(saved.id);
+        setPasswordManagerMessage('Saved sign-in filled.');
       } else {
         setPasswordManagerMessage('Enter your VTOP sign-in details or choose a saved password.');
       }
@@ -152,20 +143,17 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     const fields = new FormData(e.currentTarget);
     const submittedUsername = String(fields.get('username') ?? '').trim();
     const submittedPassword = String(fields.get('password') ?? '');
-    if (!sessionId) {
-      setErrorMessage('No active VTOP session. Please click Refresh CAPTCHA.');
-      return;
-    }
     if (!submittedUsername) {
       setErrorMessage('Please enter your VTOP Registration Number.');
       return;
     }
     if (!submittedPassword) {
-      setErrorMessage('Please enter your VTOP Password.');
+      setErrorMessage('Please enter your Password.');
       return;
     }
-    if (!captchaStr.trim()) {
-      setErrorMessage('Please enter the characters shown in the CAPTCHA image.');
+    if (!sessionId || !captchaStr.trim()) {
+      setErrorMessage('CATlas is still preparing the secure VTOP sign-in. Please wait a moment or retry.');
+      if (!isPreparingSignIn) await prepareAutomatedSignIn(false);
       return;
     }
 
@@ -173,9 +161,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     setIsSyncing(true);
     const requestId = captchaRequest.current;
     setErrorMessage(null);
-    setVideoPlaying(false);
-
-    // The UI remains on the real authentication step until the server responds.
     setUsername(submittedUsername);
     const res = await loginVtop({
       sessionId,
@@ -186,7 +171,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }).finally(() => { loginInProgress.current = false; });
 
     if (requestId !== captchaRequest.current) return;
-    setCaptchaStr('');
     setIsSyncing(false);
     if (res.error === 'VTOP_INTERACTIVE_CHALLENGE') {
       onChallenge();
@@ -198,15 +182,14 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         try {
           const credential = new manager.PasswordCredential({id:submittedUsername, password:submittedPassword});
           void manager.credentials.store(credential).catch(() => {});
-        } catch { /* Saving is optional and browser-controlled. */ }
+        } catch {}
       }
       onClose();
       return;
     }
 
-    setSyncVideo(chooseLoginVideo());
     setErrorMessage(res.message || 'VTOP authentication failed.');
-    await loadCaptcha(false);
+    await prepareAutomatedSignIn(false);
   };
 
   return (
@@ -214,14 +197,9 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       closeDisabled={isSyncing}
-      title="Connect Official VTOP Portal"
+      title="Sign in to CATlas"
       maxWidth="md"
       className="workspace-sign-in"
-      backdrop={syncVideo ? (
-        <div className="login-sync-backdrop" data-playing={isSyncing && videoPlaying} aria-hidden="true">
-          <video ref={videoRef} src={syncVideo} preload="auto" muted loop playsInline onPlaying={() => setVideoPlaying(true)}/>
-        </div>
-      ) : undefined}
     >
       <div className="space-y-4 text-[var(--text)]">
         {isSyncing ? (
@@ -231,118 +209,76 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
             </div>
             <p className="text-base sm:text-lg font-bold">Signing in to VTOP…</p>
           </div>
-        ) : (
-          <>
-            <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3.5">
-              {syncAll && <p className="workspace-note">Sign in to sync VTOP, LMS and VITOL.</p>}
-              <div>
-                <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                  VTOP Registration Number / Username
-                </label>
-                <input
-                  id="vtop-username" name="username" autoComplete="username" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-                  type="text"
-                  defaultValue={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="e.g. 21BCE1000"
-                  className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] font-mono text-sm"
-                  required
-                />
-              </div>
+        ) : null}
+        <div hidden={isSyncing}>
+          <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3.5">
+            {syncAll && <p className="workspace-note">One VTOP sign-in connects your academic sources.</p>}
+            <div>
+              <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                Registration number
+              </label>
+              <input
+                id="vtop-username" name="username" autoComplete="username" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                type="text"
+                defaultValue={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="e.g. 21BCE1000"
+                className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] font-mono text-sm"
+                required
+              />
+            </div>
 
-              <div>
-                <label htmlFor="vtop-password" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                  VTOP Password
-                </label>
-                <PasswordInput
-                  id="vtop-password" name="password" autoComplete="current-password"
-                  placeholder="Enter your official VTOP password"
-                  className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] text-sm"
-                  required
-                />
-              </div>
+            <div>
+              <label htmlFor="vtop-password" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                Password
+              </label>
+              <PasswordInput
+                id="vtop-password" name="password" autoComplete="current-password"
+                placeholder="Enter your official VTOP password"
+                className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] text-sm"
+                required
+              />
+            </div>
 
-              {browserPasswordManager() && (
-                <Button type="button" size="sm" variant="outline" isLoading={isChoosingPassword} onClick={()=>void useSavedPassword()}>
-                  Use saved password
-                </Button>
-              )}
-              {passwordManagerMessage && <p role="status" className="text-xs text-[var(--text-muted)]">{passwordManagerMessage}</p>}
+            {browserPasswordManager() && (
+              <Button type="button" size="sm" variant="outline" isLoading={isChoosingPassword} onClick={()=>void useSavedPassword()}>
+                Use saved password
+              </Button>
+            )}
+            {passwordManagerMessage && <p role="status" className="text-xs text-[var(--text-muted)]">{passwordManagerMessage}</p>}
 
-              {/* Live Upstream CAPTCHA Box */}
-              <div className="p-3.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-                    <Lock size={15} className="text-[var(--brand)]" aria-hidden="true"/>
-                    VTOP CAPTCHA
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void loadCaptcha()}
-                    disabled={isLoadingCaptcha}
-                    className="workspace-text-link vtop-captcha-refresh disabled:opacity-50"
-                  >
-                    <RotateCcw size={15} className={isLoadingCaptcha ? 'motion-safe:animate-spin' : undefined} aria-hidden="true"/>
-                    Refresh CAPTCHA
-                  </button>
+            <div className="p-4 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] space-y-3">
+              <div className="flex items-start gap-3">
+                <span className="workspace-icon is-vtop"><ShieldCheck size={18} aria-hidden="true"/></span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">Automatic secure sign-in</p>
+                  <p className="text-sm text-[var(--text-muted)]">CATlas uses the UniCC-style VTOP flow and fills the VTOP CAPTCHA automatically when the university allows it. You only enter your registration number and password.</p>
                 </div>
-
-                <div className="flex flex-col sm:flex-row items-center gap-3">
-                  <div className="w-full sm:w-48 h-12 rounded bg-white/95 flex items-center justify-center border border-zinc-700 overflow-hidden relative shadow-inner">
-                    {isLoadingCaptcha ? (
-                      <div className="flex items-center gap-2 text-xs font-mono text-zinc-700">
-                        <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
-                        <span>Loading...</span>
-                      </div>
-                    ) : captchaImage ? (
-                      <img
-                        src={captchaImage}
-                        alt="VTOP CAPTCHA"
-                        className="h-full w-auto object-contain select-none"
-                      />
-                    ) : (
-                      <span className="text-xs font-mono text-zinc-500">No Captcha Loaded</span>
-                    )}
-                  </div>
-
-                  <div className="w-full flex-1">
-                    <input
-                      type="text"
-                      value={captchaStr}
-                      onChange={(e) => setCaptchaStr(e.target.value.trim())}
-                      aria-label="CAPTCHA characters" autoComplete="off" autoCorrect="off" spellCheck={false}
-                      placeholder="Enter characters from image"
-                      maxLength={8}
-                      className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-bg)] border border-[var(--border)] text-[var(--text)] font-mono text-sm tracking-wider uppercase"
-                      required
-                    />
-                  </div>
-                </div>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Can’t use the CAPTCHA image? <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>.
-                </p>
               </div>
-
-              {errorMessage && <p role="alert" className="text-sm text-[var(--text)]">{errorMessage}</p>}
-
-              {/* Action Buttons */}
-              <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">
-                <Button type="button" variant="outline" onClick={onClose}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  isLoading={isSyncing}
-                  disabled={isLoadingCaptcha || !captchaImage || captchaStr.length < 3 || isSyncing || isChoosingPassword}
-                >
-                  Authenticate & Connect VTOP
-                </Button>
+              <div className="catlas-automation-status" data-ready={automationReady || undefined}>
+                <span className="catlas-automation-status-icon">{isPreparingSignIn ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true"/> : <Sparkles size={16} aria-hidden="true"/>}</span>
+                <span>{automationMessage}</span>
               </div>
-            </form>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" size="sm" variant="outline" isLoading={isPreparingSignIn} onClick={()=>void prepareAutomatedSignIn()}>
+                  Retry automatic sign-in setup
+                </Button>
+                <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
+              </div>
+            </div>
 
-          </>
-        )}
+            {errorMessage && <p role="alert" className="text-sm text-[var(--text)]">{errorMessage}</p>}
+
+            <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" isLoading={isSyncing} disabled={!automationReady || isPreparingSignIn || isSyncing || isChoosingPassword}>
+                Sign in
+              </Button>
+            </div>
+          </form>
+        </div>
       </div>
     </Modal>
   );

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { IntroOverlay, SESSION_INTRO_KEY } from '../../src/ui/components/IntroOverlay.js';
 
 describe('IntroOverlay Component', () => {
@@ -30,8 +30,8 @@ describe('IntroOverlay Component', () => {
 
     render(<IntroOverlay onComplete={onComplete} />);
 
-    expect(screen.getByRole('button', { name: /Skip intro animation/i })).toBeDefined();
-    expect(screen.getByRole('region', { name: 'CATalystCC intro' })).toBeDefined();
+    expect(screen.getByRole('button', { name: /Skip intro/i })).toBeDefined();
+    expect(screen.getByRole('dialog', { name: 'Welcome to CATlas' })).toBeDefined();
     expect(screen.queryByText('Your semester, in one place.')).toBeNull();
   });
 
@@ -41,11 +41,10 @@ describe('IntroOverlay Component', () => {
 
     render(<IntroOverlay onComplete={onComplete} />);
 
-    const skipBtn = screen.getByRole('button', { name: /Skip intro animation/i });
+    const skipBtn = screen.getByRole('button', { name: /Skip intro/i });
     fireEvent.click(skipBtn);
 
     expect(sessionStorage.getItem(SESSION_INTRO_KEY)).toBe('1');
-    act(() => vi.advanceTimersByTime(380));
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
   it('skips animation immediately when reduced motion is enabled', () => {

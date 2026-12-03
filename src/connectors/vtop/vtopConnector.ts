@@ -63,13 +63,12 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
   constructor() {}
 
-  public setSession(session: SourceAuthSession): void {
+  public setSession(session: SourceAuthSession, preserveVerifiedTimetable = false): void {
     this.verifiedSession = false;
-    this.timetableVerified = false;
-    this.registrations = [];
-    this.semesterId = undefined;
-    this.semesters = [];
-    this.preferredSemesterId = undefined;
+    if (!preserveVerifiedTimetable) {
+      this.timetableVerified = false; this.registrations = []; this.semesterId = undefined;
+      this.semesters = []; this.preferredSemesterId = undefined;
+    }
     this.authExpired = false;
     this.lastErrorMessage = undefined;
     this.session = {
@@ -120,7 +119,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   }
 
   public getVerifiedTimetable() {
-    if (!this.session || !this.timetableVerified || !this.semesterId || !this.registrations.length || this.authExpired || (this.session.expiresAt && Date.parse(this.session.expiresAt)<=Date.now())) return undefined;
+    if (!this.timetableVerified || !this.semesterId || !this.registrations.length) return undefined;
     return { semesterId: this.semesterId, registrations: this.registrations.map(row => ({...row})) };
   }
 
@@ -204,7 +203,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if (this.syncing) return {source:'vtop', success:false, items:[], normalizedEvents:[], isPartial:false,
       errorClassification:'RATE_LIMITED', errorMessage:'A VTOP sync is already running.', sourceStatus:'degraded', connectionMethod:'attended_session', fetchedAt:now};
     const state = this.session;
-    this.timetableVerified = false;
+    // A transient refresh failure must not destroy the last verified timetable.
     this.syncing = true;
     // Requests are sequential within each user's upstream session.
     try {
@@ -324,10 +323,10 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       }
       this.lastErrorMessage = err instanceof VtopRequestError ? err.message
         : classification === 'AUTH_EXPIRED' ? 'Your VTOP session expired. Sign in to VTOP again.'
-        : 'CATalystCC could not complete VTOP sync. Saved events were kept.';
+        : 'CATlas could not complete VTOP sync. Saved events were kept.';
       if (/PERSONAL_REGISTRATION_MISMATCH/.test(errStr)) this.lastErrorMessage = 'Exam rows did not match your personal VTOP course registrations. No data was imported.';
       if (/PERSONAL_TIMETABLE_UNRECOGNIZED/.test(errStr)) this.lastErrorMessage = 'Your personal course registrations could not be verified. No data was imported.';
-      if (/SEMESTER_UNAVAILABLE/.test(errStr)) this.lastErrorMessage = 'CATalyst could not determine a unique personal examination semester. Saved exams were kept.';
+      if (/SEMESTER_UNAVAILABLE/.test(errStr)) this.lastErrorMessage = 'CATlas could not determine a unique personal examination semester. Saved exams were kept.';
       if (/EXAM_SEMESTER_UNAVAILABLE/.test(errStr)) this.lastErrorMessage = 'Your timetable was verified, but VTOP has not listed this semester in its examination schedule.';
 
       return {
@@ -531,7 +530,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         : message === 'UPSTREAM_RESPONSE_TOO_LARGE' ? 'response_too_large' : 'connection_failed';
       if (process.env.VERCEL === '1') console.info(JSON.stringify({event: 'vtop_request_failed', page, failure}));
       if (failure === 'tls') {
-        throw new VtopRequestError('INVALID_CONFIG', `CATalystCC could not verify VTOP’s HTTPS certificate while loading the ${page}.`);
+        throw new VtopRequestError('INVALID_CONFIG', `CATlas could not verify VTOP’s HTTPS certificate while loading the ${page}.`);
       }
       if (failure === 'timeout') {
         throw new VtopRequestError('NETWORK_TIMEOUT', `VTOP timed out while loading the ${page}. Try syncing again.`);

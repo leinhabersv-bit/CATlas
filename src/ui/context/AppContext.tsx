@@ -49,6 +49,7 @@ interface AppContextType {
   refreshData: () => Promise<void>;
   syncSource: (source?: 'vtop' | 'lms' | 'vitol' | 'all', semesterId?: string) => Promise<void>;
   syncJob: SyncJobView | null;
+  syncInProgress: boolean;
   dailySync: DailySyncPreference;
   setDailySync: (enabled:boolean)=>Promise<void>;
   markNotificationRead: (id: string) => void;
@@ -94,6 +95,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [plannerAlertsEnabled, setPlannerAlertsEnabled] = useState(false);
   
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const syncLock = useRef(false);
+  const [syncInProgress,setSyncInProgress]=useState(false);
   const [syncJob, setSyncJob] = useState<SyncJobView | null>(null);
   const [dailySync, setDailySyncPreference] = useState<DailySyncPreference>({available:false,enabled:false});
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'warning' | 'error' | 'info' } | null>(null);
@@ -103,7 +106,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const p = new URLSearchParams(window.location.search);
       if (p.get('theme') === 'light') return 'light';
       if (p.get('theme') === 'dark') return 'dark';
-      try { if (localStorage.getItem('catalyst-theme') === 'light') return 'light'; } catch {}
+      try { const saved = localStorage.getItem('catalyst-theme'); if (saved === 'light' || saved === 'dark') return saved; } catch {}
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
     return 'dark';
   });
@@ -163,6 +167,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setEvents([]); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
+    syncLock.current=false; setSyncInProgress(false);
     setSyncJob(null);
     setPlannerAlertsEnabled(false);
     setDailySyncPreference({available:false,enabled:false});
@@ -178,6 +183,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const response = await fetch('/api/v1/workspace');
       if (!isCurrent()) return;
       if (response.status === 401) {
+        const body=await response.json().catch(()=>null);
+        if (!isCurrent()) return;
+        // Only the application's explicit auth rejection may end its session.
+        if (body?.error !== 'AUTH_REQUIRED') throw new Error('Unexpected authentication response');
         setIsOffline(false);
         forgetWorkspace();
         return;
@@ -204,7 +213,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDailySyncPreference(data.dailySync);
     } catch {
       if (!isCurrent()) return;
-      setIsOffline(true);
+      setIsOffline(!navigator.onLine);
+      if (navigator.onLine) setFeedbackMessage({text:'CATlas is temporarily unavailable. Your last verified data is kept.',type:'warning'});
       const saved = readOfflineSchedule();
       if (!saved) return;
       setWorkspaceExpiry(saved.expiresAt);
@@ -218,22 +228,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [forgetWorkspace]);
 
+  // Expiry is enforced by the server. A local clock/timer must not log users out.
   useEffect(() => {
-    if (!isOffline || workspaceExpiry === undefined) return;
-    let timer: number | undefined;
-    const checkExpiry = () => {
-      window.clearTimeout(timer);
-      const remaining = workspaceExpiry - Date.now();
-      if (remaining <= 0) forgetWorkspace();
-      else timer = window.setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
-    };
-    checkExpiry();
+    if (workspaceExpiry === undefined) return;
+    const checkExpiry = () => { if (Date.now() >= workspaceExpiry) { if (navigator.onLine) void refreshData(); else forgetWorkspace(); } };
+    const timer=window.setTimeout(checkExpiry,Math.min(Math.max(workspaceExpiry-Date.now(),0),2_147_483_647));
     window.addEventListener('focus',checkExpiry);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('focus',checkExpiry);
-    };
-  }, [forgetWorkspace,isOffline,workspaceExpiry]);
+    return () => {window.clearTimeout(timer);window.removeEventListener('focus',checkExpiry);};
+  }, [workspaceExpiry,refreshData,forgetWorkspace]);
 
   const watchedJob = syncJob?.id;
   useEffect(() => {
@@ -312,7 +314,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string) => {
-    if (isOffline || !navigator.onLine) return;
+    if (!navigator.onLine || syncLock.current || syncJob) return;
+    syncLock.current=true; setSyncInProgress(true);
     const epoch=authEpoch.current;
     try {
       setIsLoading(true);
@@ -343,17 +346,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const reasons=Object.entries(data.failures || {}).map(([key,code])=>`${key.toUpperCase()}: ${data.statusReports?.[key]?.lastErrorMessage || code}`);
         setFeedbackMessage({
           text: data.message || data.error || `${Object.keys(data.outcomes || {}).length?'Some sources synced. ':''}${reasons.join(' • ') || 'Source synchronization could not be verified.'}`,
-          type: 'error',
+          type: data.partial ? 'warning' : 'error',
         });
         await refreshData();
       }
     } catch (err) {
+      if (epoch!==authEpoch.current) return;
       setFeedbackMessage({
-        text: `Network error during source sync: ${err}`,
+        text: `Could not sync right now. Your saved data is unchanged.`,
         type: 'error',
       });
     } finally {
-      setIsLoading(false);
+      if (epoch===authEpoch.current) {syncLock.current=false;setSyncInProgress(false);setIsLoading(false);}
     }
   };
 
@@ -366,8 +370,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const onConnectionChange = () => void refreshData();
     const onStorage = (event: StorageEvent) => {
       if (event.key === offlineScheduleKey && event.newValue === null) {
-        forgetWorkspace();
         if (navigator.onLine) void refreshData();
+        else forgetWorkspace();
       }
     };
     void refreshData();
@@ -413,7 +417,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const fetchVtopCaptcha = async () => {
-    const failure = 'Could not load the VTOP CAPTCHA. Select Refresh CAPTCHA to try again.';
+    const failure = 'Could not prepare secure VTOP sign-in. Try again.';
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         const res = await fetch('/api/v1/login/challenge', {
@@ -448,7 +452,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await fetch('/api/v1/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(params),
+        body: JSON.stringify({...params, deferSync:true}),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success === true && typeof data.user?.studentId === 'string') {
@@ -465,35 +469,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const studentUser: AppUser = {
           id: `user_${authedId.toLowerCase()}`,
           studentId: authedId,
-          name: data.studentName || 'VTOP Student',
+          name: data.user.name || data.studentName || 'VTOP Student',
           vtopConnected: data.report ? data.report.isConfigured : true,
         };
-        setRooms([]);
-        setPersonalEvents([]);
-        setClassroomsLoading(true);
+        const sameAccount=currentUser?.studentId===authedId;
+        if (!sameAccount) {setRooms([]);setPersonalEvents([]);setClassroomsLoading(true);}
         setCurrentUser(studentUser);
         setIsAuthenticated(true);
+        syncLock.current=false;setSyncInProgress(false);
         setSyncJob(data.syncJob ?? null);
-        setEvents(data.events ?? verifiedCopy?.events ?? []);
-        setChanges([]);
-        setNotifications([]);
-        setPlannerAlertsEnabled(false);
-        const previousReports = {...verifiedCopy?.statusReports};
+        setIsOffline(false);
+        if (data.events) setEvents(data.events);
+        else if (!sameAccount) setEvents(verifiedCopy?.events ?? []);
+        if (!sameAccount) {setChanges([]);setNotifications([]);setPlannerAlertsEnabled(false);}
+        const previousReports = {...(sameAccount ? sourceReports : verifiedCopy?.statusReports)};
         delete previousReports.vtop;
         setSourceReports(data.statusReports ?? (data.report ? {...previousReports,vtop:data.report} : previousReports));
-        setHealth(data.health ? {vtop:data.health} : verifiedCopy?.health ?? {});
+        setHealth(data.health ? (data.health.vtop ? data.health : {...(sameAccount?health:verifiedCopy?.health),vtop:data.health}) : sameAccount ? health : verifiedCopy?.health ?? {});
         authEpoch.current++;
         const route=readPageRoute(window.location.pathname).screen;
-        const reconnectingFromHome=!!params.syncAll && (route==='landing' || route==='dashboard');
-        if (!joiningClass && route!=='calendar' && (!isAuthenticated || reconnectingFromHome)) navigateTo('calendar');
-        void refreshData();
+        if (!joiningClass && !isAuthenticated && route!=='calendar') navigateTo('dashboard');
+        if (data.syncDeferred) void syncSource(params.syncAll ? 'all' : 'vtop');
+        else void refreshData();
         return { success: true, syncSuccess: data.syncSuccess, message: data.message, eventCount: data.events?.length };
       } else {
-        const msg = typeof data?.message === 'string' ? data.message : 'Could not complete VTOP sign-in. Refresh the CAPTCHA and try again.';
+        const msg = typeof data?.message === 'string' ? data.message : 'Could not complete VTOP sign-in. Try again.';
         return { success: false, message: msg, error: typeof data?.error === 'string' ? data.error : undefined };
       }
     } catch {
-      const msg = 'Could not reach CATalystCC for VTOP sign-in. Please try again.';
+      const msg = 'Could not reach CATlas for VTOP sign-in. Please try again.';
       return { success: false, message: msg };
     } finally {
       setIsLoading(false);
@@ -665,6 +669,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         feedbackMessage,
         refreshData,
         syncSource,
+        syncInProgress,
         syncJob,
         dailySync,
         setDailySync,

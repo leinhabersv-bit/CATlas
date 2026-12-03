@@ -78,7 +78,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
   const isRescheduled = event.status === 'moved';
   const isMissing = event.status === 'unconfirmed_missing';
   const timing=getExamTiming(event);
-  const isPast=timing==='past' || timing==='completed';
+  const isPast=timing==='past' || timing==='completed' || (isPortalWork && (event.status==='completed' || (!!event.dueAt && Date.parse(event.dueAt)<Date.now())));
 
   let statusClass = 'status-scheduled';
   let cardClass = '';
@@ -90,7 +90,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
     statusText = `Cancelled: ${event.cancellationReason || 'Upstream notice'}`;
   } else if (isPast) {
     statusClass='status-past';cardClass='is-past';
-    statusText=timing==='completed' ? 'Completed' : 'Past exam';
+    statusText=event.status==='completed' || timing==='completed' ? 'Completed' : isPortalWork ? 'Past deadline' : 'Past exam';
   } else if (timing==='active') {
     statusText='Active now';
   } else if (timing==='today') {

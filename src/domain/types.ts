@@ -1,5 +1,5 @@
 /**
- * CATalyst Academic Event Tracker - Core Domain Types
+ * CATlas Academic Event Tracker - Core Domain Types
  * Strict typed definitions for Canonical Academic Events, Versions, Diffing, and Notifications.
  */
 

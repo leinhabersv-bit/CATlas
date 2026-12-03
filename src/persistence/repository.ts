@@ -20,7 +20,7 @@ export interface PersistedRepositoryState {
 }
 
 /**
- * In-Memory & Persistent Repository for CATalyst Academic Events.
+ * In-Memory & Persistent Repository for CATlas Academic Events.
  * Preserves events, versions, field-level changes, notifications, and source health
  * across server restarts via atomic disk persistence, falling back to memory.
  */

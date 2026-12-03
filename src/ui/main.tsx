@@ -5,6 +5,7 @@ import { App } from './App.js';
 import { AppProvider } from './context/AppContext.js';
 import './tokens.css';
 import './workspace.css';
+import './catlas.css';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js').catch(() => {});

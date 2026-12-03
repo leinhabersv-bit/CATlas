@@ -76,7 +76,7 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     const device=(await store.examPushSubscriptions(owner)).find(item=>item.id===id);
     if (!device) return;
     try {
-      await sendExamPush(device.subscription,{title:'CATalyst test',body:'Exam push notifications work on this device.',
+      await sendExamPush(device.subscription,{title:'CATlas test',body:'Exam push notifications work on this device.',
         tag:'catalyst-test',url:'/settings'});
     } catch(error) {
       const status=(error as {statusCode?:number}).statusCode;
@@ -104,7 +104,7 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     const key=sessionKey(owner+':'+id+':'+tag);
     if (!await store.claimExamPush(key,dueAt+2*day)) continue;
     try {
-      await sendExamPush(subscription,{title:'Exam reminder',body:'A VTOP exam is coming up. Open CATalyst for details.',tag,url:'/calendar'});
+      await sendExamPush(subscription,{title:'Exam reminder',body:'A VTOP exam is coming up. Open CATlas for details.',tag,url:'/calendar'});
     } catch(error) {
       const status=(error as {statusCode?:number}).statusCode;
       if (status===404 || status===410) await store.deleteExamPush(owner,id);

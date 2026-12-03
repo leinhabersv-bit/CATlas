@@ -32,8 +32,9 @@ export function matchCourses(courses: MoodleCourse[], registrations: TimetableRe
       const exactClass = contains(title, normalize(registration.classId));
       const code = contains(title, normalize(registration.courseCode));
       const name = facultyName(registration.faculty);
+      const tokens=(value:string)=>value.split(' ').filter(Boolean).sort().join(' ');
       const officialTeacher = requireTimetableFaculty
-        ? !!name && teacherNames.includes(name)
+        ? !!name && teacherNames.some(teacher=>teacher===name||tokens(teacher)===tokens(name))
         : contains(normalize(course.teachers || ''), name);
       if (requireTimetableFaculty && !officialTeacher) return [];
       const facultyMatch = contains(title, name) || contains(description, name);

@@ -40,7 +40,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
       {body:'<form action="/vtop/login"><input name="_csrf" value="form-csrf"><input name="username"><input name="password"><input name="captchaStr"><div id="captchaBlock"><img src="data:image/png;base64,c3ludGhldGlj"></div></form>'},
     ]);
     const result=await initVtopSession();
-    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/login','/vtop/prelogin/setup','/vtop/login']);
+    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/prelogin/setup','/vtop/prelogin/setup','/vtop/login']);
     expect(new URLSearchParams(requests[1]!.body).get('flag')).toBe('VTOP');
     expect(sessionMap.get(result.sessionId)?.csrf).toBe('form-csrf');
     expect(sessionMap.get(result.sessionId)?.cookies).toEqual(['JSESSIONID=student']);
@@ -55,17 +55,17 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(sessionMap.has('attempt')).toBe(false);
   });
 
-  it('preserves the exact password and verifies a separate protected resource',async()=>{
+  it('preserves the exact password and reuses a conclusive authenticated landing page',async()=>{
     sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
     const requests=upstream([
       {status:302,headers:{location:'/vtop/open/page','set-cookie':['JSESSIONID=authenticated; Path=/vtop']}},
-      {body:protectedPage}, {body:protectedPage},
+      {body:protectedPage},
     ]);
     const result=await authenticateVtop('attempt','SYNTHETIC',' password with spaces ','MANUAL');
     expect(new URLSearchParams(requests[0]!.body).get('password')).toBe(' password with spaces ');
     expect(requests.filter(r=>r.options.path==='/vtop/open/page')).toHaveLength(1);
-    expect(requests.filter(r=>r.options.path==='/vtop/content')).toHaveLength(1);
-    expect(requests[2]!.options.headers.Cookie).toBe('JSESSIONID=authenticated');
+    expect(requests.filter(r=>r.options.path==='/vtop/content')).toHaveLength(0);
+    expect(requests[1]!.options.headers.Cookie).toBe('JSESSIONID=authenticated');
     expect(result.success).toBe(true);
     expect(result.authorizedID).toBe('server-issued-id');
     expect(result.csrf).toBe('rotated-csrf');

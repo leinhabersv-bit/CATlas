@@ -1,7 +1,7 @@
 import https from 'node:https';
 import { assessmentDetails, calendarLinks } from './assessmentHtml.js';
 import type {IncomingHttpHeaders} from 'node:http';
-import {VTOP_CA_BUNDLE,mergeCookies} from '../vtop/vtopAuth.js';
+import {VTOP_CA_BUNDLE,mergeCookies,inputValue} from '../vtop/vtopAuth.js';
 
 export const MOODLE_HOSTS={lms:'lms.vit.ac.in',vitol:'vitolcc.vit.ac.in',vitolcc1:'vitolcc1.vit.ac.in',vitolcc2:'vitolcc2.vit.ac.in'} as const;
 export class MoodleError extends Error {
@@ -24,7 +24,7 @@ export class MoodleClient {
     const response=await new Promise<{status:number;headers:IncomingHttpHeaders;body:string}>((resolve,reject)=>{
       const req=https.request({hostname:this.host,path:url.pathname+url.search,method:body===undefined?'GET':'POST',
         ca:VTOP_CA_BUNDLE,rejectUnauthorized:true,timeout,
-        headers:{'User-Agent':'Mozilla/5.0 CATalyst/1.0',Accept:'text/html,application/json',Cookie:jar.join('; '),
+        headers:{'User-Agent':'Mozilla/5.0 CATlas/1.0',Accept:'text/html,application/json',Cookie:jar.join('; '),
           ...(body===undefined?{}:{'Content-Type':contentType,'Content-Length':String(Buffer.byteLength(body))})}},res=>{
         const chunks:Buffer[]=[];let size=0;
         res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4*1024*1024)req.destroy(new Error('RESPONSE_LIMIT'));else chunks.push(chunk);});
@@ -72,15 +72,21 @@ export class MoodleClient {
     const html=await this.request('/login/index.php',cookies);
     if(/g-recaptcha|h-captcha|name=["'][^"']*(?:captcha|otp)/i.test(html))fail('CAPTCHA_REQUIRED','University requires a CAPTCHA or OTP. Complete the official attended challenge; no credentials were submitted.');
     const form=/<form\b[^>]*action=["']([^"']+)["'][^>]*>[\s\S]*?name=["']logintoken["'][\s\S]*?<\/form>/i.exec(html);
-    const token=/<input\b(?=[^>]*name=["']logintoken["'])(?=[^>]*value=["']([^"']+)["'])[^>]*>/i.exec(form?.[0]||'')?.[1];
+    const token=inputValue(form?.[0]||'', ['logintoken']);
     if(!form || !token || !/name=["']username["']/.test(form[0]) || !/name=["']password["']/.test(form[0]))fail('PARSER_ERROR','University student login form was not recognized.');
     const result=await this.request(form![1]!.replace(/&amp;/g,'&'),cookies,new URLSearchParams({logintoken:token!,username,password}).toString());
     // Only recognize fixed university messages; never expose arbitrary HTML or user values.
     if(/invalid login,? please try again|invalid username or password/i.test(result))fail('AUTH_EXPIRED','University rejected the account credentials published in VTOP: invalid login.');
     if(/cookies must be enabled|session has timed out|session error/i.test(result))fail('AUTH_EXPIRED','University could not verify the login cookie session.');
     if(/invalid login token|login token has expired/i.test(result))fail('AUTH_EXPIRED','University rejected the login form token.');
-    // HTTP 200 or a redirect alone never proves login. Verify the protected personal dashboard.
-    const identity=this.identity(await this.request('/my/',cookies));
+    // UniCC-style flow: use the authenticated response if it already provides
+    // the personal identity and session key. Fetch /my/ only if inconclusive.
+    let identity: ReturnType<MoodleClient['identity']>;
+    try { identity=this.identity(result); }
+    catch (error) {
+      if (!(error instanceof MoodleError) || error.code !== 'AUTH_EXPIRED') throw error;
+      identity=this.identity(await this.request('/my/',cookies));
+    }
     return {host:this.host,cookies,...identity};
   }
   async enrolledCourses(session: MoodleSession, timeout = 10000): Promise<MoodleCourse[]> {
@@ -147,7 +153,8 @@ export class MoodleClient {
   }
 
   private async ajax(session: MoodleSession, resource: 'course list' | 'calendar', methodname: string, args: object, timeout: number) {
-    const body = await this.request(`/lib/ajax/service.php?sesskey=${encodeURIComponent(session.sesskey)}`, session.cookies,
+    const info=methodname==='core_calendar_get_calendar_monthly_view'?'&info=core_calendar_get_calendar_monthly_view':'';
+    const body = await this.request(`/lib/ajax/service.php?sesskey=${encodeURIComponent(session.sesskey)}${info}`, session.cookies,
       JSON.stringify([{index:0,methodname,args}]), 'application/json', timeout);
     let result;
     try { result = JSON.parse(body); } catch { fail('PARSER_ERROR','University returned an unrecognized data response.'); }
@@ -187,8 +194,20 @@ export class MoodleClient {
     // Previous, current and next calendar months. The caller marks this bounded scan partial.
     for(let offset=-1;offset<=1;offset++) {
       const month=Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+offset,1,0,0)-330*60000;
-      const html=await this.request(`/calendar/view.php?view=month&time=${Math.floor(month/1000)}`,session.cookies,undefined,undefined,timeout);
-      for(const link of calendarLinks(html,this.host,activity)) links.add(link);
+      let html:string;
+      try {
+        // UniCC monthly calendar retrieval (MIT). Use the authenticated personal calendar.
+        const date=new Date(month+330*60000);
+        const data=await this.ajax(session,'calendar','core_calendar_get_calendar_monthly_view',
+          {year:String(date.getUTCFullYear()),month:String(date.getUTCMonth()+1),courseid:1,day:1,view:'monthblock'},timeout);
+        if(typeof data?.html!=='string'||!data.html.trim()) fail('PARSER_ERROR','Monthly calendar HTML missing.');
+        html=data.html;
+        for(const link of calendarLinks(html,this.host,activity)) links.add(link);
+      } catch(error) {
+        if(!(error instanceof MoodleError)||error.code!=='PARSER_ERROR')throw error;
+        html=await this.request(`/calendar/view.php?view=month&time=${Math.floor(month/1000)}`,session.cookies,undefined,undefined,timeout);
+        for(const link of calendarLinks(html,this.host,activity)) links.add(link);
+      }
     }
     return [...links];
   }

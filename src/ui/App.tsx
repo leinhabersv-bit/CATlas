@@ -24,14 +24,14 @@ import {officialVtopUrl} from './vtop.js';
 import type {ScreenId} from './types.js';
 
 const academic=[
-  {id:'dashboard',label:'Dashboard',icon:LayoutDashboard},
+  {id:'dashboard',label:'Home',icon:LayoutDashboard},
   {id:'exams',label:'Exams',icon:ClipboardList},
   {id:'calendar',label:'Calendar',icon:CalendarDays},
   {id:'assignments',label:'Assignments',icon:BookOpen},
   {id:'quizzes',label:'Quizzes',icon:GraduationCap},
 ] as const;
 const tools=[
-  {id:'updates',label:'Updates',icon:Bell},
+  {id:'updates',label:'Notifications',icon:Bell},
   {id:'rooms',label:'Classrooms',icon:Users},
   {id:'sources',label:'Sources',icon:Building2},
   {id:'settings',label:'Settings',icon:Settings},
@@ -43,9 +43,9 @@ export function App() {
     const query=new URLSearchParams(window.location.search);
     if (['true','1'].includes(query.get('intro') || '')) return true;
     if (query.get('skipIntro')==='true') return false;
-    try {return localStorage.getItem(INTRO_SEEN_KEY)!=='1' && sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';}
-    catch {return false;}
+    try {return localStorage.getItem(INTRO_SEEN_KEY)!=='1' && sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';} catch {return false;}
   });
+  const [mobileMore,setMobileMore]=useState(false);
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
   const [blockedLoginTarget,setBlockedLoginTarget]=useState<'vtop'|'all'|null>(null);
   const showLogin=loginTarget!==null;
@@ -53,13 +53,12 @@ export function App() {
     setBlockedLoginTarget(null);
     setLoginTarget(syncAll?'all':'vtop');
   };
-  const openLogin=()=>openSyncLogin();
+  const openLogin=()=>openSyncLogin(true);
   const connectAccount=()=>openSyncLogin(true);
   const closeIntro=useCallback(()=>setShowIntro(false),[]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
-  const checkedTutorial=useRef(false);
   const toast=useRef<HTMLDivElement>(null);
-  const {activeScreen,navigateTo,isAuthenticated,isOffline,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData}=useApp();
+  const {activeScreen,navigateTo,isAuthenticated,isOffline,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob}=useApp();
   useEffect(()=>{
     if (feedbackMessage?.type !== 'success') return;
     const timer=window.setTimeout(()=>{
@@ -78,8 +77,7 @@ export function App() {
   const vtop=sourceReports.vtop;
   const vtopNeedsSignIn=vtop?.status==='auth_required' || vtop?.status==='unconfigured' ||
     (vtop?.isConfigured ?? currentUser?.vtopConnected)===false;
-  const isLanding=!isHelp && page!=='not-found' && page!=='calendar' &&
-    (!isAuthenticated || (page==='dashboard' && !isOffline && vtopNeedsSignIn));
+  const isLanding=!isHelp && page!=='not-found' && page!=='calendar' && !isAuthenticated;
   const showWorkspace=isAuthenticated && !isLanding;
   const active:ScreenId=page==='exam-detail'?'exams':
     page==='room-detail' || page==='new-deadline' || page==='invite'?'rooms':page;
@@ -93,17 +91,11 @@ export function App() {
     navigateTo('help');
   };
   const startTutorial=()=>{
-    checkedTutorial.current=true;
     navigateTo('dashboard');
     setTutorialStep(0);
   };
 
-  useEffect(()=>{
-    if (checkedTutorial.current || !showWorkspace || isOffline || showIntro || showLogin || page !== 'dashboard') return;
-    checkedTutorial.current=true;
-    try { if (localStorage.getItem(TUTORIAL_KEY) === '1') return; } catch {}
-    setTutorialStep(0);
-  },[showWorkspace,isOffline,page,showIntro,showLogin]);
+
 
   const activeTutorial=showWorkspace && tutorialStep!==null ? tutorialSteps[tutorialStep] : undefined;
 
@@ -125,9 +117,10 @@ export function App() {
     if (page==='calendar' && !isAuthenticated) return <section className="workspace-panel">
       {isLoading && !showLogin ? <p role="status">Checking your sign-in…</p> : <>
         <h1>Sign in to view your calendar</h1>
-        <Button className="justify-self-start" onClick={connectAccount}>Connect Student Account</Button>
+        <Button className="justify-self-start" onClick={connectAccount}>Sign in with VTOP</Button>
       </>}
     </section>;
+    if (isLanding && isLoading && !showLogin) return <section className="workspace-panel" role="status">Loading CATlas…</section>;
     if (isLanding) return <LandingScreen onOpenLogin={connectAccount} installButton={installButton}
       onOpenSavedCalendar={isAuthenticated ? ()=>navigateTo('calendar') : undefined}/>;
     switch (page) {
@@ -152,6 +145,7 @@ export function App() {
     data-tour-target={id} onClick={event=>{
       if (event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      setMobileMore(false);
       if (page!==id || window.location.hash) navigateTo(id);
     }}>
     <Icon size={18} aria-hidden="true"/><span>{label}</span>
@@ -173,9 +167,9 @@ export function App() {
     </div>}
     <header className="workspace-header">
       <div className="workspace-header-inner">
-        <button type="button" onClick={()=>navigateTo(isAuthenticated?'dashboard':'landing')} className="workspace-brand" aria-label="CATalystCC">
+        <button type="button" onClick={()=>navigateTo(isAuthenticated?'dashboard':'landing')} className="workspace-brand" aria-label="CATlas">
           <img src="/icons/catalystcc-192.png" width="36" height="36" alt=""/>
-          <span>CATalyst<span className="workspace-brand-campus">CC</span></span>
+          <span>CATlas</span>
         </button>
         <div className="workspace-header-actions">
           {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
@@ -211,6 +205,10 @@ export function App() {
             <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
           </div>
         </aside>}
+        {isAuthenticated && !isOffline && vtopNeedsSignIn && <aside className="workspace-reconnect" role="status">
+          <div><strong>VTOP needs reconnection</strong><p>Your saved exams and coursework are still available.</p></div>
+          <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={connectAccount}>Reconnect</Button>
+        </aside>}
         {isAuthenticated && isOffline && <div className="workspace-offline">
           <WifiOff size={20} aria-hidden="true"/>
           <p role="status"><strong>Viewing saved data</strong><span>Connect to the internet, then use Sync to get the latest from VIT.</span></p>
@@ -218,7 +216,7 @@ export function App() {
         </div>}
         {renderScreen()}
         <footer className="workspace-footer">
-          <span>Created by <strong>RITHIK SV</strong></span>
+          {(page==='settings' && isAuthenticated) && <span>Created by <strong>RITHIK SV</strong></span>}
           {!isLanding && installButton}
         </footer>
       </main>
@@ -226,8 +224,14 @@ export function App() {
     {activeTutorial && tutorialStep!==null &&
       <AppTutorial step={tutorialStep} onStep={setTutorialStep} onClose={closeTutorial} onHelp={openHelp}/>}
     {showWorkspace && <nav className="workspace-mobile workspace-mobile-bar" aria-label="Mobile navigation">
-      <div className="workspace-mobile-academic" role="group" aria-label="Academics">{academic.map(navLink)}</div>
-      <div className="workspace-mobile-tools" role="group" aria-label="Workspace">{tools.map(navLink)}</div>
+      {mobileMore && <div className="workspace-mobile-more" role="group" aria-label="More pages">
+        {academic.filter(item=>item.id==='assignments'||item.id==='quizzes').map(navLink)}
+        {tools.map(navLink)}
+      </div>}
+      <div className="workspace-mobile-primary" role="group" aria-label="Academics">
+        {academic.filter(item=>item.id==='dashboard'||item.id==='exams'||item.id==='calendar').map(navLink)}
+        <button type="button" className="workspace-nav-item" aria-expanded={mobileMore} onClick={()=>setMobileMore(!mobileMore)}><Settings size={18}/><span>More</span></button>
+      </div>
     </nav>}
   </div>;
 }

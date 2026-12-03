@@ -58,7 +58,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
         expect(get).toHaveBeenLastCalledWith({password:true,mediation:'required'});
         expect(login).toHaveBeenCalledTimes(attempt-1);
         fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'SIM123'}});
-        fireEvent.click(screen.getByRole('button',{name:'Authenticate & Connect VTOP'}));
+        fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
         await waitFor(()=>expect(login).toHaveBeenCalledTimes(attempt));
         if (attempt===1) {
           await screen.findByText('Sign-in failed');
@@ -80,8 +80,8 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     const onClose=vi.fn();
     render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={onClose}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-    const username=screen.getByLabelText<HTMLInputElement>('VTOP Registration Number / Username');
-    const password=screen.getByLabelText<HTMLInputElement>('VTOP Password');
+    const username=screen.getByLabelText<HTMLInputElement>('Registration number');
+    const password=screen.getByLabelText<HTMLInputElement>('Password');
     expect(screen.queryByRole('checkbox',{name:/password-manager autofill/})).toBeNull();
     expect(password.form?.getAttribute('autocomplete')).toBe('on');
     expect(username.getAttribute('autocomplete')).toBe('username');
@@ -325,40 +325,33 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       vi.stubGlobal('fetch',vi.fn(async(path:string)=>path==='/api/v1/login/challenge'
         ? fetchCaptcha() : Response.json({error:'AUTH_REQUIRED'},{status:401})));
       render(<AppProvider><App/></AppProvider>);
-      fireEvent.click(await screen.findByRole('button',{name:'Connect Student Account'}));
+      fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       const official=await screen.findByRole('link',{name:'Open official VTOP',exact:true});
       expect(official.getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
       expect(screen.getByText('VTOP asked for an extra security check. Your sign-in and sync are paused.')).toBeDefined();
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect(screen.queryByLabelText('VTOP Password')).toBeNull();
+      expect(screen.queryByLabelText('Password')).toBeNull();
       expect(fetchCaptcha).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole('button',{name:'Try again'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      expect(screen.getByText('Sign in to sync VTOP, LMS and VITOL.')).toBeDefined();
+      expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
       expect(screen.queryByText(/VTOP asked for an extra security check/)).toBeNull();
     } finally {
       window.history.replaceState(null,'','/');
     }
   });
-  it('plays the existing connection animation for one sign-in request and gets a new CAPTCHA on failure',async()=>{
+  it('shows a single sign-in progress state and preserves fields while refreshing CAPTCHA on failure',async()=>{
     let rejectLogin!: (result:{success:false;message:string}) => void;
     const login=vi.fn(()=>new Promise<{success:false;message:string}>(resolve=>{rejectLogin=resolve;}));
-    vi.spyOn(window,'matchMedia').mockReturnValue({matches:false} as MediaQueryList);
-    vi.spyOn(Math,'random').mockReturnValue(.62);
-    const play = vi.spyOn(HTMLVideoElement.prototype,'play').mockResolvedValue();
     state.mockApp.loginVtop=login;
     state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={vi.fn()}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-    const video = document.querySelector('video')!;
-    expect(video.getAttribute('preload')).toBe('auto');
-    expect(video.getAttribute('src')).toContain('login-sync-3.mp4');
-    expect(video.parentElement?.dataset.playing).toBe('false');
-    expect(play).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'),{target:{value:'SYNTHETIC'}});
-    fireEvent.change(screen.getByLabelText('VTOP Password'),{target:{value:' exact synthetic password '}});
+    expect(document.querySelector('video')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+    fireEvent.change(screen.getByLabelText('Password'),{target:{value:' exact synthetic password '}});
     fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'MANUAL'}});
-    const form=(screen.getByLabelText('VTOP Password') as HTMLInputElement).form!;
+    const form=(screen.getByLabelText('Password') as HTMLInputElement).form!;
     act(()=>{
       fireEvent.submit(form);
       fireEvent.submit(form);
@@ -367,15 +360,10 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect((screen.getByRole('button',{name:'Close dialog'}) as HTMLButtonElement).disabled).toBe(true);
     expect(login).toHaveBeenCalledOnce();
     expect(login).toHaveBeenCalledWith(expect.objectContaining({password:' exact synthetic password '}));
-    expect(document.querySelector('video')).toBe(video);
-    expect(play).toHaveBeenCalledOnce();
-    fireEvent.playing(video);
-    expect(video.parentElement?.dataset.playing).toBe('true');
     rejectLogin({success:false,message:'Synthetic rejected credentials'});
     expect(await screen.findByText('Synthetic rejected credentials')).toBeDefined();
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-    expect((screen.getByLabelText('VTOP Password') as HTMLInputElement).value).toBe('');
-    expect(video.parentElement?.dataset.playing).toBe('false');
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe(' exact synthetic password ');
   });
 });
 
@@ -461,11 +449,13 @@ describe('React authentication state',()=>{
       const desktop = within(await screen.findByRole('navigation',{name:'Main navigation'}));
       const mobile = within(screen.getByRole('navigation',{name:'Mobile navigation'}));
       const destinations = ['/dashboard','/exams','/calendar','/assignments','/quizzes','/updates','/rooms','/sources','/settings'];
-      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations);
+      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations.slice(0,3));
+      fireEvent.click(mobile.getByRole('button',{name:'More'}));
+      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href')).sort()).toEqual([...destinations].sort());
       expect(desktop.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations);
       fireEvent.click(mobile.getByRole('link',{name:'Sources'}));
       expect(window.location.pathname).toBe('/sources');
-      expect(mobile.getByRole('link',{name:'Sources'}).getAttribute('aria-current')).toBe('page');
+      expect(desktop.getByRole('link',{name:'Sources'}).getAttribute('aria-current')).toBe('page');
     } finally {
       window.history.replaceState(null,'','/');
     }
@@ -487,7 +477,7 @@ describe('React authentication state',()=>{
     }
   });
 
-  it.each([['/calendar',true],['/calendar',false],['/',false]] as const)('opens Calendar from %s after sign-in with sync success %s', async(startPage,syncSuccess)=>{
+  it.each([['/calendar',true],['/calendar',false],['/',false]] as const)('keeps Calendar deep links and opens overview from home after sign-in %s, sync success %s', async(startPage,syncSuccess)=>{
     state.mockApp=null;
     window.history.replaceState(null,'',startPage+'?skipIntro=true');
     let signedIn = false;
@@ -503,15 +493,15 @@ describe('React authentication state',()=>{
         return signedIn ? Response.json(emptyWorkspace) : Response.json({error:'AUTH_REQUIRED'},{status:401});
       }));
       render(<AppProvider><App/></AppProvider>);
-      fireEvent.click(await screen.findByRole('button',{name:'Connect Student Account'}));
+      fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'),{target:{value:'SYNTHETIC'}});
-      fireEvent.change(screen.getByLabelText('VTOP Password'),{target:{value:'fictional-password'}});
+      fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
-      fireEvent.click(screen.getByRole('button',{name:'Authenticate & Connect VTOP'}));
-      await screen.findByRole('heading',{name:'November 2026',level:1});
+      fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+      await screen.findByRole('heading',{name:startPage==='/'?'Your academic dashboard':'November 2026',level:1});
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect(window.location.pathname).toBe('/calendar');
+      expect(window.location.pathname).toBe(startPage==='/'?'/dashboard':'/calendar');
     } finally {
       window.history.replaceState(null,'','/');
     }
@@ -548,15 +538,15 @@ describe('React authentication state',()=>{
       if (queued) {
         fireEvent.click(await screen.findByRole('button',{name:'Sync',exact:true}));
         fireEvent.click(screen.getByRole('button',{name:'All',exact:true}));
-        expect(screen.getByText('Sign in to sync VTOP, LMS and VITOL.')).toBeDefined();
+        expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
       } else {
         fireEvent.click(await screen.findByRole('button',{name:'Reconnect VTOP',exact:true}));
       }
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'),{target:{value:'SYNTHETIC'}});
-      fireEvent.change(screen.getByLabelText('VTOP Password'),{target:{value:'fictional-password'}});
+      fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
-      fireEvent.click(screen.getByRole('button',{name:'Authenticate & Connect VTOP'}));
+      fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
       const action=await screen.findByRole('button',{name:queued?'VTOP sync queued':'Sync VTOP',exact:true});
       expect((action as HTMLButtonElement).disabled).toBe(queued);
       expect(screen.queryByRole('button',{name:/^(Re)?connect VTOP$/i})).toBeNull();
@@ -568,7 +558,7 @@ describe('React authentication state',()=>{
     }
   });
 
-  it('shows Connect Student Account to a returning user whose VTOP session expired',async()=>{
+  it('keeps the signed-in dashboard available when VTOP expires',async()=>{
     state.mockApp=null;
     window.history.replaceState(null,'','/dashboard?skipIntro=true');
     try {
@@ -577,16 +567,12 @@ describe('React authentication state',()=>{
         statusReports:{vtop:{status:'auth_required',isConfigured:false}},
       })));
       render(<AppProvider><App/></AppProvider>);
-      await screen.findByRole('button',{name:'Open saved calendar'});
-      expect(screen.getByRole('button',{name:'Connect Student Account'})).toBeDefined();
-      expect(screen.queryByRole('heading',{name:'Dashboard',exact:true})).toBeNull();
-      expect(screen.queryByRole('button',{name:'Sync',exact:true})).toBeNull();
-      fireEvent.click(screen.getByRole('button',{name:'Open saved calendar'}));
-      expect(await screen.findByRole('heading',{name:'November 2026',level:1})).toBeDefined();
-      expect(screen.getByRole('button',{name:'Reconnect VTOP',exact:true})).toBeDefined();
-    } finally {
-      window.history.replaceState(null,'','/');
-    }
+      await screen.findByRole('heading',{name:'Your academic dashboard',exact:true});
+      expect(screen.getByRole('button',{name:'Reconnect',exact:true})).toBeDefined();
+      expect(screen.getByRole('button',{name:'Sync',exact:true})).toBeDefined();
+      expect(screen.queryByRole('button',{name:'Sign in with VTOP'})).toBeNull();
+      expect(window.location.pathname).toBe('/dashboard');
+    } finally {window.history.replaceState(null,'','/');}
   });
 
   it('walks through the workspace, opens Help, and lets the user restart the tour',async()=>{
@@ -598,8 +584,11 @@ describe('React authentication state',()=>{
         ok:true,status:200,json:async()=>emptyWorkspace,
       })));
       render(<AppProvider><App/></AppProvider>);
+      await screen.findByRole('heading',{name:'Your academic dashboard'});
+      expect(screen.queryByRole('heading',{name:'Sync your university data'})).toBeNull();
+      fireEvent.click(screen.getByRole('button',{name:'Help',exact:true}));
+      fireEvent.click(screen.getByRole('button',{name:'Start tutorial'}));
       await screen.findByRole('heading',{name:'Sync your university data'});
-      expect(vi.mocked(fetch).mock.calls.map(([path])=>path)).toEqual(['/api/v1/workspace']);
       for (const title of ['Plan your week','Share class reminders','Find help any time']) {
         fireEvent.click(screen.getByRole('button',{name:'Next',exact:true}));
         expect(screen.getByRole('heading',{name:title})).toBeDefined();
@@ -608,7 +597,7 @@ describe('React authentication state',()=>{
       expect(screen.getByRole('heading',{name:'Help',exact:true})).toBeDefined();
       expect(screen.getByRole('heading',{name:'Class groups and reminders'})).toBeDefined();
       expect(localStorage.getItem(TUTORIAL_KEY)).toBe('1');
-      fireEvent.click(screen.getByRole('button',{name:'CATalystCC',exact:true}));
+      fireEvent.click(screen.getByRole('button',{name:'CATlas',exact:true}));
       expect(screen.queryByRole('heading',{name:'Sync your university data'})).toBeNull();
       fireEvent.click(screen.getByRole('button',{name:'Help',exact:true}));
       fireEvent.click(screen.getByRole('button',{name:'Start tutorial'}));

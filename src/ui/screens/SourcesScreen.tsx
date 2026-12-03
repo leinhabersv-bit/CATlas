@@ -19,7 +19,7 @@ import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
-  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, currentUser } = useApp();
+  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
   const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required';
   const canSyncVtop = !needsVtopReconnect && (sourceReports.vtop?.isConfigured ?? !!currentUser?.vtopConnected);
@@ -53,7 +53,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           size="sm"
           variant="outline"
           onClick={() => canSyncVtop ? void syncSource('all') : onOpenVtop(true)}
-          disabled={isOffline || !!syncJob}
+          disabled={isOffline || !!syncJob || syncInProgress}
           leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
         >
           Sync all sources
@@ -63,7 +63,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       {/* Security Architecture Callout */}
       <div className="workspace-source-guidance">
         <Lock size={17} aria-hidden="true"/>
-        <p>Sign in through VTOP to sync all three portals. CATalystCC uses the LMS and VITOL sign-in details listed in your VTOP account.</p>
+        <p>Sign in through VTOP to sync all three portals. CATlas uses the LMS and VITOL sign-in details listed in your VTOP account.</p>
       </div>
 
       {dailySync?.available && <section className="workspace-panel" aria-labelledby="daily-sync-title">
@@ -78,7 +78,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             Sync automatically
           </label>
         </div>
-        <p className="text-sm text-[var(--ink-2)]">CATalystCC checks connected portals daily while their sessions are valid.</p>
+        <p className="text-sm text-[var(--ink-2)]">CATlas checks connected portals daily while their sessions are valid.</p>
       </section>}
 
       {/* Source 1: VTOP */}
@@ -108,7 +108,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono tabular-nums">
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Exams Verified</span>
+            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Exams</span>
             <strong className="text-sm text-[var(--text)]">
               {sourceReports.vtop?.visibleExamCount ?? 0} In View
             </strong>
@@ -120,9 +120,9 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             </strong>
           </div>
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Auth Method</span>
+            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Connection</span>
             <strong className="text-sm text-[var(--text)]">
-              {canSyncVtop ? 'Attended Session' : 'Not Connected'}
+              {canSyncVtop ? 'Connected' : 'Not Connected'}
             </strong>
           </div>
         </div>
@@ -139,7 +139,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         {sourceReports.vtop?.semesters?.length ? (
           <label className="block text-xs text-[var(--text-muted)]">Academic semester
             <select aria-label="Academic semester" value={sourceReports.vtop.semesterId || ''}
-              disabled={!canSyncVtop || isOffline || !!syncJob}
+              disabled={!canSyncVtop || isOffline || !!syncJob || syncInProgress}
               onChange={e => { if (e.target.value) void syncSource('vtop', e.target.value); }}
               className="block mt-1 p-2 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
               <option value="" disabled>Choose a semester to sync</option>
@@ -151,7 +151,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button
             size="sm"
             variant="primary"
-            disabled={isOffline || !!syncJob}
+            disabled={isOffline || !!syncJob || syncInProgress}
             onClick={canSyncVtop ? ()=>void syncSource('vtop') : ()=>onOpenVtop()}
           >
             {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
@@ -159,7 +159,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button
             size="sm"
             variant="ghost"
-            disabled={isOffline || !!syncJob}
+            disabled={isOffline || !!syncJob || syncInProgress}
             className="text-[var(--bad)]"
             onClick={() => disconnectSource('vtop')}
           >
@@ -205,23 +205,23 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             </strong>
           </div>
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Connection Mode</span>
+            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Connection</span>
             <strong className="text-sm text-[var(--ink)]">
-              {sourceReports.lms?.connectionMethod === 'moodle_api' ? 'Official Web Services Token' : (sourceReports.lms?.connectionMethod === 'attended_session' ? 'Attended Session' : 'Not Connected')}
+              {sourceReports.lms?.connectionMethod === 'moodle_api' ? 'Connected' : (sourceReports.lms?.connectionMethod === 'attended_session' ? 'Connected' : 'Not Connected')}
             </strong>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
-          <Button size="sm" variant="outline" onClick={() => syncSource('lms')}>
+          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={() => syncSource('lms')}>
             Sync LMS Deadlines
           </Button>
-          <Button size="sm" variant="ghost" onClick={()=>onOpenVtop()}>Reconnect through VTOP</Button>
-          <Button size="sm" variant="ghost" onClick={()=>disconnectSource('lms')}>Disconnect LMS</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>disconnectSource('lms')}>Disconnect LMS</Button>
         </div>
       </div>
 
-      {sourceReports.lms?.credentialsVerified && <p className="text-xs text-[var(--ok)]">LMS account verified through VTOP.</p>}
+      {sourceReports.lms?.credentialsVerified && <p className="text-xs text-[var(--ok)]">LMS connected.</p>}
       {sourceReports.lms?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">LMS: {sourceReports.lms.lastErrorMessage}</p>}
 
       {/* Source 3: VITOL */}
@@ -257,7 +257,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
             <span className="text-[10px] text-[var(--text-muted)] uppercase block">Quizzes Tracked</span>
             <strong className="text-sm text-[var(--text)]">
-              {sourceReports.vitol?.status === 'live_synced' ? `${sourceReports.vitol.itemsDetected} In calendar` : 'Not verified'}
+              {sourceReports.vitol?.status === 'live_synced' ? `${sourceReports.vitol.itemsDetected} In calendar` : 'Not synced'}
             </strong>
           </div>
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
@@ -269,7 +269,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
-          <Button size="sm" variant="outline" onClick={() => syncSource('vitol')}>
+          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={() => syncSource('vitol')}>
             Sync VITOL Quizzes
           </Button>
           <Button
@@ -279,11 +279,11 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           >
             Reconnect through VTOP
           </Button>
-          <Button size="sm" variant="ghost" onClick={()=>disconnectSource('vitol')}>Disconnect VITOL</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>disconnectSource('vitol')}>Disconnect VITOL</Button>
         </div>
       </div>
 
-      {sourceReports.vitol?.credentialsVerified && <p className="text-xs text-[var(--ok)]">VITOL account verified for the selected semester.</p>}
+      {sourceReports.vitol?.credentialsVerified && <p className="text-xs text-[var(--ok)]">VITOL connected.</p>}
       {sourceReports.vitol?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">VITOL: {sourceReports.vitol.lastErrorMessage}</p>}
     </div>
   );

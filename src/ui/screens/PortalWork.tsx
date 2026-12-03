@@ -14,7 +14,12 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)
     .sort((a,b)=>(a.dueAt || a.startsOn || '').localeCompare(b.dueAt || b.startsOn || ''));
-  const visible=compact?assessments.slice(0,2):assessments;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const finished=assessments.filter(event=>event.status==='completed'||event.status==='cancelled');
+  const open=assessments.filter(event=>!finished.includes(event));
+  const overdue=open.filter(event=>event.dueAt ? Date.parse(event.dueAt)<Date.now() : !!event.startsOn && event.startsOn<today);
+  const upcoming=open.filter(event=>!overdue.includes(event));
+  const visible=compact?[...upcoming,...overdue].slice(0,2):assessments;
   const Icon=isLms?BookOpen:GraduationCap;
 
   return <section aria-label={title} className={compact?'workspace-panel':'space-y-6'}>
@@ -33,16 +38,16 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
 
     {statusMessage && <p className="workspace-note" role="status">{statusMessage}</p>}
     {visible.length ? <div className="space-y-3">
-      {!compact && <h2 className="font-semibold">Dated {page}</h2>}
-      {visible.map(event=><ExamTicketCard key={event.id} event={event} density={compact ? 'dashboard' : undefined}/>)}
+      {compact ? visible.map(event=><ExamTicketCard key={event.id} event={event} density="dashboard"/>) :
+        ([['Upcoming / pending',upcoming],['Overdue / past',overdue],['Completed / cancelled',finished]] as const).map(([label,items])=>items.length>0&&<section key={label} className="workspace-panel space-y-3"><h2 className="font-semibold">{label} · {items.length}</h2>{items.map(event=><ExamTicketCard key={event.id} event={event}/>)}</section>)}
     </div> : !statusMessage && <p className="workspace-note">
-      {courses === undefined ? `Choose Sync → ${source.toUpperCase()} to check your courses.`
+      {compact && assessments.length>0 ? 'No pending work.' : courses === undefined ? `Choose Sync → ${source.toUpperCase()} to check your courses.`
         : courses.length ? isLms ? 'No dated assignments returned for the matched courses.' : 'No dated assessments were returned for the matched courses.'
         : 'No enrolled courses could be matched to this VTOP timetable.'}
     </p>}
 
-    {!!courses?.length && <div className="space-y-2">
-      <h3 className="workspace-kicker">Matched courses</h3>
+    {!!courses?.length && <details className="workspace-panel">
+      <summary className="workspace-disclosure">Connected courses · {courses.length}</summary>
       <ul className={compact?'workspace-course-list':'workspace-course-list workspace-course-grid'}>
         {(compact?courses.slice(0,2):courses).map(course=><li key={course.url}>
           <a href={course.url} target="_blank" rel="noreferrer">
@@ -52,6 +57,6 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
           {course.faculty && <p>{course.faculty}</p>}
         </li>)}
       </ul>
-    </div>}
+    </details>}
   </section>;
 }

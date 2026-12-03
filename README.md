@@ -1,6 +1,6 @@
-# CATalystCC — Independent Exam API
+# CATlas — Independent Exam API
 
-CATalyst is an exam, assignment and quiz tracker for VIT Chennai. Its own Express API communicates directly with VTOP, LMS and VITOL using user-authorized sessions. It does not send credentials or sessions to AmazeCC or UniCC. Mandatory personal VTOP timetable matching is enforced for new official imports. No attendance, grades or unrelated features are exposed by the new API.
+CATlas is an exam, assignment and quiz tracker for VIT Chennai. Its own Express API communicates directly with VTOP, LMS and VITOL using user-authorized sessions. It does not send credentials or sessions to AmazeCC or UniCC. Mandatory personal VTOP timetable matching is enforced for new official imports. No attendance, grades or unrelated features are exposed by the new API.
 
 ## Run locally
 
@@ -57,7 +57,7 @@ An installable, notification-first calendar that checks VTOP, VITOL and LMS for 
 ## Rules of truth and trust
 
 - A source parser existing is **not** proof that live VTOP, LMS or VITOL works today. No real sign-in or external provider access has been tested here.
-- Background sync is a **design goal**, conditional on permission and reliable unattended source authentication. Never bypass CAPTCHA, OTP, university access policies, or technical protections.
+- Background sync is a **design goal**, conditional on permission and reliable unattended source authentication. Respect university access policies. The UniCC-derived optional image field prefill runs only during a student-initiated sign-in; interactive challenges and OTP remain official-portal-only. Verify that university policy permits prefill before production rollout.
 - Distinguish last verified data from new data, and never turn an upstream fetch failure into a false cancellation.
 - No real student credentials, session cookies, personal seat details or PII in prompts, code, fixtures, logs, screenshots or public repositories.
 - Existing repositories contain patterns that require redesign; do not transplant their auth/security approach.
@@ -72,3 +72,7 @@ An installable, notification-first calendar that checks VTOP, VITOL and LMS for 
 ## Stage 0 deliverable
 
 A reviewable plan, complete reference audit, per-source authentication feasibility matrix, secure architecture, normalized event/database schemas, room permissions, notification/sync design, UI flows, roadmap, test strategy and explicit unresolved blockers. Stage 1 begins only after explicit approval.
+
+
+## Recovery branch
+See `RECOVERY_REPORT.md` for UniCC integration, UI/session fixes, validation limits and remaining release gates.

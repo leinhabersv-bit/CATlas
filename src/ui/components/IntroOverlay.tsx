@@ -28,6 +28,7 @@ export function IntroOverlay({onComplete,forcePlay=false}:IntroOverlayProps) {
       if(!forcePlay && !['true','1'].includes(requested||'') &&
         sessionStorage.getItem(SESSION_INTRO_KEY)==='1'){finish();return;}
     } catch {}
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){finish();return;}
     const receive=(event:MessageEvent)=>{
       if(event.origin===window.location.origin && event.source===frame.current?.contentWindow &&
          event.data?.type==='catlas-intro-complete')finish();

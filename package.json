@@ -1,7 +1,7 @@
 {
   "name": "catalyst-stage1",
   "version": "1.0.0",
-  "description": "CATalyst independent exam, assignment and quiz tracker API",
+  "description": "CATlas independent exam, assignment and quiz tracker API",
   "private": true,
   "type": "module",
   "scripts": {

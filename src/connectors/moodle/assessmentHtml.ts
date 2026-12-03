@@ -18,7 +18,7 @@ export function officialActivityUrl(raw: unknown, host: string, activity: 'assig
 export function calendarLinks(html: string, host: string, activity:'assign'|'quiz') {
   const doc = documentOf(html);
   if(doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED','University returned a login page.');
-  const calendar = doc.querySelector('table.calendartable, table.calendarmonth, [data-region="calendar"], [data-region="month-view"], .calendarwrapper, .block_calendar_month');
+  const calendar = doc.querySelector('table.calendartable, table.calendarmonth, [data-region="calendar"], [data-region="month-view"], .calendarwrapper, .block_calendar_month, table:has(td.day.hasevent)');
   if(!calendar) throw new MoodleError('PARSER_ERROR','University calendar HTML was not recognized.');
   const links = new Set<string>();
   for(const anchor of calendar.querySelectorAll('a[href]')) {

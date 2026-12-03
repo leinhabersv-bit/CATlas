@@ -70,7 +70,7 @@ export function ExamDetailScreen() {
     <section className="workspace-panel" aria-labelledby="exam-history">
       <div className="classroom-panel-heading"><History size={20} aria-hidden="true"/><h2 id="exam-history">Schedule changes</h2></div>
       {recordedChanges.length ? <DiffViewer changes={recordedChanges}/>
-        : <p className="workspace-note">CATalystCC has no recorded changes for this exam.</p>}
+        : <p className="workspace-note">CATlas has no recorded changes for this exam.</p>}
     </section>
   </div>;
 }

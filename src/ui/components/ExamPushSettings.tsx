@@ -37,7 +37,7 @@ export function ExamPushSettings() {
         setKey(Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),char=>char.charCodeAt(0)));
         setEnabled(!!activeOnDevice);
       } catch {
-        if (active) setMessage('Exam reminders are temporarily unavailable. Reload CATalyst to try again.');
+        if (active) setMessage('Exam reminders are temporarily unavailable. Reload CATlas to try again.');
       } finally {
         if (active) setLoading(false);
       }
@@ -58,7 +58,7 @@ export function ExamPushSettings() {
       setEnabled(true);
       setMessage('Exam reminders are on for this device.');
     } catch {
-      setMessage(Notification.permission==='denied' ? 'Allow notifications for CATalyst in your device or browser settings.'
+      setMessage(Notification.permission==='denied' ? 'Allow notifications for CATlas in your device or browser settings.'
         : 'Could not enable exam reminders. Try again.');
     } finally {setBusy(false);}
   };
@@ -87,7 +87,7 @@ export function ExamPushSettings() {
         setEnabled(false);
         setMessage('Exam reminders are off for this device.');
       } else {
-        setMessage('Test queued for 12 seconds from now. You can close CATalyst.');
+        setMessage('Test queued for 12 seconds from now. You can close CATlas.');
       }
     } catch {setMessage('Could not complete the request. Try again.');}
     finally {setBusy(false);}
@@ -101,7 +101,7 @@ export function ExamPushSettings() {
         <Button variant="outline" disabled={busy} onClick={()=>void update('test')}>Send test notification</Button>
         <Button variant="ghost" disabled={busy} onClick={()=>void update('disable')}>Turn off on this device</Button>
       </> : <Button disabled={busy || loading || !key} onClick={()=>void enable()}>Enable exam reminders</Button>}
-    </div> : <p>On iPhone or iPad, add CATalyst to your Home Screen and open it there to enable reminders. Use a browser with Web Push support on other devices.</p>}
+    </div> : <p>On iPhone or iPad, add CATlas to your Home Screen and open it there to enable reminders. Use a browser with Web Push support on other devices.</p>}
     {message && <p role="status">{message}</p>}
   </section>;
 }

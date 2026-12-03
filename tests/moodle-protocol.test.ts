@@ -59,15 +59,16 @@ describe('Moodle attended protocol with fictional data',()=>{
     upstream([{body:login},{body:ambiguous},{body:ambiguous}]);
     await expect(new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','separate password')).rejects.toMatchObject({code:'AUTH_EXPIRED'});
   });
-  it('preserves exact passwords, rotates cookies, verifies a protected page and reads only the session calendar',async()=>{
+  it('preserves exact passwords, reuses authenticated response, and reads only the session calendar',async()=>{
     const requests=upstream([{body:login,headers:{'set-cookie':['MoodleSession=initial; Path=/']}},
       {status:303,headers:{location:'/my/','set-cookie':['MoodleSession=rotated; Path=/']}},
-      {body:protectedPage},{body:protectedPage},{body:protectedPage},
+      {body:protectedPage},{body:protectedPage},
       {body:JSON.stringify([{error:false,data:{events:[event],lastid:101}}])}]);
     const client=new MoodleClient('lms.vit.ac.in');const session=await client.login('SYNTHETIC',' exact password ');
     expect(new URLSearchParams(requests[1]!.body).get('password')).toBe(' exact password ');
     expect(new URLSearchParams(requests[1]!.body).get('logintoken')).toBe('synthetic-token');
     expect(requests[2]!.options.headers.Cookie).toBe('MoodleSession=rotated');
+    expect(requests).toHaveLength(3);
     expect(await client.calendar(session)).toHaveLength(1);
     expect(requests.every(r=>r.options.rejectUnauthorized===true && r.options.hostname==='lms.vit.ac.in')).toBe(true);
     const args=JSON.parse(requests.at(-1)!.body)[0].args;expect(args.userid).toBeUndefined();
@@ -122,6 +123,16 @@ describe('Moodle attended protocol with fictional data',()=>{
     vi.restoreAllMocks();
     upstream([{body:protectedPage},{body:JSON.stringify([{error:true,exception:{errorcode:'private-student-value'}}])}]);
     await expect(client.enrolledCourses(session)).rejects.toMatchObject({code:'PARSER_ERROR',message:'Moodle rejected the course list request.'});
+  });
+  it('uses the UniCC monthly calendar endpoint on the HTML compatibility path',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
+    const html='<table class="calendartable"><tr><td class="day hasevent"><a href="/mod/assign/view.php?id=31">Assignment</a></td></tr></table>';
+    const month={body:JSON.stringify([{error:false,data:{html}}])};
+    const requests=upstream([{body:protectedPage},month,month,month]);
+    expect(await client.htmlCalendar(session,'assign')).toEqual(['https://lms.vit.ac.in/mod/assign/view.php?id=31']);
+    expect(requests.slice(1).every(r=>r.options.path.includes('info=core_calendar_get_calendar_monthly_view'))).toBe(true);
+    expect(JSON.parse(requests[1]!.body)[0].args.view).toBe('monthblock');
   });
   it('follows personal calendar pagination and rejects a repeated page',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};

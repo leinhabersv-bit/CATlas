@@ -134,7 +134,7 @@ async function loadSession(req: Request) {
 async function requireSession(req: Request, res: Response): Promise<AppSession | null> {
   const session = await loadSession(req);
   if (!session) {
-    res.status(401).json({ success: false, error: 'AUTH_REQUIRED', message: 'Sign in to CATalystCC first.' });
+    res.status(401).json({ success: false, error: 'AUTH_REQUIRED', message: 'Sign in to CATlas first.' });
     return null;
   }
   return session;
@@ -370,7 +370,7 @@ app.get(['/api/events','/api/v1/events'], handleAsync(async (req: Request, res: 
 
 // Dedicated first-party exam API. Reads never trigger upstream traffic.
 app.get('/api/v1/status', (_req, res) => {
-  res.json({success:true, service:'CATalyst API', version:1, provider:'self-hosted',
+  res.json({success:true, service:'CATlas API', version:1, provider:'self-hosted',
     sources:['vtop','lms','vitol'], timetableMatching:'required', authentication:'attended-vtop',
     liveUpstreamHealth:'not_checked'});
 });
@@ -507,24 +507,24 @@ app.get(['/api/sources/vtop/captcha','/api/v1/login/challenge'], handleAsync(asy
       success: false,
       error: interactive ? 'VTOP_INTERACTIVE_CHALLENGE' : 'VTOP_UNREACHABLE',
       message: interactive
-        ? 'VTOP requires a security check on the official VTOP portal. CATalystCC could not start a sign-in session.'
-        : 'Could not load the VTOP CAPTCHA. Try refreshing it.',
+        ? 'VTOP requires a security check on the official VTOP portal. CATlas could not start a sign-in session.'
+        : 'Could not prepare VTOP sign-in. Try again.',
     });
   }
 }));
 
 // 5.2 Real VTOP Login & Ingest
 app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Request, res: Response) => {
-  const { sessionId, username, password, captchaStr, syncAll = false } = req.body || {};
+  const { sessionId, username, password, captchaStr, syncAll = false, deferSync = false } = req.body || {};
   if (![sessionId, username, password, captchaStr].every((v) => typeof v === 'string' && v.length > 0)) {
     return res.status(400).json({ success: false, error: 'MISSING_FIELDS' });
   }
   if ([sessionId, username, password, captchaStr].some((v) => v.length > 512)) {
     return res.status(400).json({ success: false, error: 'INPUT_TOO_LONG' });
   }
-  if (typeof syncAll !== 'boolean') return res.status(400).json({success:false,error:'INVALID_SOURCE'});
+  if (typeof syncAll !== 'boolean' || typeof deferSync !== 'boolean') return res.status(400).json({success:false,error:'INVALID_SOURCE'});
   if (parseCookie(req.headers.cookie).catalyst_login !== sessionId) {
-    return res.status(403).json({success:false,error:'LOGIN_CHALLENGE_MISMATCH',message:'Load a fresh CAPTCHA in this browser.'});
+    return res.status(403).json({success:false,error:'LOGIN_CHALLENGE_MISMATCH',message:'Start a fresh secure sign-in in this browser.'});
   }
 
   const store = sharedStorage();
@@ -544,8 +544,10 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   }
 
   // A fresh authenticated application session replaces any prior browser session.
-  const previous = store ? undefined : getSession(req);
-  if (previous) {
+  const previous = await loadSession(req);
+  const sameAccount = previous?.user.studentId === authRes.studentId;
+  const priorSnapshot = sameAccount && previous ? saveSession(previous) : undefined;
+  if (previous && !store) {
     Object.values(getConnectors(previous)).forEach((c) => c.clearSession());
     appSessions.delete(previous.token);
   }
@@ -557,7 +559,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
     name: authRes.studentName || 'VTOP Student',
     vtopConnected: true,
   };
-  const session: AppSession = { token, user, createdAt: Date.now() };
+  const session: AppSession = priorSnapshot ? restoreSession(token,{...priorSnapshot,user,createdAt:Date.now()},0) : { token, user, createdAt: Date.now() };
   if (!store) appSessions.set(token, session);
   const connector = getConnectors(session).vtop;
   connector.setSession({
@@ -566,18 +568,21 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
     authorizedId: authRes.authorizedID, // Server-issued upstream form field, NOT student ID
     csrfToken: authRes.csrf,
     createdAt: new Date().toISOString(),
-  });
+  }, !!priorSnapshot);
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const issueSessionCookie=()=>{
   res.setHeader('Set-Cookie', [
     `catalyst_session=${token}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${SESSION_TTL_MS / 1000}`,
     `catalyst_login=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
   ]);
+  };
 
   if (store) {
     const oldToken = parseCookie(req.headers.cookie).catalyst_session;
     const key = sessionKey(token);
     await store.createSession(key, studentId, saveSession(session), session.createdAt + SESSION_TTL_MS,
       oldToken ? sessionKey(oldToken) : undefined);
+    issueSessionCookie();
     const job = await store.reserveJob(studentId,key,syncAll ? 'all' : 'vtop').catch(()=>{
       console.warn('Could not reserve exam sync after verified VTOP sign-in.');
       return undefined;
@@ -590,6 +595,10 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
         : 'VTOP sign-in verified. Use Sync to try again.'});
   }
 
+  issueSessionCookie();
+  // Browser sign-in returns immediately; initial retrieval uses the regular sync API.
+  if (deferSync) return res.json({success:true,protectedResourceVerified:true,user,studentName:authRes.studentName,
+    report:connector.getStatusReport(),syncDeferred:true,message:'Signed in. Loading your academic data…'});
   if (syncAll) {
     const result = await performSync(session,'all',undefined,()=>appSessions.get(token)===session,
       (source,events,partial)=>{detector.processBatch(source,events,partial,false);});
@@ -634,7 +643,7 @@ const publicJob = (job: SyncJob) => ({id:job.id, source:job.source, status:job.s
 const connectToSync = 'Sign in to VTOP to sync your sources. Saved exams are still available.';
 
 function syncFailureMessage(session:AppSession, result:{successes:number; failures:Record<string,string>}) {
-  if (!getConnectors(session).vtop.getSession()) return connectToSync;
+  if (result.failures.vtop === 'AUTH_EXPIRED' || (!result.successes && !getConnectors(session).vtop.getSession())) return connectToSync;
   const entries = Object.entries(result.failures);
   const prefix = result.successes ? 'Some sources synced. ' : '';
   if (entries.length > 1) return prefix + 'Check Sources for sync details.';
@@ -729,8 +738,8 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       continue;
     }
     accept(key,result.normalizedEvents,result.isPartial);
+    successes++; // Partial imports contain useful verified records.
     if (result.isPartial) failures[key] = 'PARTIAL';
-    else successes++;
   }
   return {successes,failures};
 }
@@ -750,7 +759,7 @@ export async function runQueuedSync(payload: unknown) {
     const retry = job.attempts < 3;
     // Release only this worker's lease. If storage is still down, the lease expires on its own.
     await store.finishJob(job,retry ? 'queued' : 'failed',
-      retry ? 'CATalystCC was temporarily unavailable. Retrying.' : 'CATalystCC could not finish sync. Try again.'
+      retry ? 'CATlas was temporarily unavailable. Retrying.' : 'CATlas could not finish sync. Try again.'
     ).catch(()=>{});
     throw error;
   }
@@ -832,8 +841,9 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
     (key,events,partial)=>{outcomes[key] = detector.processBatch(key,events,partial,false);});
   if (!result) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   const {failures} = result;
-  return res.status(Object.keys(failures).length ? 502 : 200).json({
+  return res.status(Object.keys(failures).length && !result.successes ? 502 : 200).json({
     success: Object.keys(failures).length === 0,
+    partial: result.successes > 0 && Object.keys(failures).length > 0,
     outcomes,
     failures,
     message: Object.keys(failures).length ? syncFailureMessage(session,result) : undefined,
@@ -1045,7 +1055,7 @@ app.get('*', (req: Request, res: Response) => {
 const PORT = process.env.PORT || 3000;
 if (process.env.NODE_ENV !== 'test' && process.env.VERCEL !== '1') {
   app.listen(PORT, () => {
-    console.log(`[CATalyst] Stage 2C Server running at http://localhost:${PORT}`);
+    console.log(`[CATlas] Stage 2C Server running at http://localhost:${PORT}`);
   });
 }
 

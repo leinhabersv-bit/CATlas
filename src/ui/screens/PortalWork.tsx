@@ -36,14 +36,15 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
         : <button type="button" className="workspace-text-link" onClick={()=>navigateTo('sources')}>Source settings <ArrowUpRight size={15}/></button>}
     </div>
 
+    {report?.status==='live_synced' && report.courseAvailability==='empty' && <p className="workspace-note" role="status">No courses are currently enrolled in {isLms?'LMS':'VITOL'}.</p>}
     {statusMessage && <p className="workspace-note" role="status">{statusMessage}</p>}
     {visible.length ? <div className="space-y-3">
       {compact ? visible.map(event=><ExamTicketCard key={event.id} event={event} density="dashboard"/>) :
         ([['Upcoming / pending',upcoming],['Overdue / past',overdue],['Completed / cancelled',finished]] as const).map(([label,items])=>items.length>0&&<section key={label} className="workspace-panel space-y-3"><h2 className="font-semibold">{label} · {items.length}</h2>{items.map(event=><ExamTicketCard key={event.id} event={event}/>)}</section>)}
-    </div> : !statusMessage && <p className="workspace-note">
+    </div> : !statusMessage && report?.courseAvailability!=='empty' && <p className="workspace-note">
       {compact && assessments.length>0 ? 'No pending work.' : courses === undefined ? `Choose Sync → ${source.toUpperCase()} to check your courses.`
         : courses.length ? isLms ? 'No dated assignments returned for the matched courses.' : 'No dated assessments were returned for the matched courses.'
-        : 'No enrolled courses could be matched to this VTOP timetable.'}
+        : 'Course availability has not yet been confirmed. Sync this source to check.'}
     </p>}
 
     {!!courses?.length && <details className="workspace-panel">

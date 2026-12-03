@@ -72,6 +72,11 @@ export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
     {label:'LMS assignments',count:events.filter(event=>event.origin==='lms'&&event.status!=='completed'&&event.status!=='cancelled').length,page:'assignments',Icon:ClipboardList,tone:'is-lms'},
     {label:'VITOL quizzes',count:events.filter(event=>event.origin==='vitol'&&event.status!=='completed'&&event.status!=='cancelled').length,page:'quizzes',Icon:GraduationCap,tone:'is-vitol'},
   ] as const;
+  const countLabel=(page:string,count:number)=>{
+    if(count)return String(count);
+    const report=sourceReports[page==='exams'?'vtop':page==='assignments'?'lms':'vitol'];
+    return report?.status==='live_synced'?'0':'—';
+  };
   const dateLabel=new Intl.DateTimeFormat('en-IN',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Kolkata'}).format(new Date());
   const pending=events.filter(e=>(e.origin==='lms'||e.origin==='vitol')&&e.status!=='completed'&&e.status!=='cancelled');
   const now=Date.now();
@@ -80,14 +85,14 @@ export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
   return <div className="workspace-dashboard catlas-home">
     <div className="catlas-page-heading"><div><p className="catlas-date">{dateLabel}</p><h1>Your academic dashboard</h1><p>{currentUser?.studentId || 'VIT Chennai'}{semester?.label ? ` · ${semester.label}` : ''}</p></div><button className="catlas-outline" onClick={()=>navigateTo('calendar')}><CalendarDays size={17}/> Calendar <ArrowRight size={15}/></button></div>
     <div className="workspace-shortcuts">
-      {shortcuts.map(({label,count,page,Icon,tone})=><button key={page} type="button" onClick={()=>navigateTo(page)} className={`workspace-shortcut ${tone}`}><span className={`workspace-icon ${tone}`}><Icon size={19} aria-hidden="true"/></span><span><strong>{count}</strong><span>{label}</span></span><ArrowRight size={16}/></button>)}
+      {shortcuts.map(({label,count,page,Icon,tone})=><button key={page} type="button" onClick={()=>navigateTo(page)} className={`workspace-shortcut ${tone}`}><span className={`workspace-icon ${tone}`}><Icon size={19} aria-hidden="true"/></span><span><strong>{countLabel(page,count)}</strong><span>{label}</span></span><ArrowRight size={16}/></button>)}
     </div>
     <div className="catlas-home-grid">
       <section className="catlas-next"><div className="catlas-next-top"><span><CalendarDays size={18}/> NEXT EXAM</span><span>VTOP</span></div>
       {nextExam ? <><p className="catlas-next-date">{nextExam.startsOn ? examDateLabel.format(new Date(nextExam.startsOn)) : 'Date to be announced'}</p><h2>{nextExam.title}</h2><p>{nextExam.courseCode}</p><div className="catlas-next-meta"><span><Clock size={16}/>{nextExam.startsAt || 'Time pending'}{nextExam.endsAt ? ` – ${nextExam.endsAt}` : ''}</span><span><MapPin size={16}/>{nextExam.venue || 'Venue pending'}{nextExam.seatNo ? ` · Seat ${nextExam.seatNo}` : ''}</span></div><button onClick={()=>navigateTo('exam-detail',{eventId:nextExam.id})}>Exam details & seating <ArrowRight size={17}/></button></> : sourceReports.vtop?.status==='live_synced' ? <div className="catlas-empty-exams"><img src={noExamsImage} alt="Happy celebratory illustration" className="catlas-empty-exams-image"/><div className="catlas-empty-exams-copy"><h2>There are no exams, Yay!</h2><p>No upcoming exams are in your current VTOP schedule. Relax a little and keep an eye on assignments and quizzes.</p></div><button onClick={()=>navigateTo('sources')}>Manage connection <ArrowRight size={17}/></button></div> : <><h2>Exam schedule not yet confirmed</h2><p>Sync VTOP to check for upcoming exams.</p><button onClick={()=>navigateTo('sources')}>Manage connection <ArrowRight size={17}/></button></>}
       </section>
       <section className="workspace-panel catlas-agenda"><div className="workspace-section-heading"><h2>Next deadlines</h2><button className="workspace-text-link" onClick={()=>navigateTo('calendar')}>Calendar <ArrowRight size={15}/></button></div>
-      {nextWork.length ? nextWork.map(e=><button className="catlas-agenda-row" key={e.id} onClick={()=>navigateTo(e.origin==='lms'?'assignments':'quizzes')}><span className={`workspace-icon ${e.origin==='lms'?'is-lms':'is-vitol'}`}>{e.origin==='lms'?<ClipboardList size={17}/>:<GraduationCap size={17}/>}</span><span><strong>{e.title}</strong><small>{e.courseCode} · {new Date(deadline(e)).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})}</small></span><ArrowRight size={15}/></button>):<p className="workspace-note">No upcoming deadlines in your synced data.</p>}
+      {nextWork.length ? nextWork.map(e=><button className="catlas-agenda-row" key={e.id} onClick={()=>navigateTo(e.origin==='lms'?'assignments':'quizzes')}><span className={`workspace-icon ${e.origin==='lms'?'is-lms':'is-vitol'}`}>{e.origin==='lms'?<ClipboardList size={17}/>:<GraduationCap size={17}/>}</span><span><strong>{e.title}</strong><small>{e.courseCode} · {new Date(deadline(e)).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})}</small></span><ArrowRight size={15}/></button>):<p className="workspace-note">{sourceReports.lms?.status==='live_synced' && sourceReports.vitol?.status==='live_synced' ? 'No upcoming deadlines in your synced data.' : 'Some academic sources have not been confirmed. Check Sources for details.'}</p>}
       </section>
     </div>
     <ExamGroups {...groups} onOpenVtop={onOpenVtop} compact/>

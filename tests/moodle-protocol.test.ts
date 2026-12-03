@@ -100,6 +100,18 @@ describe('Moodle attended protocol with fictional data',()=>{
     vi.restoreAllMocks();upstream([{body:protectedPage},{body:JSON.stringify([{error:true,exception:{errorcode:'invalidsesskey'}}])}]);
     await expect(client.calendar(session)).rejects.toMatchObject({code:'AUTH_EXPIRED'});
   });
+  it('distinguishes a verified zero-course response from an unmatched course list',async()=>{
+    const connector=new LmsConnector();
+    connector.setSession({source:'lms',cookies:'MoodleSession=synthetic',csrfToken:'syntheticKey',authorizedId:'42',createdAt:new Date().toISOString()});
+    const enrolled=vi.spyOn(MoodleClient.prototype,'enrolledCourses').mockResolvedValue([]);
+    const options={studentId:'SYNTHETIC',timetable:{semesterId:'CH202600001',registrations:[{courseCode:'TEST1001',classId:'CH01',faculty:'Iris Example'}]}};
+    expect(await connector.sync(options)).toMatchObject({success:true,isPartial:false,normalizedEvents:[]});
+    expect(connector.getStatusReport()).toMatchObject({courseAvailability:'empty',enrolledCourseCount:0,status:'live_synced'});
+    enrolled.mockResolvedValue([{id:7,fullname:'OTHER2000',shortname:'OTHER2000'}]);
+    expect(await connector.sync(options)).toMatchObject({success:false,errorClassification:'PARSER_ERROR'});
+    expect(connector.getStatusReport()).toMatchObject({courseAvailability:'unmatched',enrolledCourseCount:1,status:'degraded'});
+  });
+
   it('recognizes a verified empty JSON response and rejects unrelated HTML',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
     upstream([{body:protectedPage},{body:'[{"error":false,"data":{"events":[],"lastid":0}}]'}]);

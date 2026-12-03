@@ -20,6 +20,7 @@ import {VtopConnectModal} from './components/VtopConnectModal.js';
 import {Button} from './components/Button.js';
 import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
 import {SyncButton} from './components/SyncButton.js';
+import {UpdateNotice} from './components/UpdateNotice.js';
 import {officialVtopUrl} from './vtop.js';
 import type {ScreenId} from './types.js';
 
@@ -202,6 +203,7 @@ export function App() {
         </nav>
       </aside>}
       <main className={showWorkspace?'workspace-content':'workspace-landing'} id="main-content" tabIndex={-1}>
+        <UpdateNotice busy={showLogin || !!syncJob || syncInProgress || showIntro}/>
         {blockedLoginTarget && !isOffline && <aside className="workspace-note mb-4" aria-label="VTOP sign-in">
           <p role="status">VTOP asked for an extra security check. Your sign-in and sync are paused.</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -209,7 +211,7 @@ export function App() {
             <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
           </div>
         </aside>}
-        {isAuthenticated && !isOffline && vtopNeedsSignIn && <aside className="workspace-reconnect" role="status">
+        {isAuthenticated && !isOffline && vtopNeedsSignIn && !blockedLoginTarget && <aside className="workspace-reconnect" role="status">
           <div><strong>VTOP needs reconnection</strong><p>Your saved exams and coursework are still available.</p></div>
           <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={connectAccount}>Reconnect</Button>
         </aside>}

@@ -73,6 +73,9 @@ export interface SourceConnectorResult<T> {
 }
 
 export interface SourceStatusReport {
+  courseAvailability?: 'empty' | 'unmatched' | 'matched';
+  enrolledCourseCount?: number;
+  courseCheckSemester?: string;
   matchedCourses?: MatchedPortalCourse[];
   credentialsVerified?:boolean;
   registeredClassCount?: number;

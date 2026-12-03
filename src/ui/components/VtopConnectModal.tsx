@@ -61,7 +61,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     if (requestId !== captchaRequest.current) return;
     if (res.interactiveChallenge) {
       setIsPreparingSignIn(false);
-      onChallenge();
+      setAutomationMessage('VTOP requires an additional security check.');
+      setErrorMessage(previous=>previous||'Complete the required security check on official VTOP. CATlas cannot continue this sign-in.');
       return;
     }
 
@@ -189,7 +190,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }
 
     setErrorMessage(res.message || 'VTOP authentication failed.');
-    await prepareAutomatedSignIn(false);
+    // Preserve the specific login rejection. A fresh challenge is requested only
+    // when the student chooses Retry, not immediately after invalid credentials.
+    setAutomationReady(false);setSessionId(null);setCaptchaStr('');
+    setAutomationMessage('Try sign-in setup again after checking your details.');
   };
 
   return (

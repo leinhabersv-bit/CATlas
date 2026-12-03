@@ -32,11 +32,19 @@ export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabe
   }
   if(!recognized)throw new PortalCredentialError('PARSER_ERROR','VTOP returned an unrecognized credentials page. No credentials were used.');
   let selected=candidates;
-  if(source==='vitol' && candidates.length>1){
-    const term=semesterLabel?.match(/fall|winter|summer/i)?.[0],year=semesterLabel?.match(/20\d{2}/)?.[0];
-    selected=term && year?candidates.filter(c=>new RegExp(`\\b${term}\\b`,'i').test(c.label) && c.label.includes(year)):[];
+  if(source==='vitol' && semesterLabel){
+    const term=semesterLabel.match(/fall|winter|summer/i)?.[0]?.toLowerCase(),year=semesterLabel.match(/20\d{2}/)?.[0];
+    const accountTerm=(label:string)=>/\b(?:winter|win|winsem)\b/i.test(label)?'winter':/\bfall\b/i.test(label)?'fall':/\bsummer\b/i.test(label)?'summer':undefined;
+    const exact=term&&year?candidates.filter(c=>accountTerm(c.label)===term&&c.label.includes(year)):[];
+    // A genuinely generic published VITOL account is safe to check; current-term
+    // course verification still applies. Never guess an explicitly different term.
+    const generic=candidates.filter(c=>/^vitol\s*$/i.test(c.label.trim()));
+    selected=exact.length?exact:generic;
+    if(!selected.length && candidates.length===1 && !term)selected=candidates;
+  }else if(source==='vitol' && candidates.length>1){
+    selected=candidates.filter(c=>/^vitol\s*$/i.test(c.label.trim()));
   }
   if (process.env.VERCEL === '1' && source === 'vitol' && selected.length !== 1) console.info(JSON.stringify({event:'vitol_account_matching',count:candidates.length,selected:selected.length,termPresent:!!semesterLabel?.match(/fall|winter|summer/i),accounts:candidates.map(c=>({winter:/winter/i.test(c.label),win:/\bwin\b|winsem/i.test(c.label),fall:/fall/i.test(c.label),summer:/summer/i.test(c.label),year:/20\d{2}/.test(c.label),special:/special/i.test(c.label)}))}));
-  if(selected.length!==1)throw new PortalCredentialError('PARSER_ERROR',candidates.length?'VTOP account selection is ambiguous for the verified semester. No portal link or password was guessed.':'VTOP did not publish an account for this source.');
+  if(selected.length!==1)throw new PortalCredentialError('PARSER_ERROR',candidates.length?(selected.length===0?'No VITOL account is confirmed for this semester. Connect VITOL directly if you have an active account.':'Multiple VITOL accounts match this semester. Connect the correct VITOL account directly.'):'VTOP did not publish an account for this source. Course availability is unknown.');
   const {username,password,host}=selected[0]!;return {username,password,host};
 }

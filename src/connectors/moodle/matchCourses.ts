@@ -3,6 +3,11 @@ import type {MoodleCourse} from './moodleClient.js';
 
 const normalize = (value: string) => value.toUpperCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const contains = (text: string, value: string) => !!value && ` ${text} `.includes(` ${value} `);
+// Accept separators between the alphabetic prefix and numeric part, not fuzzy subject names.
+function hasCode(title:string,raw:string){
+  const code=normalize(raw);const parts=/^([A-Z]+)(\d+[A-Z]?)$/.exec(code);
+  return contains(title,code)||!!parts&&contains(title,parts[1]+' '+parts[2]);
+}
 
 function facultyName(details = '') {
   const fields = details.split(/\s+[-–]\s+/).map(normalize);
@@ -13,7 +18,7 @@ export function courseCandidates(course: MoodleCourse, registrations: TimetableR
   const title = normalize([course.fullname, course.shortname, course.idnumber].filter(Boolean).join(' '));
   return registrations.filter(registration => {
     const courseTitle = normalize(registration.courseTitle || '');
-    return contains(title, normalize(registration.classId)) || contains(title, normalize(registration.courseCode)) ||
+    return contains(title, normalize(registration.classId)) || hasCode(title, registration.courseCode) ||
       (courseTitle.length >= 8 && contains(title, courseTitle));
   });
 }
@@ -30,7 +35,7 @@ export function matchCourses(courses: MoodleCourse[], registrations: TimetableRe
       .map(teacher => normalize(teacher.replace(/^[^:]*:\s*/, '')));
     const scored = courseCandidates(course, uniqueRegistrations).flatMap(registration => {
       const exactClass = contains(title, normalize(registration.classId));
-      const code = contains(title, normalize(registration.courseCode));
+      const code = hasCode(title, registration.courseCode);
       const name = facultyName(registration.faculty);
       const tokens=(value:string)=>value.split(' ').filter(Boolean).sort().join(' ');
       const officialTeacher = requireTimetableFaculty

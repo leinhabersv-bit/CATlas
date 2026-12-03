@@ -219,7 +219,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
             <span className="text-[10px] text-[var(--text-muted)] uppercase block">Assignments Synced</span>
             <strong className="text-sm text-[var(--text)]">
-              {sourceReports.lms?.itemsDetected ?? health.lms?.itemsDetected ?? 0} Tracked
+              {sourceReports.lms?.status==='live_synced' ? `${sourceReports.lms.itemsDetected} Tracked` : 'Not confirmed'}
             </strong>
           </div>
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
@@ -239,6 +239,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
       </div>
 
+      {sourceReports.lms?.status==='live_synced' && sourceReports.lms.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in LMS.</p>}
       {sourceReports.lms?.credentialsVerified && <p className="text-xs text-[var(--ok)]">LMS connected.</p>}
       {sourceReports.lms?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">LMS: {sourceReports.lms.lastErrorMessage}</p>}
 
@@ -307,6 +308,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </form>
       </Modal>
       {!vitolLogin&&vitolMessage&&<p role="status" className="workspace-note">{vitolMessage}</p>}
+      {sourceReports.vitol?.status==='live_synced' && sourceReports.vitol.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in VITOL.</p>}
       {sourceReports.vitol?.credentialsVerified && <p className="text-xs text-[var(--ok)]">VITOL connected.</p>}
       {sourceReports.vitol?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">VITOL: {sourceReports.vitol.lastErrorMessage}</p>}
     </div>

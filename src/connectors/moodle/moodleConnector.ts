@@ -75,6 +75,9 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
   private matchedCourses?: MatchedPortalCourse[];
   private verifiedAssignmentIds = new Set<string>();
   private syncedSemester?: string;
+  private courseAvailability?: SourceStatusReport['courseAvailability'];
+  private enrolledCourseCount?: number;
+  private courseCheckSemester?: string;
   host:string;
   constructor(readonly id:'lms'|'vitol'){
     this.host=MOODLE_HOSTS[id];this.displayName=id==='lms'?'Moodle LMS (Digital Assignments)':'VITOL (Online Quizzes)';
@@ -100,7 +103,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
     if(this.host!==account.host){this.clearSession();throw new MoodleError('INVALID_CONFIG','VTOP account host does not match this source.');}
     this.credentialsVerified=true;
   }
-  recordFailure(code:ConnectorErrorCode,message:string){this.lastErrorCode=code;this.lastErrorCode=code;this.lastErrorMessage=message;this.status=code==='AUTH_EXPIRED'?'auth_required':'degraded';}
+  recordFailure(code:ConnectorErrorCode,message:string){this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;this.lastErrorCode=code;this.lastErrorCode=code;this.lastErrorMessage=message;this.status=code==='AUTH_EXPIRED'?'auth_required':'degraded';}
   // Internal session interface only; browser routes never accept university cookies or tokens.
   setSession(session:SourceAuthSession){
     if(session.cookies && session.csrfToken && session.authorizedId){
@@ -108,12 +111,12 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       this.createdAt=session.createdAt;
     }
   }
-  clearSession(){this.generation++;this.session=undefined;this.status='unconfigured';this.createdAt=undefined;this.lastSuccessfulSyncAt=undefined;this.itemsDetected=0;this.lastErrorMessage=undefined;this.lastErrorCode=undefined;this.credentialsVerified=false;this.matchedCourses=undefined;this.syncedSemester=undefined;this.verifiedAssignmentIds.clear();}
+  clearSession(){this.generation++;this.session=undefined;this.status='unconfigured';this.createdAt=undefined;this.lastSuccessfulSyncAt=undefined;this.itemsDetected=0;this.lastErrorMessage=undefined;this.lastErrorCode=undefined;this.credentialsVerified=false;this.matchedCourses=undefined;this.syncedSemester=undefined;this.verifiedAssignmentIds.clear();this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;}
   hasVerifiedAssignment(sourceEventId: string, semesterId: string) {
     return this.syncedSemester === semesterId && this.verifiedAssignmentIds.has(sourceEventId);
   }
   getSession():SourceAuthSession|undefined{return this.session?{source:this.id,cookies:this.session.cookies.join('; '),csrfToken:this.session.sesskey,authorizedId:String(this.session.userId),createdAt:this.createdAt!}:undefined;}
-  getStatusReport():SourceStatusReport{return {source:this.id,displayName:this.displayName,host:this.host,credentialsVerified:this.credentialsVerified,connectionMethod:this.session?'attended_session':'unconfigured',status:this.status,isConfigured:!!this.session,lastAttemptAt:this.lastAttemptAt,lastSuccessfulSyncAt:this.lastSuccessfulSyncAt,lastErrorMessage:this.lastErrorMessage,itemsDetected:this.itemsDetected,matchedCourses:this.matchedCourses,semesterId:this.syncedSemester};}
+  getStatusReport():SourceStatusReport{return {source:this.id,displayName:this.displayName,host:this.host,credentialsVerified:this.credentialsVerified,connectionMethod:this.session?'attended_session':'unconfigured',status:this.status,isConfigured:!!this.session,lastAttemptAt:this.lastAttemptAt,lastSuccessfulSyncAt:this.lastSuccessfulSyncAt,lastErrorMessage:this.lastErrorMessage,itemsDetected:this.itemsDetected,matchedCourses:this.matchedCourses,semesterId:this.syncedSemester,courseAvailability:this.courseAvailability,enrolledCourseCount:this.enrolledCourseCount,courseCheckSemester:this.courseCheckSemester};}
   exportState() {
     return {session:this.getSession(),report:this.getStatusReport(),
       verifiedAssignmentIds:[...this.verifiedAssignmentIds],lastErrorCode:this.lastErrorCode};
@@ -125,6 +128,9 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
     this.status = report.status;
     this.credentialsVerified = !!report.credentialsVerified;
     this.syncedSemester = report.semesterId;
+    this.courseAvailability=report.courseAvailability;
+    this.enrolledCourseCount=report.enrolledCourseCount;
+    this.courseCheckSemester=report.courseCheckSemester;
     this.matchedCourses = report.matchedCourses;
     this.itemsDetected = report.itemsDetected;
     this.lastAttemptAt = report.lastAttemptAt;
@@ -144,6 +150,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
     if(options.semesterId && options.semesterId!==options.timetable.semesterId)return failure('INVALID_CONFIG','Selected semester does not match the verified VTOP timetable.');
     if(this.busy)return failure('RATE_LIMITED','A source request is already running.');
     this.busy=true;const session=this.session;
+    this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;
     try{
       const client = new MoodleClient(this.host);
       const timetable = options.timetable!;
@@ -154,6 +161,15 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       let partial=false, fallback=false, unmatched=0, detailFailures=0;
       const checkBudget=()=>{if(Date.now()>=budget)throw new MoodleError('NETWORK_TIMEOUT','Source synchronization exceeded its time budget.');};
       const enrolled=await client.enrolledCourses(session,timeout());
+      if(this.session!==session)return failure('AUTH_EXPIRED','Source was disconnected during synchronization.');
+      this.enrolledCourseCount=enrolled.length;this.courseCheckSemester=timetable.semesterId;
+      if(!enrolled.length){
+        // An authenticated, fully parsed enrolled-course response is authoritative.
+        this.courseAvailability='empty';this.matchedCourses=[];this.syncedSemester=timetable.semesterId;
+        this.verifiedAssignmentIds.clear();this.itemsDetected=0;this.status='live_synced';
+        this.lastErrorCode=undefined;this.lastErrorMessage=undefined;this.lastSuccessfulSyncAt=fetchedAt;
+        return {source:this.id,success:true,items:[],normalizedEvents:[],isPartial:false,sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
+      }
       const relevant=enrolled.filter(course=>courseCandidates(course,timetable.registrations).length);
       for(let start=0;start<relevant.length;start+=3){
         if(Date.now()>=budget){partial=true;break;}
@@ -164,7 +180,11 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       }
       const matched=matchCourses(relevant,timetable.registrations,true);
       if (!matched.size && process.env.VERCEL === '1') console.info(JSON.stringify({event:'moodle_course_matching',source:this.id,enrolled:enrolled.length,relevant:relevant.length,registrations:timetable.registrations.length,facultyPresent:timetable.registrations.filter(r=>!!r.faculty).length,teachersPresent:relevant.filter(c=>!!c.teachers).length}));
-      if(!matched.size) return failure('PARSER_ERROR','No portal courses could be verified against your VTOP timetable. Previously verified records are retained.');
+      if(!matched.size){
+        this.courseAvailability='unmatched';
+        return failure('PARSER_ERROR',relevant.length ? `${enrolled.length} enrolled courses found, but the faculty or class match could not be confirmed. Saved work is retained.` : `${enrolled.length} enrolled courses found; none match your current VTOP timetable. They may belong to another semester. Saved work is retained.`);
+      }
+      this.courseAvailability='matched';
       if(relevant.some(course=>!matched.has(course.id))) partial=true;
       checkBudget();
       let items:Array<RawAssignmentItem & RawQuizItem>=[];
@@ -225,6 +245,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       this.status=partial?'degraded':'live_synced';this.itemsDetected=normalizedEvents.length;
       return {source:this.id,success:true,items,normalizedEvents,isPartial:partial,sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
     }catch(error){
+      this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;
       const code=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';
       const message=error instanceof MoodleError?error.message:'University assessment response could not be verified.';
       if(code==='AUTH_EXPIRED')this.session=undefined;

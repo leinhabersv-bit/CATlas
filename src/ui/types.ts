@@ -46,6 +46,9 @@ export interface UserPreferences {
 }
 
 export interface SourceStatusReport {
+  courseAvailability?: 'empty' | 'unmatched' | 'matched';
+  enrolledCourseCount?: number;
+  courseCheckSemester?: string;
   matchedCourses?: import('../connectors/types.js').MatchedPortalCourse[];
   credentialsVerified?:boolean;
   visibleExamCount?: number;

@@ -20,7 +20,12 @@ export default defineConfig({
           ...[32,180,192,512].flatMap(size => [`/icons/catlas-${size}.png`, `/icons/catalystcc-${size}.png`]),
           ...Object.keys(bundle).filter(file => /\.(js|css|jpg|webp)$/.test(file)).sort().map(file => '/' + file)];
         const worker = readFileSync(path.join(__dirname, 'scripts', 'offline-worker.js'), 'utf8');
-        const version = createHash('sha256').update(worker + JSON.stringify(files)).digest('hex').slice(0, 16);
+        const hash=createHash('sha256').update(worker+JSON.stringify(files));
+        for(const file of files){
+          if(file==='/index.html') hash.update(readFileSync(path.join(__dirname,'index.html')));
+          else if(!bundle[file.slice(1)]) hash.update(readFileSync(path.join(__dirname,'pwa',file.slice(1))));
+        }
+        const version=hash.digest('hex').slice(0,16);
         this.emitFile({type: 'asset', fileName: 'sw.js', source: worker
           .replace('__CATALYST_BUILD__', JSON.stringify(version))
           .replace('__CATALYST_FILES__', JSON.stringify(files))});

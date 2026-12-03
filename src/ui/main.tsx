@@ -7,10 +7,6 @@ import './tokens.css';
 import './workspace.css';
 import './catlas.css';
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('/sw.js').catch(() => {});
-}
-
 const rootElement = document.getElementById('root');
 if (!rootElement) {
   throw new Error('Failed to find root element with id "root"');

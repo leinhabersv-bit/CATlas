@@ -265,12 +265,18 @@ export async function initVtopSession(store?: CaptchaStore): Promise<VtopInitRes
 async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Promise<VtopInitResult> {
   let cookies: string[] = [];
 
-  // UniCC prelogin protocol (MIT; see third_party/UniCC-LICENSE.txt).
-  let r1 = await makeHttpsRequest('/vtop/prelogin/setup');
-  if (r1.statusCode === 404 || (r1.statusCode === 200 && !extractCsrf(r1.body))) {
-    r1 = await makeHttpsRequest('/vtop/login');
-  }
+  // Establish the university's ordinary login session before posting prelogin.
+  // Preserve cookies on same-origin redirects; do not bypass access restrictions.
+  let initialUrl = new URL('/vtop/login', `https://${VTOP_HOST}`);
+  let r1 = await makeHttpsRequest(initialUrl.href);
   cookies = mergeCookies(cookies, r1.headers['set-cookie']);
+  for (let redirects = 0; r1.statusCode >= 300 && r1.statusCode < 400 && r1.headers.location && redirects < 5; redirects++) {
+    initialUrl = new URL(String(r1.headers.location), initialUrl);
+    r1 = await makeHttpsRequest(initialUrl.href, {headers:{Cookie:cookies.join('; ')}});
+    cookies = mergeCookies(cookies, r1.headers['set-cookie']);
+  }
+  if ([401,403,429].includes(r1.statusCode)) throw new Error('VTOP_ACCESS_RESTRICTED');
+  if (r1.statusCode !== 200) throw new Error('VTOP_INITIAL_LOGIN_REJECTED');
 
   const csrf = extractCsrf(r1.body);
   if (!csrf) {
@@ -278,7 +284,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
       await new Promise((r) => setTimeout(r, 400));
       return initVtopSessionAttempt(attempt + 1, store);
     }
-    throw new Error('Unable to extract initial CSRF token from /vtop/login');
+    throw new Error('VTOP_INITIAL_CSRF_MISSING');
   }
 
   // 2. POST /vtop/prelogin/setup with _csrf & flag=VTOP
@@ -305,11 +311,13 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
     cookies = mergeCookies(cookies, pageWithCaptcha.headers['set-cookie']);
   }
   let redirectCount = 0;
+  let currentUrl = new URL(pageWithCaptcha === r2 ? '/vtop/prelogin/setup' : '/vtop/login', `https://${VTOP_HOST}`);
   let nextUrl = pageWithCaptcha.headers.location ? String(pageWithCaptcha.headers.location) : undefined;
 
   while (nextUrl && redirectCount < 5) {
     redirectCount++;
-    pageWithCaptcha = await makeHttpsRequest(nextUrl, {
+    currentUrl = new URL(nextUrl, currentUrl);
+    pageWithCaptcha = await makeHttpsRequest(currentUrl.href, {
       headers: {
         Cookie: cookies.join('; '),
         Referer: `https://${VTOP_HOST}/vtop/login`,
@@ -319,6 +327,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
     nextUrl = pageWithCaptcha.headers.location ? String(pageWithCaptcha.headers.location) : undefined;
   }
 
+  if ([401,403,429].includes(pageWithCaptcha.statusCode)) throw new Error('VTOP_ACCESS_RESTRICTED');
   if (nextUrl || pageWithCaptcha.statusCode !== 200) throw new Error('VTOP_LOGIN_PAGE_REJECTED');
   const studentForm = studentLoginForm(pageWithCaptcha.body);
   if (!studentForm) throw new Error('VTOP_STUDENT_FORM_UNRECOGNIZED');
@@ -341,7 +350,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
       await new Promise((r) => setTimeout(r, 400));
       return initVtopSessionAttempt(attempt + 1, store);
     }
-    throw new Error('VTOP CAPTCHA image element not found in login response');
+    throw new Error('VTOP_CAPTCHA_IMAGE_MISSING');
   }
 
   let captchaImage = captchaImgMatch[1];
@@ -374,8 +383,10 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
     createdAt,
     loginAction: loginUrl.pathname + loginUrl.search,
   };
-  if (store) await store(sessionId, state, expiresAt);
-  else sessionMap.set(sessionId, state);
+  if (store) {
+    try { await store(sessionId, state, expiresAt); }
+    catch { throw new Error('VTOP_CHALLENGE_STORAGE_FAILED'); }
+  } else sessionMap.set(sessionId, state);
 
   return {
     sessionId,

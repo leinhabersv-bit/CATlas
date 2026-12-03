@@ -492,6 +492,7 @@ app.get(['/api/sources/vtop/captcha','/api/v1/login/challenge'], handleAsync(asy
       `catalyst_login=; Path=/api/sources/vtop; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
       `catalyst_login=${initData.sessionId}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=600${secure}`,
     ]);
+    res.setHeader('Cache-Control','no-store');
     res.json({
       success: true,
       sessionId: initData.sessionId,
@@ -499,16 +500,27 @@ app.get(['/api/sources/vtop/captcha','/api/v1/login/challenge'], handleAsync(asy
       expiresAt: initData.expiresAt,
     });
   } catch (err: unknown) {
-    const code = err instanceof Error ? /VTOP_[A-Z_]+/.exec(err.message)?.[0] : undefined;
-    const interactive = code === 'VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED';
+    const detail = err instanceof Error ? err.message : '';
+    const known = ['VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED','VTOP_ACCESS_RESTRICTED','VTOP_INITIAL_LOGIN_REJECTED','VTOP_INITIAL_CSRF_MISSING','VTOP_LOGIN_PAGE_REJECTED','VTOP_STUDENT_FORM_UNRECOGNIZED','VTOP_STUDENT_FORM_ACTION_REJECTED','VTOP_STUDENT_FORM_CSRF_MISSING','VTOP_CAPTCHA_IMAGE_MISSING','VTOP_CAPTCHA_IMAGE_UNAVAILABLE','VTOP_REDIRECT_REJECTED','VTOP_CHALLENGE_STORAGE_FAILED'];
+    const code = known.find(value => detail === value || detail.startsWith(value + ':')) ||
+      (/timed out|ETIMEDOUT/i.test(detail) ? 'VTOP_UPSTREAM_TIMEOUT' :
+      /certificate|TLS|SSL/i.test(detail) ? 'VTOP_TLS_FAILURE' :
+      /ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN/i.test(detail) ? 'VTOP_NETWORK_FAILURE' : 'VTOP_INITIALIZATION_FAILED');
+    const interactive = code === 'VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED' || code === 'VTOP_ACCESS_RESTRICTED';
+    const reason = interactive ? 'VTOP_INTERACTIVE_CHALLENGE' : code;
     if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'vtop_sign_in_failed',
-      stage:'captcha',reason:interactive?'VTOP_INTERACTIVE_CHALLENGE':'CAPTCHA_UNAVAILABLE'}));
-    res.status(502).json({
+      stage:'captcha',reason:code}));
+    res.setHeader('Cache-Control','no-store');
+    res.status(code === 'VTOP_UPSTREAM_TIMEOUT' ? 504 : 502).json({
       success: false,
-      error: interactive ? 'VTOP_INTERACTIVE_CHALLENGE' : 'VTOP_UNREACHABLE',
+      error: reason,
       message: interactive
-        ? 'VTOP requires a security check on the official VTOP portal. CATlas could not start a sign-in session.'
-        : 'Could not prepare VTOP sign-in. Try again.',
+        ? 'VTOP requires direct access to its official portal. CATlas could not start a sign-in session.'
+        : code === 'VTOP_CHALLENGE_STORAGE_FAILED'
+          ? 'CATlas could not save the login session. Please try again.'
+          : code === 'VTOP_UPSTREAM_TIMEOUT' || code === 'VTOP_NETWORK_FAILURE'
+            ? 'VTOP is not responding. Try again later.'
+            : 'Could not prepare VTOP sign-in. Try again. Reference: ' + code,
     });
   }
 }));

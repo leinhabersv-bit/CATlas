@@ -40,11 +40,28 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
       {body:'<form action="/vtop/login"><input name="_csrf" value="form-csrf"><input name="username"><input name="password"><input name="captchaStr"><div id="captchaBlock"><img src="data:image/png;base64,c3ludGhldGlj"></div></form>'},
     ]);
     const result=await initVtopSession();
-    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/prelogin/setup','/vtop/prelogin/setup','/vtop/login']);
+    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/login','/vtop/prelogin/setup','/vtop/login']);
     expect(new URLSearchParams(requests[1]!.body).get('flag')).toBe('VTOP');
     expect(sessionMap.get(result.sessionId)?.csrf).toBe('form-csrf');
     expect(sessionMap.get(result.sessionId)?.cookies).toEqual(['JSESSIONID=student']);
     expect(requests.every(r=>r.options.rejectUnauthorized === true)).toBe(true);
+  });
+
+  it('stops on restricted upstream access without submitting a prelogin request',async()=>{
+    const requests=upstream([{status:403,body:'Restricted'}]);
+    await expect(initVtopSession()).rejects.toThrow('VTOP_ACCESS_RESTRICTED');
+    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/login']);
+  });
+
+  it('retains login cookies across the initial redirect',async()=>{
+    const requests=upstream([
+      {status:302,headers:{location:'/vtop/login?entry=student','set-cookie':['JSESSIONID=redirect; Path=/vtop']}},
+      {body:'<form><input name="_csrf" value="initial-csrf"></form>'},
+      {body:'<form action="/vtop/login"><input name="_csrf" value="student-csrf"><input name="username"><input name="password"><input name="captchaStr"><img src="data:image/png;base64,c3ludGhldGlj"></form>'},
+    ]);
+    const result=await initVtopSession();
+    expect(requests[1]!.options.headers.Cookie).toBe('JSESSIONID=redirect');
+    expect(sessionMap.get(result.sessionId)?.csrf).toBe('student-csrf');
   });
 
   it('rejects HTTP 200 containing the public login form',async()=>{

@@ -14,7 +14,7 @@ import { RawExamItem, EventNormalizer } from '../../adapters/normalizer.js';
 import { VtopParser } from './vtopParser.js';
 import { CanonicalEvent } from '../../domain/types.js';
 import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup } from './vtopAuth.js';
-import {parsePortalAccount,PortalCredentialError} from './vtopPortalCredentials.js';
+import {parsePortalAccount,readPortalAccounts,PortalCredentialError} from './vtopPortalCredentials.js';
 
 const vtopPages = {
   '/vtop/academics/common/StudentTimeTableChn': 'timetable semester list',
@@ -157,7 +157,15 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     }
   }
 
-  public async fetchPortalAccount(source:'lms'|'vitol') {
+  public async fetchPortalAccount(source:'lms'|'vitol',choice?:{label:string;host:string}) {
+    return this.withPortalCredentials(source,html=>parsePortalAccount(html,source,this.semesters.find(s=>s.id===this.semesterId)?.label,choice));
+  }
+
+  public async fetchPortalAccountOptions(source:'lms'|'vitol') {
+    return this.withPortalCredentials(source,html=>readPortalAccounts(html,source).map(({label,host})=>({label,host})));
+  }
+
+  private async withPortalCredentials<T>(source:'lms'|'vitol',select:(html:string)=>T):Promise<T> {
     const state=this.session;
     if(!state?.cookies || !state.csrfToken || !state.authorizedId || this.authExpired ||
       (state.expiresAt && Date.parse(state.expiresAt) <= Date.now())) throw new PortalCredentialError('AUTH_EXPIRED','Sign in to VTOP to read your private portal credentials.');
@@ -166,7 +174,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     try{
       const html=await this.retryMenuOn404('/vtop/proctor/viewStudentCredentials',state,new URLSearchParams({_csrf:state.csrfToken,authorizedID:state.authorizedId,verifyMenu:'true',nocache:Date.now().toString()}).toString(),10000);
       if(this.session!==state)throw new PortalCredentialError('AUTH_EXPIRED','VTOP was disconnected during credentials retrieval.');
-      return parsePortalAccount(html,source,this.semesters.find(s=>s.id===this.semesterId)?.label);
+      return select(html);
     }catch(error){
       if (error instanceof PortalCredentialError) throw error;
       if (error instanceof VtopRequestError) {

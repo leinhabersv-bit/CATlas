@@ -25,6 +25,32 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
   const [vitolSite,setVitolSite]=useState('vitolcc');
   const [vitolBusy,setVitolBusy]=useState(false);
   const [vitolMessage,setVitolMessage]=useState('');
+  const [publishedOpen,setPublishedOpen]=useState(false);
+  const [publishedAccounts,setPublishedAccounts]=useState<Array<{label:string;host:string}>>([]);
+  const loadPublishedAccounts=async()=>{
+    if(vitolBusy)return;
+    setPublishedOpen(true);setVitolBusy(true);setVitolMessage('');setPublishedAccounts([]);
+    try{
+      const response=await fetch('/api/sources/vitol/published-accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      const result=await response.json();
+      if(!response.ok||!result.success)throw new Error(result.message||'Could not read VTOP accounts.');
+      setPublishedAccounts(result.accounts||[]);
+      if(!result.accounts?.length)setVitolMessage('VTOP has not published a VITOL account.');
+    }catch(error){setVitolMessage(error instanceof Error?error.message:'Connection unavailable.');}
+    finally{setVitolBusy(false);}
+  };
+  const connectPublished=async(account:{label:string;host:string})=>{
+    if(vitolBusy)return;
+    setVitolBusy(true);setVitolMessage('');
+    try{
+      const response=await fetch('/api/sources/vitol/connect-published',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(account)});
+      const result=await response.json();
+      if(!response.ok||!result.success)throw new Error(result.message||'Connection failed.');
+      setPublishedOpen(false);setPublishedAccounts([]);await refreshData();
+      setVitolMessage('VITOL connected. Sync VITOL Quizzes to verify current courses.');
+    }catch(error){setVitolMessage(error instanceof Error?error.message:'Connection unavailable.');}
+    finally{setVitolBusy(false);}
+  };
   const connectVitol=async(event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();if(vitolBusy)return;
     const form=event.currentTarget;
@@ -81,7 +107,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       {/* Security Architecture Callout */}
       <div className="workspace-source-guidance">
         <Lock size={17} aria-hidden="true"/>
-        <p>Sign in through VTOP to sync all three portals. If VTOP cannot provide VITOL account details, connect VITOL directly below.</p>
+        <p>CATlas uses the LMS and VITOL links and credentials published in your VTOP account. If multiple VITOL accounts are listed, select the appropriate account below.</p>
       </div>
 
       {dailySync?.available && <section className="workspace-panel" aria-labelledby="daily-sync-title">
@@ -292,11 +318,20 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             Sync VITOL Quizzes
           </Button>
           <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
-          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>{setVitolMessage('');setVitolLogin(true);}}>Connect VITOL directly</Button>
+          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy || !canSyncVtop} onClick={()=>void loadPublishedAccounts()}>Choose VTOP-published account</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy} onClick={()=>{setVitolMessage('');setVitolLogin(true);}}>Connect VITOL directly</Button>
           <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>disconnectSource('vitol')}>Disconnect VITOL</Button>
         </div>
       </div>
 
+      <Modal isOpen={publishedOpen} onClose={()=>{setPublishedOpen(false);setPublishedAccounts([]);}} closeDisabled={vitolBusy} title="VITOL accounts from VTOP" maxWidth="md">
+        <div className="space-y-3">
+          <p className="workspace-note">Select the account for your semester. No password entry is needed. Only courses verified against your timetable will be imported.</p>
+          {vitolBusy&&<p role="status">Connecting to your academic portal…</p>}
+          {publishedAccounts.map((account,index)=><button type="button" key={index} disabled={vitolBusy} className="w-full text-left p-3 rounded-lg border border-[var(--border)]" onClick={()=>void connectPublished(account)}><strong>{account.label}</strong><span className="block text-xs text-[var(--text-muted)]">{account.host}</span></button>)}
+          {vitolMessage&&<p role="alert">{vitolMessage}</p>}
+        </div>
+      </Modal>
       <Modal isOpen={vitolLogin} onClose={()=>setVitolLogin(false)} closeDisabled={vitolBusy} title="Connect VITOL" maxWidth="md">
         <form onSubmit={connectVitol} className="space-y-4">
           <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password. Quiz imports still require your verified VTOP timetable.</p>
@@ -307,7 +342,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button type="submit" isLoading={vitolBusy} disabled={vitolBusy}>Connect VITOL</Button>
         </form>
       </Modal>
-      {!vitolLogin&&vitolMessage&&<p role="status" className="workspace-note">{vitolMessage}</p>}
+      {!vitolLogin&&!publishedOpen&&vitolMessage&&<p role="status" className="workspace-note">{vitolMessage}</p>}
       {sourceReports.vitol?.status==='live_synced' && sourceReports.vitol.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in VITOL.</p>}
       {sourceReports.vitol?.credentialsVerified && <p className="text-xs text-[var(--ok)]">VITOL connected.</p>}
       {sourceReports.vitol?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">VITOL: {sourceReports.vitol.lastErrorMessage}</p>}

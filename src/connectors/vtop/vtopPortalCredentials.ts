@@ -7,7 +7,7 @@ const decodeCell=(html:string)=>html.replace(/<[^>]*>/g,'').replace(/&(#x[0-9a-f
 }).trim();
 
 /** Only the selected account leaves the parser. Passwords are never returned to the browser. */
-export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabel?:string):PortalAccount {
+export function readPortalAccounts(html:string,source:'lms'|'vitol'):Array<PortalAccount & {label:string}> {
   const candidates:Array<PortalAccount & {label:string}>=[];let recognized=false;
   for(const table of html.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi)||[]){
     const rows=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(r=>[...r[1]!.matchAll(/<t([dh])\b[^>]*>([\s\S]*?)<\/t\1>/gi)].map(c=>c[2]!));
@@ -31,6 +31,17 @@ export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabe
     }
   }
   if(!recognized)throw new PortalCredentialError('PARSER_ERROR','VTOP returned an unrecognized credentials page. No credentials were used.');
+  return candidates;
+}
+
+export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabel?:string,choice?:{label:string;host:string}):PortalAccount {
+  const candidates=readPortalAccounts(html,source);
+  if(choice){
+    const selected=candidates.filter(c=>c.label===choice.label&&c.host===choice.host);
+    if(selected.length!==1)throw new PortalCredentialError('INVALID_CONFIG','That published account is no longer uniquely available. Refresh the list.');
+    const {username,password,host}=selected[0]!;
+    return {username,password,host};
+  }
   let selected=candidates;
   if(source==='vitol' && semesterLabel){
     const term=semesterLabel.match(/fall|winter|summer/i)?.[0]?.toLowerCase(),year=semesterLabel.match(/20\d{2}/)?.[0];

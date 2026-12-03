@@ -130,6 +130,15 @@ export class SharedStorage {
     return rows[0] && {state:this.open<T>(rows[0].payload, 'session:' + id), revision:rows[0].revision};
   }
 
+  /** Renew only an existing, unexpired session; do not change its state revision. */
+  async renewSession(id:string,expiresAt:number):Promise<number|undefined> {
+    await this.ready();
+    const {rows}=await this.pool.query<{expires_at:Date}>(
+      'UPDATE catalyst_sessions SET expires_at=GREATEST(expires_at,$2) WHERE id=$1 AND expires_at>now() RETURNING expires_at',
+      [id,new Date(expiresAt)]);
+    return rows[0] ? new Date(rows[0].expires_at).getTime() : undefined;
+  }
+
   async readWorkspace<T>(id: string) {
     await this.ready();
     const {rows} = await this.pool.query<{

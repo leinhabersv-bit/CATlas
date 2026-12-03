@@ -18,6 +18,7 @@ import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../do
 
 type SyncJobView = {id:string; source:string; status:string; message?:string};
 type DailySyncPreference = {available:boolean; enabled:boolean};
+type VtopChallengeResult = {success:boolean;sessionId?:string;captchaImage?:string;error?:string;interactiveChallenge?:boolean};
 type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean};
 
 interface AppContextType {
@@ -76,6 +77,7 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const authEpoch = useRef(0);
+  const pendingLoginPreparation=useRef<Promise<VtopChallengeResult>|null>(null);
   const workspaceRead = useRef(0);
   const finishedJob = useRef<string>(undefined);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
@@ -180,7 +182,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       setIsLoading(true);
       if (!navigator.onLine) throw new Error('Offline');
-      const response = await fetch('/api/v1/workspace');
+      const response = await fetch('/api/v1/workspace',{cache:'no-store',credentials:'same-origin'});
       if (!isCurrent()) return;
       if (response.status === 401) {
         const body=await response.json().catch(()=>null);
@@ -416,7 +418,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const fetchVtopCaptcha = async () => {
+  const requestVtopChallenge = async ():Promise<VtopChallengeResult> => {
     const failure = 'Could not prepare secure VTOP sign-in. Try again.';
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -442,6 +444,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {success: false, error: failure};
     }
     return {success: false, error: failure};
+  };
+
+  // React StrictMode and overlapping modal renders must not issue concurrent
+  // challenge requests, which replace the browser's login challenge cookie.
+  const fetchVtopCaptcha=():Promise<VtopChallengeResult>=>{
+    if(pendingLoginPreparation.current)return pendingLoginPreparation.current;
+    const pending=requestVtopChallenge().finally(()=>{
+      if(pendingLoginPreparation.current===pending)pendingLoginPreparation.current=null;
+    });
+    pendingLoginPreparation.current=pending;
+    return pending;
   };
 
   const loginVtop = async (params: VtopLoginFields) => {

@@ -49,6 +49,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const [isSyncing, setIsSyncing] = useState(false);
 
   const prepareAutomatedSignIn = async (clearError = true) => {
+    if (loginInProgress.current) return;
     const requestId = ++captchaRequest.current;
     setSessionId(null);
     setCaptchaStr('');
@@ -75,7 +76,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
           setSessionId(res.sessionId);
           setCaptchaStr(answer);
           setAutomationReady(true);
-          setAutomationMessage('Secure sign-in is ready. CAPTCHA was handled automatically.');
+          setAutomationMessage('Sign-in is ready. Continue with your VTOP credentials.');
         } else {
           setAutomationMessage('CATlas could not verify the VTOP CAPTCHA automatically. Try again.');
           setErrorMessage('Automatic VTOP verification did not complete. Try again in CATlas or use official VTOP if the portal is blocking automation.');
@@ -216,7 +217,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         ) : null}
         <div hidden={isSyncing}>
           <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3.5">
-            {syncAll && <p className="workspace-note">One VTOP sign-in connects your academic sources.</p>}
+            {syncAll && <p className="workspace-note">Connect your academic portals using the account details published in VTOP.</p>}
             <div>
               <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Registration number
@@ -255,8 +256,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               <div className="flex items-start gap-3">
                 <span className="workspace-icon is-vtop"><ShieldCheck size={18} aria-hidden="true"/></span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">Automatic secure sign-in</p>
-                  <p className="text-sm text-[var(--text-muted)]">CATlas uses the UniCC-style VTOP flow and fills the VTOP CAPTCHA automatically when the university allows it. You only enter your registration number and password.</p>
+                  <p className="font-semibold">VTOP sign-in</p>
+                  <p className="text-sm text-[var(--text-muted)]">Sign in with your VTOP registration number and password. CATlas connects your published LMS and VITOL accounts when available.</p>
                 </div>
               </div>
               <div className="catlas-automation-status" data-ready={automationReady || undefined}>
@@ -264,8 +265,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 <span>{automationMessage}</span>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" size="sm" variant="outline" isLoading={isPreparingSignIn} onClick={()=>void prepareAutomatedSignIn()}>
-                  Retry automatic sign-in setup
+                <Button type="button" size="sm" variant="outline" isLoading={isPreparingSignIn} disabled={isPreparingSignIn || isSyncing} onClick={()=>void prepareAutomatedSignIn()}>
+                  Retry connection
                 </Button>
                 <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
               </div>

@@ -345,13 +345,24 @@ app.get(['/api/workspace','/api/v1/workspace'], handleAsync(async (req: Request,
     : getSession(req);
   if (!session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
 
+  let expiresAt=saved?.expiresAt ?? session.createdAt+SESSION_TTL_MS;
+  // Refresh active CATlas sessions near expiration. Deployments do not rotate tokens.
+  if(expiresAt-Date.now()<7*24*60*60*1000){
+    const renewed=store && token
+      ? await store.renewSession(sessionKey(token),Date.now()+SESSION_TTL_MS)
+      : (session.createdAt=Date.now())+SESSION_TTL_MS;
+    if(!renewed)return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+    expiresAt=renewed;
+    const secure=process.env.NODE_ENV==='production'||process.env.VERCEL==='1'?'; Secure':'';
+    res.append('Set-Cookie',`catalyst_session=${session.token}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${Math.floor((expiresAt-Date.now())/1000)}`);
+  }
   const data = saved?.repository ?? repository;
   const events = visibleEvents(session,data);
   const visibleIds = new Set(events.map(event=>event.id));
   const statusReports = personalSourceStatus(session,data,events);
   res.json({
     user:{...session.user,vtopConnected:statusReports.vtop.isConfigured},
-    expiresAt:saved?.expiresAt ?? session.createdAt + SESSION_TTL_MS,
+    expiresAt,
     events, statusReports, health:personalHealth(session,data,statusReports),
     changes:data.getAllFieldChanges().filter(change=>visibleIds.has(change.eventId)),
     notifications:await visibleNotifications(session,data,visibleIds),
@@ -1006,6 +1017,46 @@ app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
 app.post('/api/sources/connect',handleAsync(async (req,res)=>{
   if(!await requireSession(req,res))return;
   return res.status(409).json({success:false,error:'USE_VTOP_LOGIN',message:'Sign in through VTOP, then sync LMS or VITOL to use the private account details published there.'});
+}));
+
+// Read only the labels and hosts of the signed-in student's published accounts.
+app.post('/api/sources/vitol/published-accounts',handleAsync(async(req,res)=>{
+  const session=await requireSession(req,res);if(!session)return;
+  const store=sharedStorage();
+  if(store && await store.activeJob(session.user.studentId))
+    return res.status(409).json({success:false,message:'Wait for the active academic sync to finish.'});
+  const connectors=getConnectors(session);
+  try{
+    const accounts=await connectors.vtop.fetchPortalAccountOptions('vitol');
+    if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
+      return res.status(409).json({success:false,message:'Your workspace changed. Refresh and try again.'});
+    if(!store && appSessions.get(session.token)!==session)return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+    return res.json({success:true,accounts});
+  }catch(error){
+    return res.status(502).json({success:false,message:error instanceof PortalCredentialError?error.message:'Could not read your published VITOL accounts.'});
+  }
+}));
+
+app.post('/api/sources/vitol/connect-published',handleAsync(async(req,res)=>{
+  const session=await requireSession(req,res);if(!session)return;
+  const label=req.body?.label,host=req.body?.host;
+  if(typeof label!=='string'||label.length>512||typeof host!=='string'||!/^vitolcc[12]?\.vit\.ac\.in$/.test(host))
+    return res.status(400).json({success:false,message:'Select one of your published VITOL accounts.'});
+  const store=sharedStorage();
+  if(store && await store.activeJob(session.user.studentId))
+    return res.status(409).json({success:false,message:'Wait for the active academic sync to finish.'});
+  const connectors=getConnectors(session);
+  try{
+    const account=await connectors.vtop.fetchPortalAccount('vitol',{label,host});
+    await connectors.vitol.authenticatePublished(account);
+    session.vitolSessionSemester=connectors.vtop.getVerifiedTimetable()?.semesterId;
+    if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
+      return res.status(409).json({success:false,message:'Your workspace changed. Refresh and try again.'});
+    if(!store && appSessions.get(session.token)!==session)return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+    return res.json({success:true,message:'VITOL connected using the details published in VTOP.'});
+  }catch(error){
+    return res.status(502).json({success:false,message:error instanceof PortalCredentialError||error instanceof MoodleError?error.message:'Could not connect the published account.'});
+  }
 }));
 
 // Optional direct VITOL login when VTOP's published credentials menu is unavailable.

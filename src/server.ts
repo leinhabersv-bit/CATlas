@@ -279,8 +279,9 @@ function handleAsync(handler: (req: Request, res: Response) => Promise<unknown>)
 registerMicrosoftRoutes(app,requireSession,handleAsync,async session=>{
   const store=sharedStorage();
   if(store && await store.activeJob(session.user.studentId))return undefined;
-  const email=await getConnectors(session).vtop.fetchMicrosoftEmail();
-  if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))return undefined;
+  let email:string|undefined;
+  try{email=await getConnectors(session).vtop.fetchMicrosoftEmail();}
+  finally{if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))email=undefined;}
   return email;
 });
 

@@ -180,10 +180,14 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       const relevant=enrolled.filter(course=>courseCandidates(course,timetable.registrations).length);
       for(let start=0;start<relevant.length;start+=3){
         if(Date.now()>=budget){partial=true;break;}
-        await Promise.all(relevant.slice(start,start+3).map(async course=>{
-          try {course.teachers=await client.courseTeachers(session,course.id,timeout());}
-          catch(error){if(error instanceof MoodleError&&error.code==='AUTH_EXPIRED')throw error;partial=true;}
+        const results=await Promise.allSettled(relevant.slice(start,start+3).map(async course=>{
+          course.teachers=await client.courseTeachers(session,course.id,timeout());
         }));
+        if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
+        for(const outcome of results)if(outcome.status==='rejected'){
+          if(outcome.reason instanceof MoodleError&&outcome.reason.code==='AUTH_EXPIRED')throw outcome.reason;
+          partial=true;
+        }
       }
       const matched=matchCourses(relevant,timetable.registrations,true);
       if (!matched.size && process.env.VERCEL === '1') console.info(JSON.stringify({event:'moodle_course_matching',source:this.id,enrolled:enrolled.length,relevant:relevant.length,registrations:timetable.registrations.length,facultyPresent:timetable.registrations.filter(r=>!!r.faculty).length,teachersPresent:relevant.filter(c=>!!c.teachers).length}));
@@ -213,6 +217,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       });
       const enriched:Array<RawAssignmentItem & RawQuizItem>=[];
       for(const candidate of candidates.slice(0,60)) {
+        if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
         if(Date.now()>=budget){partial=true;detailFailures++;if(!fallback)enriched.push(candidate);continue;}
         const url=candidate.submissionUrl && officialActivityUrl(candidate.submissionUrl,this.host,activity);
         if(!url){if(!fallback)enriched.push(candidate);partial=true;continue;}

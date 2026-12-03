@@ -2,6 +2,7 @@ import {afterEach,describe,it,expect,vi} from 'vitest';
 import https from 'node:https';
 import {EventEmitter} from 'node:events';
 import {MoodleClient} from '../src/connectors/moodle/moodleClient.js';
+import {assessmentDetails} from '../src/connectors/moodle/assessmentHtml.js';
 import {parsePersonalCalendar} from '../src/connectors/moodle/moodleConnector.js';
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
 import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
@@ -21,6 +22,10 @@ function upstream(replies:Array<{status?:number;headers?:any;body?:string}>){
 }
 afterEach(()=>vi.restoreAllMocks());
 describe('Moodle attended protocol with fictional data',()=>{
+  it('extracts distinct opening and closing dates from labels in the same activity block',()=>{
+    const html='<body id="page-mod-quiz-view"><h1>Quiz</h1><ol class="breadcrumb"><li><a href="/course/view.php?id=7">TEST1001</a></li></ol><div class="activity-dates"><strong>Opens:</strong> 3 December 2026, 09:00 AM <strong>Closes:</strong> 4 December 2026, 10:30 AM</div></body>';
+    expect(assessmentDetails(html,'vitolcc.vit.ac.in','quiz')).toMatchObject({opensAt:'2026-12-03T03:30:00.000Z',deadline:'2026-12-04T05:00:00.000Z'});
+  });
   it('keeps the old VITOL host and cookies together after a failed portal switch',async()=>{
     const connector=new VitolConnector();
     const login=vi.spyOn(MoodleClient.prototype,'login').mockResolvedValueOnce({host:'vitolcc.vit.ac.in',cookies:['MoodleSession=old'],sesskey:'oldKey',userId:42}).mockRejectedValueOnce(new Error('Synthetic outage'));

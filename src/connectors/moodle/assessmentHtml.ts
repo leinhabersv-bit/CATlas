@@ -4,7 +4,7 @@ import { MoodleError } from './moodleClient.js';
 // Treat portal markup as data only. Never run scripts or load subresources.
 function documentOf(html: string) {
   const window = new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
-  return new window.DOMParser().parseFromString(html, 'text/html');
+  return {window,doc:new window.DOMParser().parseFromString(html, 'text/html')};
 }
 export function officialActivityUrl(raw: unknown, host: string, activity: 'assign'|'quiz') {
   if(typeof raw !== 'string') return undefined;
@@ -16,7 +16,8 @@ export function officialActivityUrl(raw: unknown, host: string, activity: 'assig
   } catch { return undefined; }
 }
 export function calendarLinks(html: string, host: string, activity:'assign'|'quiz') {
-  const doc = documentOf(html);
+  const {window,doc}=documentOf(html);
+  try{
   if(doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED','University returned a login page.');
   const calendar = doc.querySelector('table.calendartable, table.calendarmonth, [data-region="calendar"], [data-region="month-view"], .calendarwrapper, .block_calendar_month, table:has(td.day.hasevent)');
   if(!calendar) throw new MoodleError('PARSER_ERROR','University calendar HTML was not recognized.');
@@ -26,6 +27,7 @@ export function calendarLinks(html: string, host: string, activity:'assign'|'qui
     if(link) links.add(link);
   }
   return [...links];
+  }finally{void window.happyDOM.close();}
 }
 // Published English Moodle dates use IST. Only accept an explicit clock and full date.
 export function publishedDate(text: string): string | undefined {
@@ -42,7 +44,8 @@ export function publishedDate(text: string): string | undefined {
 }
 export interface ActivityDetails {courseId:number;courseName:string;title:string;deadline?:string;opensAt?:string;isCompleted?:boolean;}
 export function assessmentDetails(html:string,host:string,activity:'assign'|'quiz'): ActivityDetails {
-  const doc=documentOf(html);
+  const {window,doc}=documentOf(html);
+  try{
   if(doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED','University session expired.');
   const body=doc.querySelector('body');
   if(!body || (!body.id.startsWith(`page-mod-${activity}-`) && !doc.querySelector('.activity-dates, [data-region="completion-info"], table.quizattemptsummary, .submissionstatustable'))) throw new MoodleError('PARSER_ERROR','University assessment page was not recognized.');
@@ -57,7 +60,12 @@ export function assessmentDetails(html:string,host:string,activity:'assign'|'qui
   let deadline:string|undefined,opensAt:string|undefined;
   for(const label of doc.querySelectorAll('.activity-dates strong, .activity-dates b')) {
     const key=label.textContent.trim().toLowerCase().replace(/:$/,'');
-    const value=publishedDate(label.parentElement?.textContent||'');
+    let valueText='';
+    for(let node=label.nextSibling;node;node=node.nextSibling){
+      if(node.nodeType===1 && /^(?:STRONG|B)$/i.test(node.nodeName))break;
+      valueText+=node.textContent||'';
+    }
+    const value=publishedDate(valueText);
     if(['due','closes','closed','close'].includes(key)) deadline=value;
     if(['opens','opened','open'].includes(key)) opensAt=value;
   }
@@ -71,4 +79,5 @@ export function assessmentDetails(html:string,host:string,activity:'assign'|'qui
     if(attempts) isCompleted=/\bfinished\b/i.test(attempts.textContent);
   }
   return {courseId,courseName,title,deadline,opensAt,isCompleted};
+  }finally{void window.happyDOM.close();}
 }

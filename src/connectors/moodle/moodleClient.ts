@@ -96,7 +96,9 @@ export class MoodleClient {
     return {host:this.host,cookies,...identity};
   }
   async enrolledCourses(session: MoodleSession, timeout = 10000): Promise<MoodleCourse[]> {
-    const dashboard = await this.personalDashboard(session, timeout);
+    const deadline=Date.now()+timeout;
+    const remaining=()=>{const ms=deadline-Date.now();if(ms<=0)fail('NETWORK_TIMEOUT','University course retrieval timed out.');return ms;};
+    const dashboard = await this.personalDashboard(session, remaining());
     const courses: MoodleCourse[] = [];
     const seen=new Set<number>();
     let offset = 0;
@@ -104,7 +106,7 @@ export class MoodleClient {
       let data;
       try {
         data = await this.ajax(session, 'course list', 'core_course_get_enrolled_courses_by_timeline_classification',
-          {classification:'all', limit:50, offset}, timeout);
+          {classification:'all', limit:50, offset}, remaining());
       } catch (error) {
         if (offset !== 0 || !(error instanceof MoodleError) || !error.upstreamCode ||
             !unavailableMethods.has(error.upstreamCode)) throw error;
@@ -201,7 +203,9 @@ export class MoodleClient {
   /** Compatibility path for Moodle versions with unavailable calendar AJAX services.
    * Calendar links belong to the authenticated user's own calendar, not a public course search. */
   async htmlCalendar(session:MoodleSession, activity:'assign'|'quiz', timeout=8000) {
-    await this.personalDashboard(session,timeout);
+    const deadline=Date.now()+timeout;
+    const remaining=()=>{const ms=deadline-Date.now();if(ms<=0)fail('NETWORK_TIMEOUT','University calendar retrieval timed out.');return ms;};
+    await this.personalDashboard(session,remaining());
     const links=new Set<string>();
     const now=new Date(Date.now()+330*60000);
     // Previous, current and next calendar months. The caller marks this bounded scan partial.
@@ -212,13 +216,13 @@ export class MoodleClient {
         // UniCC monthly calendar retrieval (MIT). Use the authenticated personal calendar.
         const date=new Date(month+330*60000);
         const data=await this.ajax(session,'calendar','core_calendar_get_calendar_monthly_view',
-          {year:String(date.getUTCFullYear()),month:String(date.getUTCMonth()+1),courseid:1,day:1,view:'monthblock'},timeout);
+          {year:String(date.getUTCFullYear()),month:String(date.getUTCMonth()+1),courseid:1,day:1,view:'monthblock'},remaining());
         if(typeof data?.html!=='string'||!data.html.trim()) fail('PARSER_ERROR','Monthly calendar HTML missing.');
         html=data.html;
         for(const link of calendarLinks(html,this.host,activity)) links.add(link);
       } catch(error) {
         if(!(error instanceof MoodleError)||error.code!=='PARSER_ERROR')throw error;
-        html=await this.request(`/calendar/view.php?view=month&time=${Math.floor(month/1000)}`,session.cookies,undefined,undefined,timeout);
+        html=await this.request(`/calendar/view.php?view=month&time=${Math.floor(month/1000)}`,session.cookies,undefined,undefined,remaining());
         for(const link of calendarLinks(html,this.host,activity)) links.add(link);
       }
     }
@@ -226,10 +230,12 @@ export class MoodleClient {
   }
 
   async calendar(session:MoodleSession,timeout=10000,timesortfrom=Math.floor(Date.now()/1000)-31*86400):Promise<unknown[]>{
-    await this.personalDashboard(session, timeout);
+    const deadline=Date.now()+timeout;
+    const remaining=()=>{const ms=deadline-Date.now();if(ms<=0)fail('NETWORK_TIMEOUT','University calendar retrieval timed out.');return ms;};
+    await this.personalDashboard(session, remaining());
     const events:unknown[]=[];const seen=new Set<number>();let aftereventid=0;
     for(let page=0;page<10;page++){
-      const data=await this.ajax(session,'calendar','core_calendar_get_action_events_by_timesort',{timesortfrom,aftereventid,limitnum:50},timeout);
+      const data=await this.ajax(session,'calendar','core_calendar_get_action_events_by_timesort',{timesortfrom,aftereventid,limitnum:50},remaining());
       if(!data || !Array.isArray(data.events) || (data.warnings?.length))fail('PARSER_ERROR','University calendar response was incomplete or unrecognized.');
       for(const event of data.events){
         if(!Number.isSafeInteger(event?.id) || seen.has(event.id))fail('PARSER_ERROR','University calendar pagination contained invalid or repeated records.');

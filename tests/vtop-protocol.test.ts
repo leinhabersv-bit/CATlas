@@ -166,6 +166,20 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
   it('rejects a visible session expiry even when a schedule table exists',()=>{
     expect(VtopParser.parseExamHtml(table(row())+'<div>Session expired</div>').success).toBe(false);
   });
+  it('falls back to personal semester discovery if the configured candidate has no verified timetable',async()=>{
+    const semester='CH20262701',options='<select id="semesterSubId"><option value="'+semester+'">Fall Semester 2026-27</option></select>';
+    const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
+    const requests=upstream([{body:'<p>No timetable available</p>'},{body:options},{body:options},{body:timetable},{body:'<p>Exam menu</p>'},{body:table(row())}]);
+    const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    const result=await connector.sync({studentId:'SYNTHETIC',directSemesterId:'CH20262705'});
+    expect(result.success).toBe(true);expect(result.normalizedEvents[0]?.semesterId).toBe(semester);expect(requests).toHaveLength(6);
+  });
+  it('rejects a different upstream identity without attempting discovery',async()=>{
+    const requests=upstream([{body:'<input id="authorizedID" value="different-id"><input name="_csrf" value="csrf">'}]);
+    const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    expect(await connector.sync({studentId:'SYNTHETIC',directSemesterId:'CH20262705'})).toMatchObject({success:false,errorClassification:'AUTH_EXPIRED'});
+    expect(requests).toHaveLength(1);
+  });
   it('stops direct retrieval on an actual login redirect',async()=>{
     const requests=upstream([{status:302,headers:{location:'/vtop/login'}}]);
     const connector=new VtopConnector();

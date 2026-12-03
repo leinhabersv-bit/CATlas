@@ -83,6 +83,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
   public clearSession(): void {
     this.session = undefined;
+    this.authExpired = false;
+    this.parserDiagnostic = undefined;
     this.verifiedSession = false;
     this.semesters = [];
     this.semesterId = undefined;
@@ -132,6 +134,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     let response = await makeHttpsRequest('/vtop/open/page', {
       headers:{Cookie:state.cookies!,Referer:`https://${this.host}/vtop/open/page`},timeoutMs,
     });
+    if(this.session!==state)throw new VtopRequestError('AUTH_EXPIRED','VTOP connection changed during sync.');
     if ([404,405].includes(response.statusCode)) {
       state.cookies=mergeCookies(state.cookies!.split(/;\s*/),response.headers['set-cookie']).join('; ');
       response=await makeHttpsRequest('/vtop/content',{
@@ -257,11 +260,17 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       const authorizedID = this.session.authorizedId;
       if (!authorizedID || !this.session.csrfToken) throw new Error('INVALID_CONFIG: VTOP session is missing server-issued identifiers');
       const csrf = this.session.csrfToken || '';
-      const html = options.directSemesterId
-        ? await this.fetchDirectSchedule(state,options.directSemesterId,options.timeoutMs||10000)
-        : await this.fetchLiveExamSchedule(
-          this.session.cookies, authorizedID, csrf, options.semesterId, options.timeoutMs || 10000
-        );
+      const timeout=options.timeoutMs||10000;
+      let html:string;
+      if(options.directSemesterId){
+        try{html=await this.fetchDirectSchedule(state,options.directSemesterId,timeout);}
+        catch(error){
+          if(this.session!==state || !(error instanceof Error) ||
+            !/^(?:PERSONAL_TIMETABLE_UNRECOGNIZED|SEMESTER_UNAVAILABLE: unknown semester candidate)$/.test(error.message))throw error;
+          // The reference configuration is only a candidate; discover the student's actual semester.
+          html=await this.fetchLiveExamSchedule(state.cookies!,state.authorizedId!,state.csrfToken!,options.semesterId,timeout);
+        }
+      }else html=await this.fetchLiveExamSchedule(state.cookies!,authorizedID,csrf,options.semesterId,timeout);
       const parseResult = VtopParser.parseExamHtml(html);
       this.parserDiagnostic = VtopParser.inspectStructure(html);
 
@@ -351,6 +360,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         },
       };
     } catch (err) {
+      if(this.session!==state)return {source:'vtop',success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'VTOP connection changed during sync.',sourceStatus:this.getStatusReport().status,connectionMethod:this.getStatusReport().connectionMethod,fetchedAt:now};
       const errStr = err instanceof Error ? err.message : '';
       if (process.env.VERCEL === '1' && errStr.startsWith('SEMESTER_UNAVAILABLE:')) {
         const reason = errStr.includes('no unique dated') ? 'no_unique_dated_schedule' : errStr.includes('schedule could not be verified') ? 'unrecognized_schedule' : errStr.includes('unable to determine') ? 'unsupported_candidate_count' : 'discovery';
@@ -617,6 +627,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       throw new VtopRequestError(code, `VTOP returned HTTP ${status} for the ${page}.${action ? ' ' + action : ''}`,status);
     }
     if (state) {
+      const returnedId=extractAuthorizedIDX(response.body);
+      if(returnedId && returnedId!==state.authorizedId)throw new VtopRequestError('AUTH_EXPIRED','VTOP returned a different session identity. Reconnect VTOP.');
       state.cookies = mergeCookies(cookies.split(/;\s*/), response.headers['set-cookie']).join('; ');
       state.csrfToken = inputValue(response.body, ['_csrf']) || state.csrfToken;
     }

@@ -66,6 +66,8 @@ export function App() {
     },6500);
     return ()=>window.clearTimeout(timer);
   },[feedbackMessage,clearFeedback]);
+  const [startupComplete,setStartupComplete]=useState(false);
+  useEffect(()=>{if(!isLoading) setStartupComplete(true);},[isLoading]);
   const appInstall=useAppInstall();
   const installButton=appInstall.installed ? null : (
     <Button type="button" variant="outline" onClick={() => void appInstall.install()} leftIcon={<Download size={16} aria-hidden="true"/>}>
@@ -152,6 +154,8 @@ export function App() {
     {id==='updates' && unread>0 && <span className="workspace-unread" aria-label={`${unread} unread`}>{unread}</span>}
   </a>;
 
+  // Keep the boot screen until the first workspace request settles, never on later syncs.
+  if (!startupComplete && isLoading) return (<div className="catlas-boot" aria-label="Loading CATlas"><div className="catlas-boot-center"><div className="catlas-boot-mark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#5145cd"/><path d="M71.57 30.57 A29 29 0 1 0 71.57 69.43 M37 65 L50 34 L63 65 M42.5 52 H57.5" fill="none" stroke="#fff" strokeWidth="6.4" strokeLinecap="round" strokeLinejoin="round"/><circle cx="78.5" cy="50" r="4.8" fill="#f9cc76"/></svg></div><p className="catlas-boot-name">CATlas</p><p className="catlas-boot-tag">Your semester, mapped.</p></div><div className="catlas-boot-footer"><div className="catlas-boot-track" aria-hidden="true"><i></i></div><span role="status">Opening your workspace…</span><a className="catlas-boot-retry" href="">Taking longer than expected? Reload</a></div></div>);
   return <div className="workspace" data-tutorial={activeTutorial?.id}>
     <a href="#main-content" className="workspace-skip-link">Skip to content</a>
     {showIntro && page!=='not-found' && <IntroOverlay onComplete={closeIntro}/>}

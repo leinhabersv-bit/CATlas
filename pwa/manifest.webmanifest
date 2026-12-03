@@ -2,14 +2,28 @@
   "id": "/",
   "name": "CATlas",
   "short_name": "CATlas",
-  "description": "Your VIT Chennai exams, assignments, quizzes, and calendar.",
+  "description": "Your semester, mapped. Exams, seating, assignments and quizzes for VIT Chennai.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#5145cd",
   "background_color": "#5145cd",
   "icons": [
-    {"src": "/icons/catlas-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-    {"src": "/icons/catlas-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+    {
+      "src": "/icons/catlas-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/catlas-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "lang": "en",
+  "display_override": [
+    "standalone"
   ]
 }

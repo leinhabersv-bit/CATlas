@@ -38,7 +38,7 @@ self.addEventListener('fetch', event => {
 
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () =>
-      await caches.match('/index.html', {cacheName}) || Response.error()));
+      (url.pathname === '/catlas-intro.html' ? await caches.match('/catlas-intro.html', {cacheName}) : await caches.match('/index.html', {cacheName})) || Response.error()));
   } else if (appFiles.has(url.pathname)) {
     event.respondWith(caches.match(url.pathname, {cacheName}).then(saved => saved || fetch(request)));
   }

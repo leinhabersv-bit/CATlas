@@ -2,16 +2,34 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="CATlas" />
     <meta name="theme-color" content="#5145cd" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icons/catlas.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/catlas-32.png" />
     <link rel="apple-touch-icon" href="/icons/catlas-180.png" />
     <title>CATlas — Exam Tracker</title>
+      <style>
+      .catlas-boot{position:fixed;inset:0;z-index:9998;box-sizing:border-box;display:grid;grid-template-rows:1fr auto 1fr;justify-items:center;align-items:center;min-height:100%;padding:max(24px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));background:#5145cd;color:#fff;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:center}
+      .catlas-boot-center{grid-row:2;display:flex;flex-direction:column;align-items:center;gap:12px;max-width:100%}
+      .catlas-boot-mark{width:104px;height:104px;border-radius:26px;display:grid;place-items:center;box-shadow:0 0 0 1px #ffffff32,0 16px 48px #1f17553d}
+      .catlas-boot-mark svg{display:block;width:100%;height:100%;border-radius:inherit}
+      .catlas-boot-name{font-size:clamp(36px,8vw,49px);font-weight:750;letter-spacing:-.065em;line-height:1.12;margin:3px 0 0;color:#fff}
+      .catlas-boot-tag{font-size:14px;color:#eeecff;margin:0;letter-spacing:.005em}
+      .catlas-boot-footer{grid-row:3;align-self:end;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:12px;color:#eeecff}
+      .catlas-boot-track{width:100px;height:3px;background:#ffffff35;overflow:hidden;border-radius:9px}
+      .catlas-boot-track i{display:block;width:36px;height:100%;background:#f9cc76;border-radius:9px;animation:catlas-boot-progress 1.25s ease-in-out infinite alternate}
+      .catlas-boot-retry{color:#fff;font-size:12px;text-decoration:underline;text-underline-offset:3px;visibility:hidden;animation:catlas-boot-retry 0s 12s forwards}
+      @keyframes catlas-boot-progress{from{transform:translateX(0)}to{transform:translateX(64px)}}
+      @keyframes catlas-boot-retry{to{visibility:visible}}
+      @media(prefers-reduced-motion:reduce){.catlas-boot-track i{animation:none;transform:translateX(32px)}}
+      @media(max-height:400px){.catlas-boot-mark{width:72px;height:72px;border-radius:18px}.catlas-boot-center{gap:6px}.catlas-boot-name{font-size:32px}.catlas-boot-footer{gap:5px}}
+      </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="catlas-boot" aria-label="Loading CATlas"><div class="catlas-boot-center"><div class="catlas-boot-mark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#5145cd"/><path d="M71.57 30.57 A29 29 0 1 0 71.57 69.43 M37 65 L50 34 L63 65 M42.5 52 H57.5" fill="none" stroke="#fff" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="78.5" cy="50" r="4.8" fill="#f9cc76"/></svg></div><p class="catlas-boot-name">CATlas</p><p class="catlas-boot-tag">Your semester, mapped.</p></div><div class="catlas-boot-footer"><div class="catlas-boot-track" aria-hidden="true"><i></i></div><span role="status">Opening your workspace…</span><a class="catlas-boot-retry" href="">Taking longer than expected? Reload</a></div></div></div>
     <script type="module" src="/src/ui/main.tsx"></script>
   </body>
 </html>

@@ -29,7 +29,7 @@ function Items({title,items,empty}:{title:string;items:Item[];empty:string}){
     {i.url&&<a className="workspace-text-link" href={i.url} target="_blank" rel="noreferrer">Open in Microsoft</a>}
   </article>)}</div>}</section>;
 }
-export function TeamsScreen(){
+export function TeamsScreen({refreshOnOpen=false}:{refreshOnOpen?:boolean}){
   const [status,setStatus]=useState<Status|null>(null),[email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const [teams,setTeams]=useState<Option[]>([]),[channels,setChannels]=useState<Option[]>([]),[team,setTeam]=useState(''),[channel,setChannel]=useState('');
   const [activity,setActivity]=useState<Activity|null>(null),[schedule,setSchedule]=useState<Schedule|null>(null);
@@ -38,7 +38,7 @@ export function TeamsScreen(){
   const loadTeams=async()=>{const result=await api<{teams:Option[];partial:boolean}>('teams');setTeams(result.teams);setListWarning(result.partial?'Showing a limited list of teams.':'');};
   const discover=async()=>{const result=await api<{email?:string}>('discover',{});if(result.email)setEmail(old=>old||result.email||'');else setMessage('VTOP did not confirm a Microsoft email. Enter your university email manually.');};
   useEffect(()=>{if(mounted.current)return;mounted.current=true;void run(async()=>{
-    const s=await api<Status>('status');setStatus(s);if(s.connected){setEmail(s.email||'');await loadTeams();}else if(s.available)await discover();
+    const s=await api<Status>('status');setStatus(s);if(s.connected){setEmail(s.email||'');await loadTeams();if(refreshOnOpen)setSchedule(await api<Schedule>('schedule'));}else if(s.available)await discover();
   });},[]);
   const connect=async()=>run(async()=>{const result=await api<{url:string}>('start',{email:email.trim(),origin:location.origin});const u=new URL(result.url);if(u.origin!=='https://login.microsoftonline.com')throw new Error('Invalid Microsoft sign-in address.');location.assign(u.href);});
   const selectTeam=async(value:string)=>{setTeam(value);setChannel('');setChannels([]);setActivity(null);if(!value)return;await run(async()=>{const r=await api<{channels:Option[];partial:boolean}>('channels?team='+encodeURIComponent(value));setChannels(r.channels);setListWarning(r.partial?'Showing a limited list of channels.':'');});};
@@ -49,7 +49,7 @@ export function TeamsScreen(){
     <header className="workspace-panel"><p className="workspace-kicker">Connected academics</p><h1>Microsoft Teams</h1><p className="workspace-note">Study materials, channel posts and academic activity, with read-only Microsoft access.</p></header>
     {message&&<p role="status" className="workspace-note">{message}</p>}
     {!status&&<p role="status">{busy?'Checking Microsoft availability…':'Microsoft availability could not be checked.'}</p>}
-    {status&&!status.available&&<section className="workspace-panel"><h2>Connection not available yet</h2><p className="workspace-note">CATlas is awaiting Microsoft application registration and university authorization. Your existing academic sources are unaffected.</p></section>}
+    {status&&!status.available&&<section className="workspace-panel"><h2>Microsoft setup required</h2><p className="workspace-note">The Teams connector is installed, but CATlas has not yet been configured with a Microsoft Entra application. Student sign-in and sync will become available after configuration and any required university consent. VTOP, LMS and VITOL are unaffected.</p><a className="workspace-text-link" href="https://teams.microsoft.com/" target="_blank" rel="noreferrer">Open official Microsoft Teams</a></section>}
     {status?.available&&!status.connected&&<section className="workspace-panel grid gap-3">
       <h2>Connect your university account</h2>
       <form className="grid gap-3" onSubmit={e=>{e.preventDefault();void connect();}}>

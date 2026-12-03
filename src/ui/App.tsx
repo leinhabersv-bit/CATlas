@@ -49,6 +49,7 @@ export function App() {
     try {return localStorage.getItem(INTRO_SEEN_KEY)!=='1' && sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';} catch {return false;}
   });
   const [mobileMore,setMobileMore]=useState(false);
+  const [teamsSyncRequest,setTeamsSyncRequest]=useState(0);
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
   const [blockedLoginTarget,setBlockedLoginTarget]=useState<'vtop'|'all'|null>(null);
   const showLogin=loginTarget!==null;
@@ -135,7 +136,7 @@ export function App() {
       case 'assignments': return <PortalWork source="lms"/>;
       case 'quizzes': return <PortalWork source="vitol"/>;
       case 'updates': return <UpdatesScreen/>;
-      case 'teams': return <TeamsScreen/>;
+      case 'teams': return <TeamsScreen key={teamsSyncRequest} refreshOnOpen={teamsSyncRequest>0}/>;
       case 'sources': return <SourcesScreen onOpenVtop={openSyncLogin}/>;
       case 'rooms': return <RoomsScreen/>;
       case 'room-detail': return <RoomDetailScreen/>;
@@ -180,7 +181,7 @@ export function App() {
           <span>CATlas</span>
         </button>
         <div className="workspace-header-actions">
-          {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
+          {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin} onOpenTeams={()=>{setMobileMore(false);setTeamsSyncRequest(n=>n+1);if(page!=='teams')navigateTo('teams');else window.scrollTo({top:0,behavior:'instant'});}}/>}
           <button type="button" className="workspace-help-button" aria-label="Help" aria-current={page==='help' || page==='onboarding'?'page':undefined}
             onClick={openHelp}>
             <CircleHelp size={18} aria-hidden="true"/><span>Help</span>

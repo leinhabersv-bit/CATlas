@@ -611,3 +611,6 @@
 .classroom-tips-steps li::before {content:counter(tip);position:absolute;left:0;top:1px;display:grid;place-items:center;width:22px;height:22px;background:var(--brand-soft);color:var(--brand);font-weight:750;border-radius:7px;}
 .classroom-tips-steps strong {color:var(--ink);}
 @media(max-width:560px){.classroom-tips-steps {grid-template-columns:1fr;}.workspace-mobile-primary .workspace-nav-item{font-size:clamp(.61rem,2.65vw,.72rem);}}
+
+.sync-option[data-source=teams]{--source-bg:var(--brand-soft);--source-text:var(--brand);}
+.sync-independent-label{margin:4px 0 0;padding:5px 2px 0;border-top:1px solid var(--line);font-size:.72rem;font-weight:650;color:var(--ink-2);}

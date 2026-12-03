@@ -16,8 +16,10 @@ export class NotificationGenerator {
 
   public notifyNewEvent(event: CanonicalEvent): void {
     const title = `New ${event.kind.toUpperCase()}: ${event.courseCode}`;
-    const dateStr = event.startsOn || (event.dueAt ? event.dueAt.slice(0, 10) : 'TBD');
-    const timeStr = event.startsAt || (event.dueAt ? event.dueAt.slice(11, 16) : '');
+    const due=event.dueAt?new Date(event.dueAt):undefined;
+    const validDue=due&&Number.isFinite(due.getTime())?due:undefined;
+    const dateStr = event.startsOn || (validDue ? new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(validDue) : 'TBD');
+    const timeStr = event.startsAt || (!event.startsOn&&validDue ? new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(validDue) : '');
     const body = `${event.title} scheduled for ${dateStr} ${timeStr}`.trim();
 
     this.dispatch(event.ownerUserId, event.id, event.currentVersion, 'new_event', title, body, {
@@ -89,9 +91,8 @@ export class NotificationGenerator {
     // Assignment Deadline Shift
     if (dueChange) {
       const title = `Deadline Moved: ${updated.courseCode}`;
-      const body = `Deadline shifted to ${new Date(updated.dueAt!).toLocaleString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-      })}`;
+      const deadline=updated.dueAt?new Date(updated.dueAt):undefined;
+      const body = deadline&&Number.isFinite(deadline.getTime()) ? `Deadline shifted to ${deadline.toLocaleString('en-IN', {timeZone:'Asia/Kolkata'})}` : 'The previously published deadline is no longer available.';
       this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'deadline_moved', title, body, {
         oldDueAt: previous.dueAt,
         newDueAt: updated.dueAt,

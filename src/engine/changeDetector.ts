@@ -6,6 +6,7 @@ import {
 } from '../domain/types.js';
 import { AcademicEventRepository } from '../persistence/repository.js';
 import { NotificationGenerator } from './notificationGenerator.js';
+import {computeMaterialHash} from '../domain/crypto.js';
 
 export interface DiffResult {
   hasChanged: boolean;
@@ -90,11 +91,27 @@ export class ChangeDetector {
       };
     }
 
+    // Calendar-only results cannot establish that a completed assessment was reopened.
+    // Preserve verified details omitted by the current response, scoped to the same semester.
+    if((incoming.origin==='lms'||incoming.origin==='vitol') && incoming.semesterId===existing.semesterId){
+      incoming={...incoming,
+        status:incoming.completionVerified===false && existing.status==='completed'?'completed':incoming.status,
+        completionVerified:incoming.completionVerified===false?existing.completionVerified:incoming.completionVerified,
+        startsOn:incoming.startsOn??existing.startsOn,
+        startsAt:incoming.startsOn && incoming.startsOn!==existing.startsOn?incoming.startsAt:incoming.startsAt??existing.startsAt,
+        dueAt:incoming.dueAt??existing.dueAt,
+        submissionUrl:incoming.submissionUrl??existing.submissionUrl,
+      };
+      incoming.materialHash=computeMaterialHash(incoming);
+    }
+
     // Case 3: Identity matches, compare Material Hash
     if (existing.materialHash === incoming.materialHash) {
       // No material change. Update last verified timestamp only.
       existing.lastVerifiedAt = incoming.lastVerifiedAt;
       existing.examSession = incoming.examSession;
+      existing.title = incoming.title;
+      existing.completionVerified = incoming.completionVerified;
       if (incoming.origin === 'lms' || incoming.origin === 'vitol') {
         existing.semesterId = incoming.semesterId;
         existing.courseCode = incoming.courseCode;
@@ -224,9 +241,13 @@ export class ChangeDetector {
     let itemsUnaltered = 0;
     const diffs: DiffResult[] = [];
     const seenSourceIds = new Set<string>();
+    const scopeKey=(event:CanonicalEvent)=>JSON.stringify([event.origin,event.ownerUserId,event.semesterId??null]);
+    const latestByScope=new Map<string,number>();
 
     for (const ev of incomingEvents) {
-      seenSourceIds.add(ev.sourceEventId);
+      const scope=scopeKey(ev),time=Date.parse(ev.lastVerifiedAt);
+      if(Number.isFinite(time))latestByScope.set(scope,Math.max(latestByScope.get(scope)??-Infinity,time));
+      seenSourceIds.add(JSON.stringify([scope,ev.sourceEventId]));
       const diff = this.processEvent(ev);
       diffs.push(diff);
       if (diff.isNew) itemsAdded++;
@@ -238,15 +259,17 @@ export class ChangeDetector {
     // If a full scan completed successfully, check if any previously scheduled event for this source was absent.
     // Under NO circumstances is it marked cancelled! We mark it 'unconfirmed_missing' to signal stale data to UI.
     if (!isPartial && incomingEvents.length > 0) {
-      const targetStudentIds = new Set(incomingEvents.map((e) => e.ownerUserId));
       const allEvents = this.repository.getAllEvents();
       for (const ev of allEvents) {
         if (
           ev.origin === origin &&
-          targetStudentIds.has(ev.ownerUserId) &&
-          incomingEvents.some(incoming => incoming.semesterId === ev.semesterId) &&
+          latestByScope.has(scopeKey(ev)) &&
+          Date.parse(ev.lastVerifiedAt) <= latestByScope.get(scopeKey(ev))! &&
+          // Moodle calendars are time-bounded and action-filtered, not a full inventory.
+          // Absence from one of those responses is not evidence of a missing assessment.
+          ev.origin === 'vtop' &&
           ev.status === 'scheduled' &&
-          !seenSourceIds.has(ev.sourceEventId)
+          !seenSourceIds.has(JSON.stringify([scopeKey(ev),ev.sourceEventId]))
         ) {
           ev.status = 'unconfirmed_missing';
           this.repository.saveEvent(ev);

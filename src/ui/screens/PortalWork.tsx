@@ -15,10 +15,9 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)
     .sort((a,b)=>(a.dueAt || a.startsOn || '').localeCompare(b.dueAt || b.startsOn || ''));
-  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const finished=assessments.filter(event=>event.status==='completed'||event.status==='cancelled');
   const open=assessments.filter(event=>!finished.includes(event));
-  const overdue=open.filter(event=>event.dueAt ? Date.parse(event.dueAt)<Date.now() : !!event.startsOn && event.startsOn<today);
+  const overdue=open.filter(event=>!!event.dueAt && Date.parse(event.dueAt)<Date.now());
   const upcoming=open.filter(event=>!overdue.includes(event));
   const visible=compact?[...upcoming,...overdue].slice(0,2):assessments;
   const Icon=isLms?BookOpen:GraduationCap;

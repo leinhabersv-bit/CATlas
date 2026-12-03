@@ -50,6 +50,8 @@ export interface CanonicalEvent {
   seatLocation?: string;
   seatNo?: string;
   status: EventStatus;
+  /** False when the upstream assessment did not confirm its completion status. */
+  completionVerified?: boolean;
   cancellationReason?: string;
   provenance: EventProvenance;
   currentVersion: number;

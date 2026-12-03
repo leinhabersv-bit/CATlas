@@ -22,6 +22,10 @@ function upstream(replies:Array<{status?:number;headers?:any;body?:string}>){
 }
 afterEach(()=>vi.restoreAllMocks());
 describe('Moodle attended protocol with fictional data',()=>{
+  it('prefers an explicit unsubmitted status over a generic completion button',()=>{
+    const html='<body id="page-mod-assign-view"><h1>Assignment</h1><ol class="breadcrumb"><li><a href="/course/view.php?id=7">TEST1001</a></li></ol><div data-region="completion-info"><button class="btn-success">Done</button></div><table class="submissionstatustable"><tr><td>No submission</td></tr></table></body>';
+    expect(assessmentDetails(html,'lms.vit.ac.in','assign').isCompleted).toBe(false);
+  });
   it('extracts distinct opening and closing dates from labels in the same activity block',()=>{
     const html='<body id="page-mod-quiz-view"><h1>Quiz</h1><ol class="breadcrumb"><li><a href="/course/view.php?id=7">TEST1001</a></li></ol><div class="activity-dates"><strong>Opens:</strong> 3 December 2026, 09:00 AM <strong>Closes:</strong> 4 December 2026, 10:30 AM</div></body>';
     expect(assessmentDetails(html,'vitolcc.vit.ac.in','quiz')).toMatchObject({opensAt:'2026-12-03T03:30:00.000Z',deadline:'2026-12-04T05:00:00.000Z'});

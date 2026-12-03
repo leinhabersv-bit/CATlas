@@ -72,8 +72,9 @@ export function assessmentDetails(html:string,host:string,activity:'assign'|'qui
   let isCompleted:boolean|undefined;
   if(activity==='assign') {
     const status=doc.querySelector('.submissionstatustable, [data-region="submission-status"]')?.textContent||'';
-    if(doc.querySelector('[data-region="completion-info"] button.btn-success')||/submitted for grading/i.test(status)) isCompleted=true;
-    else if(/no submission|not submitted|draft \(not submitted\)/i.test(status)) isCompleted=false;
+    if(/no submission|not submitted|draft \(not submitted\)/i.test(status)) isCompleted=false;
+    else if(/submitted for grading/i.test(status)) isCompleted=true;
+    else if(doc.querySelector('[data-region="completion-info"] button.btn-success')) isCompleted=true;
   } else {
     const attempts=doc.querySelector('table.quizattemptsummary');
     if(attempts) isCompleted=/\bfinished\b/i.test(attempts.textContent);

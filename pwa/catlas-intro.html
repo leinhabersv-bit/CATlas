@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CATlas — Your semester, mapped.</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1022;--ink:#f5f5ff;--muted:#b7bfd7;--accent:#b9b4ff;--line:#ffffff28;--button:#cbc7ff;--button-ink:#221b4e;--glow:#7062ea}
+:root[data-theme=light]{color-scheme:light;--bg:#f5f5ff;--ink:#222544;--muted:#596581;--accent:#5145cd;--line:#30286428;--button:#5145cd;--button-ink:#fff;--glow:#b9b0ff}
+*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}body{overflow:hidden;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--glow) 22%,var(--bg)),var(--bg) 75%)}button{font:inherit;cursor:pointer}button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.stage{position:relative;height:100%;min-height:100svh;display:grid;place-items:center;isolation:isolate;padding:70px 20px}
+.top,.foot{position:absolute;left:max(20px,env(safe-area-inset-left));right:max(20px,env(safe-area-inset-right));display:flex;align-items:center;justify-content:space-between;gap:12px;z-index:3}.top{top:max(18px,env(safe-area-inset-top))}.foot{bottom:max(20px,env(safe-area-inset-bottom));font-size:11px;color:var(--muted)}
+.brand{font-size:14px;font-weight:750;letter-spacing:-.025em}.brand b{color:var(--accent)}.controls{display:flex;gap:6px}.control{min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:8px 13px;font-size:12px;font-weight:650}.control:hover{border-color:var(--accent)}
+.visual{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;transition:opacity .85s,transform 1s}canvas{width:100%;height:100%;position:absolute;inset:0}.location{position:absolute;top:calc(50% + min(30vw,30vh,210px) + 22px);font-size:11px;font-weight:750;letter-spacing:.16em;color:var(--accent);opacity:0;transition:opacity .4s}.located .location{opacity:1}.reveal .visual{opacity:.16;transform:scale(1.12)}.reveal .location{opacity:0}
+.content{position:relative;z-index:2;display:grid;justify-items:center;text-align:center;gap:16px;max-width:680px;opacity:0;transform:translateY(15px);visibility:hidden;transition:opacity .65s,transform .65s}.reveal .content{opacity:1;transform:none;visibility:visible}
+.eyebrow{font-size:11px;letter-spacing:.19em;text-transform:uppercase;font-weight:750;color:var(--accent);margin:0}h1{font-size:clamp(64px,15vw,156px);line-height:.9;font-weight:820;letter-spacing:-.09em;margin:0 0 6px}h1 span{color:var(--accent)}.tagline{font-size:clamp(22px,4vw,36px);font-weight:650;letter-spacing:-.05em;line-height:1.16;margin:0}.desc{font-size:clamp(13px,2.5vw,16px);color:var(--muted);line-height:1.6;max-width:370px;margin:0}.enter{display:flex;align-items:center;justify-content:center;gap:25px;min-height:52px;padding:13px 24px;border:0;border-radius:12px;background:var(--button);color:var(--button-ink);font-size:15px;font-weight:750;box-shadow:0 12px 40px color-mix(in srgb,var(--glow) 33%,transparent);margin-top:6px}.enter:hover{transform:translateY(-2px)}
+.progress{width:min(34vw,180px);height:3px;border-radius:6px;background:var(--line);overflow:hidden}.progress i{display:block;height:100%;width:0;background:var(--accent)}@media(max-width:450px){.top,.foot{left:14px;right:14px}.brand{font-size:12px}.control{padding:7px 9px}.content{gap:12px}}@media(max-height:450px){.content{gap:6px}h1{font-size:58px}.tagline{font-size:22px}.desc{font-size:12px}.enter{min-height:42px;padding:8px 20px}.stage{padding:52px 14px}}@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main id="stage" class="stage">
+<header class="top"><div class="brand"><b>◎</b> CATlas · VIT Chennai</div><div class="controls"><button class="control" id="theme" type="button" aria-label="Change color theme">Theme</button><button class="control" id="replay" type="button">Replay</button><button class="control" id="skip" type="button">Skip</button></div></header>
+<div class="visual" aria-hidden="true"><canvas id="globe"></canvas><span class="location">CHENNAI · 13.08° N</span></div>
+<section class="content" aria-label="Welcome to CATlas"><p class="eyebrow">VIT Chennai · Academic tracker</p><h1 aria-label="CATlas"><span>CAT</span>las</h1><p class="tagline">Your semester, mapped.</p><p class="desc">Exams, seating, assignments and quizzes. Everything ahead, in one place.</p><button class="enter" id="enter" type="button">Enter CATlas <span aria-hidden="true">→</span></button></section>
+<footer class="foot"><span id="status" role="status">Mapping your semester</span><div class="progress" aria-hidden="true"><i id="progress"></i></div></footer>
+</main>
+<script>
+(()=>{"use strict";
+const $=id=>document.getElementById(id),root=document.documentElement,stage=$("stage"),cv=$("globe"),x=cv.getContext("2d"),q=new URLSearchParams(location.search),reduced=matchMedia("(prefers-reduced-motion: reduce)");
+let theme=q.get("theme"),W=1,H=1,raf=0,start=0,last=0;
+if(!["light","dark"].includes(theme))theme=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+const D=Math.PI/180,cl=t=>Math.max(0,Math.min(1,t)),ease=t=>1-Math.pow(1-cl(t),3);
+const land=[
+[[-168,66],[-140,70],[-82,72],[-55,50],[-76,35],[-81,25],[-97,26],[-85,10],[-105,20],[-125,50],[-165,60]],
+[[-78,8],[-60,10],[-35,-6],[-40,-22],[-55,-35],[-70,-54],[-75,-40],[-80,-5]],
+[[-55,60],[-20,70],[-20,82],[-60,82]],
+[[-17,21],[-6,36],[10,37],[32,31],[51,12],[40,-15],[33,-26],[20,-35],[12,-18],[9,4],[-8,4],[-17,14]],
+[[-9,37],[-2,48],[10,57],[25,71],[70,74],[140,73],[175,65],[140,50],[122,30],[110,20],[103,2],[98,16],[89,22],[82,17],[80,10],[77.5,8],[73,16],[69,22],[62,25],[50,30],[59,22],[43,13],[35,28],[28,36],[19,41],[8,44],[-5,36]],
+[[114,-22],[122,-18],[136,-12],[142,-11],[153,-27],[147,-38],[115,-34]],[[95,5],[106,-6],[104,-5]],[[109,2],[117,7],[119,1],[116,-4]]];
+function draw(t){last=t;if(!x)return;x.clearRect(0,0,W,H);const light=theme==="light",cx=W/2,cy=H/2,r=Math.max(32,Math.min(W*.31,H*.28,200))*(.85+.15*ease(t/.65)),lon=-115+195.27*ease(t/2.5),lat=(6+7.08*ease(t/2.5))*D;
+function P(lo,la){const a=(lo-lon)*D,b=la*D;return [cx+r*Math.cos(b)*Math.sin(a),cy-r*(Math.cos(lat)*Math.sin(b)-Math.sin(lat)*Math.cos(b)*Math.cos(a)),Math.sin(lat)*Math.sin(b)+Math.cos(lat)*Math.cos(b)*Math.cos(a)]}
+x.save();x.globalAlpha=ease(t/.5);let g=x.createRadialGradient(cx,cy,r*.6,cx,cy,r*1.7);g.addColorStop(0,light?"#8275ff55":"#7564ff66");g.addColorStop(1,"#8275ff00");x.fillStyle=g;x.fillRect(0,0,W,H);
+x.beginPath();x.arc(cx,cy,r,0,Math.PI*2);x.save();x.clip();g=x.createRadialGradient(cx-r*.35,cy-r*.4,0,cx,cy,r*1.25);g.addColorStop(0,light?"#f5f5ff":"#7774dd");g.addColorStop(1,light?"#8d94e5":"#171e54");x.fillStyle=g;x.fillRect(cx-r,cy-r,2*r,2*r);x.strokeStyle=light?"#454ca32e":"#dcdcff32";x.lineWidth=.8;
+function grid(points){x.beginPath();let pen=false;for(const p of points){const v=P(...p);if(v[2]>0){pen?x.lineTo(v[0],v[1]):x.moveTo(v[0],v[1]);pen=true}else pen=false}x.stroke()}
+for(let lo=-180;lo<180;lo+=30)grid(Array.from({length:37},(_,i)=>[lo,-90+i*5]));for(let la=-60;la<=60;la+=30)grid(Array.from({length:73},(_,i)=>[-180+i*5,la]));
+x.fillStyle=light?"#5147b8":"#c4c5ff";for(const poly of land){const points=poly.map(p=>P(...p));if(points.every(p=>p[2]<0))continue;x.beginPath();points.forEach((p,i)=>{const dx=p[0]-cx,dy=p[1]-cy,k=p[2]<0?r/(Math.hypot(dx,dy)||1):1;i?x.lineTo(cx+dx*k,cy+dy*k):x.moveTo(cx+dx*k,cy+dy*k)});x.closePath();x.fill()}
+const p=P(80.27,13.08);if(t>2.1&&p[2]>0){const a=ease((t-2.1)/.45);x.globalAlpha=a;x.fillStyle="#f8c969";x.beginPath();x.arc(p[0],p[1],5,0,Math.PI*2);x.fill();x.strokeStyle="#f8c969";x.lineWidth=1.5;x.beginPath();x.arc(p[0],p[1],8+12*cl((t-2.1)/1.2),0,Math.PI*2);x.stroke()}x.restore();x.globalAlpha=1;x.strokeStyle=light?"#6d64cc99":"#c4c5ff99";x.lineWidth=1.5;x.stroke();x.restore();}
+function resize(){if(!x)return;W=cv.clientWidth||innerWidth;H=cv.clientHeight||innerHeight;const d=Math.min(devicePixelRatio||1,2);cv.width=Math.round(W*d);cv.height=Math.round(H*d);x.setTransform(d,0,0,d,0,0);draw(last)}
+function setTheme(v){theme=v;root.dataset.theme=v;$("theme").textContent=v==="dark"?"Light":"Dark";draw(last)}
+function reveal(){stage.classList.add("reveal");$("status").textContent="Ready for your semester";$("progress").style.width="100%"}
+function frame(now){const t=Math.min(3.8,(now-start)/1000);draw(t);$("progress").style.width=(t/3.8*100)+"%";if(t>=2.4){stage.classList.add("located");$("status").textContent="VIT Chennai located"}if(t>=3.8){reveal();return}raf=requestAnimationFrame(frame)}
+function play(){cancelAnimationFrame(raf);stage.classList.remove("reveal","located");$("status").textContent="Mapping your semester";$("progress").style.width="0";if(reduced.matches||!x){draw(3.8);reveal();return}start=performance.now();raf=requestAnimationFrame(frame)}
+function enter(){cancelAnimationFrame(raf);if(parent!==window){parent.postMessage({type:"catlas-intro-complete"},location.origin)}else if(location.protocol!=="file:"){location.assign("/")}else{reveal();$("status").textContent="Open CATlas from its website"}}
+$("theme").onclick=()=>setTheme(theme==="dark"?"light":"dark");$("replay").onclick=play;$("skip").onclick=enter;$("enter").onclick=enter;addEventListener("keydown",e=>{if(e.key==="Escape")enter()});addEventListener("resize",resize);setTheme(theme);resize();play();
+})();
+</script>
+</body></html>

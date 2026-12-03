@@ -594,8 +594,20 @@
 @media(max-width:800px){
  .workspace {--mobile-nav-height:calc(61px + env(safe-area-inset-bottom));}
  .workspace-mobile.workspace-mobile-bar {grid-template-columns:1fr;gap:0;}
- .workspace-mobile-primary {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;}
+  .workspace-mobile-primary {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;}
  .workspace-mobile-more {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:8px 0;border-bottom:1px solid var(--line);margin-bottom:5px;}
  .workspace-mobile-bar .workspace-nav-item {min-height:49px;font-size:.75rem;}
  .workspace-reconnect {flex-wrap:wrap;}
 }
+
+/* Classroom quick-start guide, shared by both themes. */
+.classroom-tips {display:grid;gap:12px;}
+.classroom-tips-head {display:flex;align-items:center;gap:14px;}
+.classroom-tips-head img {flex:none;width:80px;height:80px;object-fit:cover;border-radius:14px;}
+.classroom-tips-head h2 {margin:0 0 5px;font-size:1.06rem;font-weight:750;color:var(--ink);}
+.classroom-tips-head p {margin:0;color:var(--ink-2);font-size:.86rem;line-height:1.4;}
+.classroom-tips-steps {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 20px;margin:0;padding:0;list-style:none;counter-reset:tip;}
+.classroom-tips-steps li {position:relative;padding-inline-start:30px;counter-increment:tip;color:var(--ink-2);font-size:.85rem;line-height:1.5;}
+.classroom-tips-steps li::before {content:counter(tip);position:absolute;left:0;top:1px;display:grid;place-items:center;width:22px;height:22px;background:var(--brand-soft);color:var(--brand);font-weight:750;border-radius:7px;}
+.classroom-tips-steps strong {color:var(--ink);}
+@media(max-width:560px){.classroom-tips-steps {grid-template-columns:1fr;}.workspace-mobile-primary .workspace-nav-item{font-size:clamp(.61rem,2.65vw,.72rem);}}

@@ -28,12 +28,12 @@ const academic=[
   {id:'dashboard',label:'Home',icon:LayoutDashboard},
   {id:'exams',label:'Exams',icon:ClipboardList},
   {id:'calendar',label:'Calendar',icon:CalendarDays},
+  {id:'rooms',label:'Classrooms',icon:Users},
   {id:'assignments',label:'Assignments',icon:BookOpen},
   {id:'quizzes',label:'Quizzes',icon:GraduationCap},
 ] as const;
 const tools=[
   {id:'updates',label:'Notifications',icon:Bell},
-  {id:'rooms',label:'Classrooms',icon:Users},
   {id:'sources',label:'Sources',icon:Building2},
   {id:'settings',label:'Settings',icon:Settings},
 ] as const;
@@ -235,7 +235,7 @@ export function App() {
         {tools.map(navLink)}
       </div>}
       <div className="workspace-mobile-primary" role="group" aria-label="Academics">
-        {academic.filter(item=>item.id==='dashboard'||item.id==='exams'||item.id==='calendar').map(navLink)}
+        {academic.filter(item=>item.id==='dashboard'||item.id==='exams'||item.id==='calendar'||item.id==='rooms').map(navLink)}
         <button type="button" className="workspace-nav-item" aria-expanded={mobileMore} onClick={()=>setMobileMore(!mobileMore)}><Settings size={18}/><span>More</span></button>
       </div>
     </nav>}

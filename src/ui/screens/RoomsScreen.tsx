@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import toothless from '../assets/toothless-tips.webp';
 import {ArrowRight, Link2, Plus, Users} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {Modal} from '../components/Modal.js';
@@ -42,6 +43,21 @@ export function RoomsScreen() {
       <Button type="button" variant="outline" onClick={() => setDialog('join')}
         leftIcon={<Link2 size={18} aria-hidden="true"/>}>Join group</Button>
     </div>
+    <section className="workspace-panel classroom-tips" aria-labelledby="classroom-tips-title">
+      <div className="classroom-tips-head">
+        <img src={toothless} alt="Toothless smiling" width={80} height={80} decoding="async"/>
+        <div>
+          <h2 id="classroom-tips-title">Toothless’s tips</h2>
+          <p>Don't let deadlines sneak up on your squad.</p>
+        </div>
+      </div>
+      <ol className="classroom-tips-steps">
+        <li><strong>Create or join.</strong> Make a group for your class, or join using an invite link or code.</li>
+        <li><strong>Bring your classmates.</strong> Open your group and tap Share invite.</li>
+        <li><strong>Plan together.</strong> Leaders and helpers publish deadlines and reminders; members can suggest them for approval.</li>
+        <li><strong>Stay on track.</strong> Check shared reminders and mark your tasks done.</li>
+      </ol>
+    </section>
     <section className="workspace-panel">
       <div className="classroom-panel-heading"><Users size={20} aria-hidden="true"/><h2>Your class groups</h2></div>
       {classroomsLoading && <p className="workspace-note" role="status">Loading classrooms…</p>}

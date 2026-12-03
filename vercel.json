@@ -31,6 +31,13 @@
       "dest": "/api/backend?__catalystRoute=$1"
     },
     {
+      "src": "^/(catlas-version\\.json|sw\\.js)$",
+      "headers": {
+        "Cache-Control": "no-store, max-age=0, must-revalidate"
+      },
+      "continue": true
+    },
+    {
       "handle": "filesystem"
     },
     {

@@ -2,10 +2,13 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
+const release = process.env.VERCEL_GIT_COMMIT_SHA || randomUUID();
+
 export default defineConfig({
+  define: {'import.meta.env.VITE_CATLAS_RELEASE': JSON.stringify(release)},
   publicDir: 'pwa',
   plugins: [
     tailwindcss(),
@@ -25,7 +28,8 @@ export default defineConfig({
           if(file==='/index.html') hash.update(readFileSync(path.join(__dirname,'index.html')));
           else if(!bundle[file.slice(1)]) hash.update(readFileSync(path.join(__dirname,'pwa',file.slice(1))));
         }
-        const version=hash.digest('hex').slice(0,16);
+        const version=hash.update(release).digest('hex').slice(0,16);
+        this.emitFile({type:'asset',fileName:'catlas-version.json',source:JSON.stringify({release})});
         this.emitFile({type: 'asset', fileName: 'sw.js', source: worker
           .replace('__CATALYST_BUILD__', JSON.stringify(version))
           .replace('__CATALYST_FILES__', JSON.stringify(files))});

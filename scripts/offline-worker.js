@@ -34,7 +34,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const {request} = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || /^\/api(?:\/|$)/.test(url.pathname)) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin || /^\/api(?:\/|$)/.test(url.pathname) || url.pathname === '/catlas-version.json') return;
 
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () =>

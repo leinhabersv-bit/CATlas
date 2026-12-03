@@ -1,38 +1,97 @@
-import React,{useEffect,useState} from 'react';
-import {Download} from 'lucide-react';
+import React,{useEffect,useRef,useState} from 'react';
+import {Download,CheckCircle2} from 'lucide-react';
 import {Button} from './Button.js';
 
+const release=import.meta.env.VITE_CATLAS_RELEASE as string|undefined;
+const acknowledgedKey='catlas-release-acknowledged-v1';
+const updateParam='__catlas_update';
+const intervalMs=30000;
+type Notice={kind:'available'|'installed';release:string};
+
+export function releaseNotice(current:string,latest:string|undefined,acknowledged:string|null):Notice|null {
+  if(latest && latest!==current)return {kind:'available',release:latest};
+  if(acknowledged && acknowledged!==current)return {kind:'installed',release:current};
+  return null;
+}
+
+function readAcknowledged(){
+  try{return localStorage.getItem(acknowledgedKey);}catch{return null;}
+}
+function acknowledge(value:string){
+  try{localStorage.setItem(acknowledgedKey,value);}catch{}
+}
+
 export function UpdateNotice({busy}:{busy:boolean}){
-  const [available,setAvailable]=useState(false);
-  const [dismissed,setDismissed]=useState(false);
+  const [notice,setNotice]=useState<Notice|null>(null);
+  const [online,setOnline]=useState(()=>navigator.onLine);
+  const [reloading,setReloading]=useState(false);
+  const acknowledged=useRef<string|null>(null);
   useEffect(()=>{
-    if(!import.meta.env.PROD || !('serviceWorker' in navigator))return;
-    const sw=navigator.serviceWorker;
-    let stopped=false,registration:ServiceWorkerRegistration|undefined;
-    let controller=sw.controller;
-    const onChange=()=>{
-      const next=sw.controller;
-      if(controller && next && next!==controller){setAvailable(true);setDismissed(false);}
-      controller=next;
+    if(!import.meta.env.PROD || !release)return;
+    const current=release;
+    let stopped=false,checking=false;
+    let registration:ServiceWorkerRegistration|undefined;
+    let latest:string|undefined;
+    acknowledged.current=readAcknowledged();
+    if(!acknowledged.current){acknowledged.current=current;acknowledge(current);}
+    const updateView=()=>{if(!stopped)setNotice(releaseNotice(current,latest,acknowledged.current));};
+    const url=new URL(location.href);
+    if(url.searchParams.has(updateParam)){
+      url.searchParams.delete(updateParam);
+      history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+    }
+    updateView();
+    const check=async()=>{
+      if(stopped||checking||!navigator.onLine||document.hidden)return;
+      checking=true;
+      try{
+        // Version checks do not depend on service worker installation events.
+        const response=await fetch('/catlas-version.json?t='+Date.now(),{cache:'no-store',credentials:'same-origin'});
+        if(!response.ok)return;
+        const data=await response.json();
+        if(typeof data.release==='string'&&/^[a-zA-Z0-9-]{7,80}$/.test(data.release)){
+          latest=data.release;updateView();
+        }
+      }catch{}finally{checking=false;}
     };
-    const check=()=>{if(navigator.onLine && !document.hidden)void registration?.update().catch(()=>{});};
-    sw.addEventListener('controllerchange',onChange);
-    void sw.register('/sw.js',{updateViaCache:'none'}).then(reg=>{if(!stopped){registration=reg;check();}}).catch(()=>{});
-    const interval=window.setInterval(check,5*60*1000);
-    window.addEventListener('focus',check);
-    window.addEventListener('online',check);
-    document.addEventListener('visibilitychange',check);
-    return()=>{stopped=true;sw.removeEventListener('controllerchange',onChange);window.clearInterval(interval);window.removeEventListener('focus',check);window.removeEventListener('online',check);document.removeEventListener('visibilitychange',check);};
+    const onOnline=()=>{setOnline(true);void check();};
+    const onOffline=()=>setOnline(false);
+    const onResume=()=>{void check();if(navigator.onLine&&!document.hidden)void registration?.update().catch(()=>{});};
+    const onStorage=(event:StorageEvent)=>{if(event.key===acknowledgedKey){acknowledged.current=readAcknowledged();updateView();}};
+    const sw='serviceWorker' in navigator?navigator.serviceWorker:undefined;
+    sw?.addEventListener('controllerchange',onResume);
+    if(sw)void sw.register('/sw.js',{updateViaCache:'none'}).then(reg=>{if(!stopped){registration=reg;onResume();}}).catch(()=>{});
+    void check();
+    const timer=window.setInterval(onResume,intervalMs);
+    window.addEventListener('focus',onResume);
+    window.addEventListener('pageshow',onResume);
+    window.addEventListener('online',onOnline);
+    window.addEventListener('offline',onOffline);
+    window.addEventListener('storage',onStorage);
+    document.addEventListener('visibilitychange',onResume);
+    return()=>{stopped=true;window.clearInterval(timer);sw?.removeEventListener('controllerchange',onResume);window.removeEventListener('focus',onResume);window.removeEventListener('pageshow',onResume);window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);window.removeEventListener('storage',onStorage);document.removeEventListener('visibilitychange',onResume);};
   },[]);
-  if(!available||dismissed||busy)return null;
-  return <aside className="workspace-panel mb-4" role="status" aria-label="CATlas update available">
+  if(!notice)return null;
+  const available=notice.kind==='available';
+  const update=()=>{
+    if(!online||busy||reloading)return;
+    setReloading(true);
+    const url=new URL(location.href);
+    url.searchParams.set(updateParam,notice.release);
+    // A distinct navigation URL avoids reusing cached HTML. Keep the route,
+    // account cookies, and existing student data intact.
+    location.replace(url.href);
+  };
+  return <aside role="status" aria-live="polite" aria-label={available?'CATlas update available':'CATlas updated'}
+    className="workspace-panel" style={{position:'fixed',top:'max(12px,env(safe-area-inset-top))',left:'50%',transform:'translateX(-50%)',width:'min(calc(100% - 24px),420px)',zIndex:10001,boxShadow:'0 12px 48px #0004',border:'1px solid var(--brand)'}}>
     <div className="flex items-start gap-3">
-      <span className="workspace-icon"><Download size={20} aria-hidden="true"/></span>
-      <div><strong>CATlas update available</strong><p className="mt-1 text-sm text-[var(--ink-2)]">A new version is ready. Reload to get the latest improvements.</p></div>
+      <span className="workspace-icon">{available?<Download size={20} aria-hidden="true"/>:<CheckCircle2 size={20} aria-hidden="true"/>}</span>
+      <div><strong>{available?'CATlas update available':'CATlas has been updated'}</strong>
+        <p className="mt-1 text-sm text-[var(--ink-2)]">{available?(busy?'Finish your current activity, then update.':!online?'Reconnect to install the latest version.':'A new version is ready. Update to get the latest improvements.'):'You are now using the latest version.'}</p></div>
     </div>
-    <div className="mt-3 flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" onClick={()=>setDismissed(true)}>Later</Button>
-      <Button size="sm" variant="primary" onClick={()=>window.location.reload()}>Update now</Button>
+    <div className="mt-3 flex justify-end">
+      {available?<Button size="sm" variant="primary" disabled={busy||!online||reloading} onClick={update}>{reloading?'Updating…':'Update now'}</Button>:
+        <Button size="sm" variant="primary" onClick={()=>{if(release){acknowledged.current=release;acknowledge(release);}setNotice(null);}}>Got it</Button>}
     </div>
   </aside>;
 }

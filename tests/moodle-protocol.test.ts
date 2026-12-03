@@ -21,6 +21,17 @@ function upstream(replies:Array<{status?:number;headers?:any;body?:string}>){
 }
 afterEach(()=>vi.restoreAllMocks());
 describe('Moodle attended protocol with fictional data',()=>{
+  it('does not treat a course list with upstream warnings as an authoritative empty list',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    upstream([{body:protectedPage},{body:JSON.stringify([{error:false,data:{courses:[],warnings:[{warningcode:'partial'}]}}])}]);
+    await expect(client.enrolledCourses({host:'lms.vit.ac.in',userId:42,sesskey:'syntheticKey',cookies:['MoodleSession=synthetic']})).rejects.toMatchObject({code:'PARSER_ERROR'});
+  });
+  it('rejects repeated course identities in the enrolled list',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const course={id:7,fullname:'Synthetic Course',shortname:'TEST1001'};
+    upstream([{body:protectedPage},{body:JSON.stringify([{error:false,data:{courses:[course,course]}}])}]);
+    await expect(client.enrolledCourses({host:'lms.vit.ac.in',userId:42,sesskey:'syntheticKey',cookies:['MoodleSession=synthetic']})).rejects.toMatchObject({code:'PARSER_ERROR'});
+  });
   it.each([['lms', LmsConnector], ['vitol', VitolConnector]] as const)(
     'checks %s instructors in bounded batches before fetching assessments',
     async (source, Connector) => {

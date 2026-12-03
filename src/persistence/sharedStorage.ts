@@ -145,11 +145,26 @@ export class SharedStorage {
   async createSession(id: string, owner: string, data: unknown, expiresAt: number, oldId?: string) {
     await this.ready();
     await this.transaction(async client => {
-      if (oldId) await this.revokeSession(client,oldId);
+      // Match worker lock order: jobs before session. Prevent re-login deadlocks.
+      if(oldId)await client.query("UPDATE catalyst_jobs SET status='auth_required', message='Sign in again to sync.', updated_at=now() WHERE session_id=$1 AND status IN " + activeStates,[oldId]);
+      // Move a completed Microsoft connection to a newly verified session only for the same owner.
+      const prior = oldId ? (await client.query<{owner:string}>('SELECT owner FROM catalyst_sessions WHERE id=$1 AND expires_at>now() FOR UPDATE',[oldId])).rows[0] : undefined;
       // Enable scheduled checks for new accounts without changing an existing preference.
       await client.query('INSERT INTO catalyst_students (owner,daily_enabled) VALUES ($1,true) ON CONFLICT (owner) DO NOTHING', [owner]);
       await client.query('INSERT INTO catalyst_sessions (id,owner,payload,expires_at) VALUES ($1,$2,$3,$4)',
         [id, owner, this.seal(data, 'session:' + id), new Date(expiresAt)]);
+      if(oldId){
+        if(prior?.owner===owner){
+          const exists=(await client.query<{ready:boolean}>("SELECT to_regclass('catalyst_microsoft') IS NOT NULL AS ready")).rows[0]?.ready;
+          if(exists){
+            const row=(await client.query<{payload:string}>('SELECT payload FROM catalyst_microsoft WHERE session_id=$1 FOR UPDATE',[oldId])).rows[0];
+            if(row){let account:{kind:string}|undefined;try{account=this.open<{kind:string}>(row.payload,'microsoft:'+oldId);}catch{/* Optional connector record is unreadable; do not block VTOP sign-in. */}
+              if(account?.kind==='connected')await client.query('INSERT INTO catalyst_microsoft(session_id,revision,payload) VALUES ($1,$2,$3)',[id,randomUUID(),this.seal(account,'microsoft:'+id)]);
+            }
+          }
+        }
+        await this.revokeSession(client,oldId);
+      }
     });
   }
 
@@ -171,6 +186,9 @@ export class SharedStorage {
 
   async readWorkspace<T>(id: string) {
     await this.ready();
+    const owner=await this.pool.query<{owner:string}>('SELECT owner FROM catalyst_sessions WHERE id=$1 AND expires_at>now()',[id]);
+    if(!owner.rows[0])return undefined;
+    await this.recoverAbandonedJobs(owner.rows[0].owner);
     const {rows} = await this.pool.query<{
       payload:string; revision:number; expires_at:Date; snapshot:PersistedRepositoryState | null;
       daily_enabled:boolean | null; job:SyncJobSummary | null;
@@ -195,6 +213,9 @@ export class SharedStorage {
 
   async readSyncStatus(sessionId: string, jobId: string | null) {
     await this.ready();
+    const owner=await this.pool.query<{owner:string}>('SELECT owner FROM catalyst_sessions WHERE id=$1 AND expires_at>now()',[sessionId]);
+    if(!owner.rows[0])return undefined;
+    await this.recoverAbandonedJobs(owner.rows[0].owner);
     const {rows} = await this.pool.query<{
       id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null;
     }>(`SELECT j.id, j.source, j.status, j.message
@@ -319,11 +340,15 @@ export class SharedStorage {
     return rows[0]?.daily_enabled ?? false;
   }
 
+  private async recoverAbandonedJobs(owner:string){
+    await this.pool.query("UPDATE catalyst_jobs SET status='failed', message='Sync expired. Try again.', lease_id=NULL, lease_until=NULL, updated_at=now() WHERE owner=$1 AND ((status='running' AND (lease_until IS NULL OR lease_until <= now())) OR (status='queued' AND updated_at < now()-interval '15 minutes'))",[owner]);
+  }
+
   async reserveJob(owner: string, sessionId: string, source: SyncSource, semester?: string, dailyDay?: string) {
     await this.ready();
     return this.transaction(async client => {
       // Recover abandoned jobs without allowing a second worker to commit stale writes.
-      await client.query("UPDATE catalyst_jobs SET status='failed', message='Sync expired. Try again.', updated_at=now() WHERE owner=$1 AND ((status='running' AND lease_until < now()) OR (status='queued' AND updated_at < now() - interval '1 hour'))", [owner]);
+      await client.query("UPDATE catalyst_jobs SET status='failed', message='Sync expired. Try again.', updated_at=now() WHERE owner=$1 AND ((status='running' AND (lease_until IS NULL OR lease_until <= now())) OR (status='queued' AND updated_at < now() - interval '15 minutes'))", [owner]);
       const {rows} = await client.query<SyncJob>(
         "INSERT INTO catalyst_jobs (id,owner,session_id,source,semester,status,daily_day) VALUES ($1,$2,$3,$4,$5,'queued',$6) ON CONFLICT DO NOTHING RETURNING *",
         [randomUUID(), owner, sessionId, source, semester ?? null, dailyDay ?? null]);
@@ -343,6 +368,7 @@ export class SharedStorage {
 
   async activeJob(owner: string) {
     await this.ready();
+    await this.recoverAbandonedJobs(owner);
     const {rows} = await this.pool.query<SyncJob>(
       'SELECT * FROM catalyst_jobs WHERE owner=$1 AND status IN ' + activeStates, [owner]);
     return rows[0];

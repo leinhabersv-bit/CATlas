@@ -163,6 +163,9 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(new URLSearchParams(requests[1]!.body).get('_csrf')).toBe('rotated-csrf');
     expect(result.normalizedEvents[0]?.semesterId).toBe('CH20262705');
   });
+  it('rejects a visible session expiry even when a schedule table exists',()=>{
+    expect(VtopParser.parseExamHtml(table(row())+'<div>Session expired</div>').success).toBe(false);
+  });
   it('stops direct retrieval on an actual login redirect',async()=>{
     const requests=upstream([{status:302,headers:{location:'/vtop/login'}}]);
     const connector=new VtopConnector();

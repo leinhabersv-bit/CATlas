@@ -17,21 +17,27 @@ export class MoodleClient {
   constructor(readonly host:string){
     if(!Object.values(MOODLE_HOSTS).includes(host as any))fail('INVALID_CONFIG','Unsupported university portal.');
   }
-  async request(path:string,jar:string[],body?:string,contentType='application/x-www-form-urlencoded',timeout=10000,redirects=0):Promise<string>{
+  async request(path:string,jar:string[],body?:string,contentType='application/x-www-form-urlencoded',timeout=10000,redirects=0,deadline=Date.now()+timeout):Promise<string>{
     const url=new URL(path,`https://${this.host}/`);
     if(url.protocol!=='https:' || url.hostname!==this.host || url.port || url.username || url.password)
       fail('INVALID_CONFIG','University portal redirected outside its approved host.');
+    const remaining=deadline-Date.now();
+    if(remaining<=0)fail('NETWORK_TIMEOUT','University portal request timed out. Try again.');
     const response=await new Promise<{status:number;headers:IncomingHttpHeaders;body:string}>((resolve,reject)=>{
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      const stop=()=>{if(timer)clearTimeout(timer);};
       const req=https.request({hostname:this.host,path:url.pathname+url.search,method:body===undefined?'GET':'POST',
-        ca:VTOP_CA_BUNDLE,rejectUnauthorized:true,timeout,
+        ca:VTOP_CA_BUNDLE,rejectUnauthorized:true,timeout:remaining,
         headers:{'User-Agent':'Mozilla/5.0 CATlas/1.0',Accept:'text/html,application/json',Cookie:jar.join('; '),
           ...(body===undefined?{}:{'Content-Type':contentType,'Content-Length':String(Buffer.byteLength(body))})}},res=>{
         const chunks:Buffer[]=[];let size=0;
         res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4*1024*1024)req.destroy(new Error('RESPONSE_LIMIT'));else chunks.push(chunk);});
-        res.on('error',reject);res.on('aborted',()=>reject(new Error('ABORTED')));
-        res.on('end',()=>resolve({status:res.statusCode||0,headers:res.headers,body:Buffer.concat(chunks).toString('utf8')}));
+        res.on('error',error=>{stop();reject(error);});res.on('aborted',()=>{stop();reject(new MoodleError('NETWORK_TIMEOUT','University response was interrupted.'));});
+        res.on('end',()=>{stop();resolve({status:res.statusCode||0,headers:res.headers,body:Buffer.concat(chunks).toString('utf8')});});
       });
-      req.on('error',()=>reject(new MoodleError('NETWORK_TIMEOUT','University connection failed. Check the network or try again.')));
+      timer=setTimeout(()=>req.destroy(new Error('TIMEOUT')),remaining);
+      req.once('close',stop);
+      req.on('error',error=>{stop();reject(error.message==='RESPONSE_LIMIT'?new MoodleError('PARSER_ERROR','University response exceeded the safe size limit.'):new MoodleError('NETWORK_TIMEOUT','University connection failed. Check the network or try again.'));});
       req.on('timeout',()=>req.destroy(new Error('TIMEOUT')));req.end(body);
     });
     jar.splice(0,jar.length,...mergeCookies(jar,response.headers['set-cookie']));
@@ -39,7 +45,7 @@ export class MoodleClient {
       if(redirects>=5 || typeof response.headers.location!=='string')fail('PARSER_ERROR','University redirect sequence was not recognized.');
       // Never replay a credential POST through a 307/308 redirect.
       if(body!==undefined && [307,308].includes(response.status))fail('INVALID_CONFIG','University requested an unsupported login redirect.');
-      return this.request(new URL(response.headers.location!,url).href,jar,undefined,contentType,timeout,redirects+1);
+      return this.request(new URL(response.headers.location!,url).href,jar,undefined,contentType,timeout,redirects+1,deadline);
     }
     if(response.status===429)fail('RATE_LIMITED','University portal is rate limiting requests. Please wait before retrying.');
     if(response.status>=500)fail('UPSTREAM_5XX','University portal is temporarily unavailable.');
@@ -92,6 +98,7 @@ export class MoodleClient {
   async enrolledCourses(session: MoodleSession, timeout = 10000): Promise<MoodleCourse[]> {
     const dashboard = await this.personalDashboard(session, timeout);
     const courses: MoodleCourse[] = [];
+    const seen=new Set<number>();
     let offset = 0;
     for (let page = 0; page < 10; page++) {
       let data;
@@ -103,12 +110,15 @@ export class MoodleClient {
             !unavailableMethods.has(error.upstreamCode)) throw error;
         return this.dashboardCourses(dashboard, error);
       }
-      if (!Array.isArray(data?.courses) || data.courses.some((course: MoodleCourse) =>
+      if (!Array.isArray(data?.courses) || (Array.isArray(data.warnings)&&data.warnings.length>0) || data.courses.some((course: MoodleCourse) =>
         !Number.isSafeInteger(course?.id) || course.id <= 0 ||
         typeof course.fullname !== 'string' || typeof course.shortname !== 'string')) {
         fail('PARSER_ERROR','University returned an unrecognized enrolled course list.');
       }
-      courses.push(...data.courses);
+      for(const course of data.courses){
+        if(seen.has(course.id))fail('PARSER_ERROR','University enrolled course pagination repeated a course.');
+        seen.add(course.id);courses.push(course);
+      }
       if (data.courses.length < 50) return courses;
       if (!Number.isSafeInteger(data.nextoffset) || data.nextoffset <= offset) {
         fail('PARSER_ERROR','University enrolled course pagination did not advance.');

@@ -71,8 +71,9 @@ export async function collection(access:string,path:string,maxPages=3){
   const items:any[]=[];let next:string|undefined=path;
   for(let i=0;next&&i<maxPages;i++){
     const data=await graph(access,next);
-    if(!Array.isArray(data.value))throw new MicrosoftError(502,'Microsoft returned an unexpected list.');
+    if(!Array.isArray(data?.value)||data.value.some((item:unknown)=>!item||typeof item!=='object'||Array.isArray(item)))throw new MicrosoftError(502,'Microsoft returned an unexpected list.');
     items.push(...data.value);next=typeof data['@odata.nextLink']==='string'?data['@odata.nextLink']:undefined;
+    if(next)graphUrl(next);
   }
   return {items,partial:!!next};
 }

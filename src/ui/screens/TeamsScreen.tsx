@@ -6,10 +6,11 @@ type Item={id:string;title:string;author?:string;createdAt?:string;modifiedAt?:s
 type Status={available:boolean;connected:boolean;email?:string;features?:{files:boolean;calendar:boolean;messages:boolean;assignments:boolean}};
 type Activity={files:Item[];posts:Item[];warnings:string[];partial:boolean};
 type Schedule={events:Item[];assignments:Item[];warnings:string[];partial:boolean};
+class TeamsRequestError extends Error{constructor(public status:number,message:string){super(message);}}
 async function api<T>(path:string,body?:object):Promise<T>{
   const response=await fetch('/api/microsoft/'+path,{credentials:'same-origin',cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok||!data.success)throw new Error(data.message||'Microsoft connection unavailable.');
+  if(!response.ok||!data.success)throw new TeamsRequestError(response.status,data.message||'Microsoft connection unavailable.');
   return data as T;
 }
 function date(value?:string,zone?:string){
@@ -34,8 +35,8 @@ export function TeamsScreen({refreshOnOpen=false}:{refreshOnOpen?:boolean}){
   const [teams,setTeams]=useState<Option[]>([]),[channels,setChannels]=useState<Option[]>([]),[team,setTeam]=useState(''),[channel,setChannel]=useState('');
   const [activity,setActivity]=useState<Activity|null>(null),[schedule,setSchedule]=useState<Schedule|null>(null);
   const [listWarning,setListWarning]=useState('');const mounted=useRef(false);
-  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setMessage('');try{await fn();}catch(e){setMessage(e instanceof Error?e.message:'Microsoft connection unavailable.');}finally{setBusy(false);}};
-  const loadTeams=async()=>{const result=await api<{teams:Option[];partial:boolean}>('teams');setTeams(result.teams);setListWarning(result.partial?'Showing a limited list of teams.':'');};
+  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setMessage('');try{await fn();}catch(e){if(e instanceof TeamsRequestError&&e.status===401){setStatus(old=>old?{...old,connected:false}:old);setActivity(null);setSchedule(null);setTeams([]);setChannels([]);setTeam('');setChannel('');}setMessage(e instanceof Error?e.message:'Microsoft connection unavailable.');}finally{setBusy(false);}};
+  const loadTeams=async()=>{const result=await api<{teams:Option[];partial:boolean}>('teams');setTeams(result.teams);if(team&&!result.teams.some(t=>t.id===team)){setTeam('');setChannel('');setChannels([]);setActivity(null);}setListWarning(result.partial?'Showing a limited list of teams.':'');};
   const discover=async()=>{const result=await api<{email?:string}>('discover',{});if(result.email)setEmail(old=>old||result.email||'');else setMessage('VTOP did not confirm a Microsoft email. Enter your university email manually.');};
   useEffect(()=>{if(mounted.current)return;mounted.current=true;void run(async()=>{
     const s=await api<Status>('status');setStatus(s);if(s.connected){setEmail(s.email||'');await loadTeams();if(refreshOnOpen)setSchedule(await api<Schedule>('schedule'));}else if(s.available)await discover();

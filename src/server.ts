@@ -872,6 +872,7 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   if (store) {
     const job = await store.reserveJob(session.user.studentId,sessionKey(session.token),source,semesterId);
     if (!job || !await enqueue(job)) return res.status(503).json({success:false,message:'Could not queue the sync. Try again.'});
+    if(job.source!==source || (job.semester??null)!==(semesterId??null))return res.status(409).json({success:false,job:publicJob(job),message:'Another academic sync is already running. Wait for it to finish, then retry.'});
     return res.status(202).json({success:true, job:publicJob(job)});
   }
   const outcomes: Record<string, SyncOutcome> = {};
@@ -1146,6 +1147,15 @@ app.use((error: unknown, _req: Request, res: Response, _next: express.NextFuncti
 });
 
 // SPA Client Route Fallback
+app.use('/api',(_req:Request,res:Response)=>res.status(404).json({success:false,error:'NOT_FOUND',message:'This API endpoint does not exist.'}));
+app.use((error:unknown,req:Request,res:Response,next:express.NextFunction)=>{
+  if(res.headersSent)return next(error);
+  if(!req.path.startsWith('/api'))return next(error);
+  // Never log upstream HTML, cookies, tokens or credentials.
+  console.error(JSON.stringify({event:'api_request_failed',method:req.method,category:'unexpected_backend_error'}));
+  return res.status(503).json({success:false,error:'BACKEND_UNAVAILABLE',message:'CATlas could not complete this request. Saved academic data is retained.'});
+});
+
 app.get('*', (req: Request, res: Response) => {
   if (req.path === '/api' || req.path.startsWith('/api/')) {
     return res.status(404).json({ success: false, error: `Endpoint not found: ${req.path}` });

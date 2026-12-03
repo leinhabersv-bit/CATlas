@@ -30,5 +30,7 @@ describe('Microsoft delegated connector',()=>{
     expect(await collection('fake','me/joinedTeams',1)).toEqual({items:[{id:'1'}],partial:true});
     vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(new Response('{}')));
     await expect(collection('fake','me/joinedTeams')).rejects.toThrow('unexpected list');
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({value:[null]}))));
+    await expect(collection('fake','me/joinedTeams')).rejects.toThrow('unexpected list');
   });
 });

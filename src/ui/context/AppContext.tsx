@@ -254,7 +254,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (checking || document.hidden || controller.signal.aborted || epoch !== authEpoch.current) return;
       checking = true;
       try {
-        const response = await fetch('/api/v1/sync/' + encodeURIComponent(watchedJob),{signal:controller.signal});
+        const response = await fetch('/api/v1/sync/' + encodeURIComponent(watchedJob),{signal:controller.signal,cache:'no-store'});
         if (controller.signal.aborted || epoch !== authEpoch.current) return;
         if (response.status === 401 || response.status === 404) {
           finishedJob.current = watchedJob;
@@ -331,9 +331,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (data.statusReports) setSourceReports(data.statusReports);
       if (data.health) setHealth(data.health);
       if (res.status === 401) { await refreshData(); return; }
-      if (res.status === 202 && data.job) {
+      if ((res.status === 202 || res.status === 409) && data.job) {
         setSyncJob(data.job);
-        setFeedbackMessage(null);
+        setFeedbackMessage(res.status===409?{text:data.message||'Another academic sync is already running.',type:'warning'}:null);
         return;
       }
       if (data.success) {

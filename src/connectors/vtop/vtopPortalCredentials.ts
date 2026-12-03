@@ -59,3 +59,20 @@ export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabe
   if(selected.length!==1)throw new PortalCredentialError('PARSER_ERROR',candidates.length?(selected.length===0?'No VITOL account is confirmed for this semester. Connect VITOL directly if you have an active account.':'Multiple VITOL accounts match this semester. Connect the correct VITOL account directly.'):'VTOP did not publish an account for this source. Course availability is unknown.');
   const {username,password,host}=selected[0]!;return {username,password,host};
 }
+
+/** Read the published Microsoft identifier only; never extract its password. */
+export function readMicrosoftEmail(html:string):string|undefined {
+  const emails=new Set<string>();
+  for(const table of html.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi)||[]){
+    const rows=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(r=>[...r[1]!.matchAll(/<t([dh])\b[^>]*>([\s\S]*?)<\/t\1>/gi)].map(c=>c[2]!));
+    const header=rows.findIndex(row=>row.some(c=>/^account$/i.test(decodeCell(c)))&&row.some(c=>/^user\s*name$/i.test(decodeCell(c))));
+    if(header<0)continue;
+    const labels=rows[header]!.map(decodeCell),a=labels.findIndex(c=>/^account$/i.test(c)),u=labels.findIndex(c=>/^user\s*name$/i.test(c));
+    for(const row of rows.slice(header+1)){
+      if(!/\b(?:microsoft|ms\s*teams|teams|office\s*365|o365)\b/i.test(decodeCell(row[a]||'')))continue;
+      const email=decodeCell(row[u]||'').trim().toLowerCase();
+      if(/^[a-z0-9._%+-]+@(?:vitstudent\.ac\.in|vit\.ac\.in)$/.test(email))emails.add(email);
+    }
+  }
+  return emails.size===1?[...emails][0]:undefined;
+}

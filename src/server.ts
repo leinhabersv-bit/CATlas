@@ -23,6 +23,7 @@ import type { CanonicalEvent } from './domain/types.js';
 import { send } from '@vercel/queue';
 import { pushKeys, queueExamPushSweep, queueExamPushTest, scheduleExamPush, validExamSubscription, validPushEndpoint } from './engine/examPush.js';
 import {readPageRoute} from './pageRoute.js';
+import {registerMicrosoftRoutes} from './connectors/microsoft/routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -274,6 +275,14 @@ function handleAsync(handler: (req: Request, res: Response) => Promise<unknown>)
     return pending;
   };
 }
+
+registerMicrosoftRoutes(app,requireSession,handleAsync,async session=>{
+  const store=sharedStorage();
+  if(store && await store.activeJob(session.user.studentId))return undefined;
+  const email=await getConnectors(session).vtop.fetchMicrosoftEmail();
+  if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))return undefined;
+  return email;
+});
 
 // --- REST Endpoints ---
 

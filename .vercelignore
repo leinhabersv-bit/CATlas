@@ -5,4 +5,5 @@ public/dist/
 .env*
 node_modules/
 references/
-tests/
+tests/*
+!tests/microsoft-teams.test.ts

@@ -14,7 +14,7 @@ import { RawExamItem, EventNormalizer } from '../../adapters/normalizer.js';
 import { VtopParser } from './vtopParser.js';
 import { CanonicalEvent } from '../../domain/types.js';
 import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup } from './vtopAuth.js';
-import {parsePortalAccount,readPortalAccounts,PortalCredentialError} from './vtopPortalCredentials.js';
+import {parsePortalAccount,readPortalAccounts,readMicrosoftEmail,PortalCredentialError} from './vtopPortalCredentials.js';
 
 const vtopPages = {
   '/vtop/academics/common/StudentTimeTableChn': 'timetable semester list',
@@ -165,7 +165,11 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     return this.withPortalCredentials(source,html=>readPortalAccounts(html,source).map(({label,host})=>({label,host})));
   }
 
-  private async withPortalCredentials<T>(source:'lms'|'vitol',select:(html:string)=>T):Promise<T> {
+  public async fetchMicrosoftEmail(){
+    return this.withPortalCredentials('microsoft',readMicrosoftEmail);
+  }
+
+  private async withPortalCredentials<T>(source:'lms'|'vitol'|'microsoft',select:(html:string)=>T):Promise<T> {
     const state=this.session;
     if(!state?.cookies || !state.csrfToken || !state.authorizedId || this.authExpired ||
       (state.expiresAt && Date.parse(state.expiresAt) <= Date.now())) throw new PortalCredentialError('AUTH_EXPIRED','Sign in to VTOP to read your private portal credentials.');

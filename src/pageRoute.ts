@@ -1,7 +1,7 @@
 import type {ScreenId} from './ui/types.js';
 
 const pages = ['landing', 'onboarding', 'dashboard', 'exams', 'assignments', 'quizzes',
-  'calendar', 'updates', 'sources', 'rooms', 'settings', 'new-deadline', 'invite', 'help'] as const;
+  'calendar', 'updates', 'teams', 'sources', 'rooms', 'settings', 'new-deadline', 'invite', 'help'] as const;
 
 export function readPageRoute(pathname: string): {screen: ScreenId; eventId?: string; roomId?: string} {
   if (pathname === '/') return {screen: 'landing'};

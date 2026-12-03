@@ -92,6 +92,36 @@ export class SharedStorage {
     }
   }
 
+  private microsoftSetup?:Promise<void>;
+  private microsoftReady(){
+    this.microsoftSetup ??= this.ready().then(()=>this.transaction(async client=>{
+      await client.query('SELECT pg_advisory_xact_lock(88153703)');
+      await client.query('CREATE TABLE IF NOT EXISTS catalyst_microsoft (session_id text PRIMARY KEY REFERENCES catalyst_sessions(id) ON DELETE CASCADE, revision text NOT NULL, payload text NOT NULL)');
+    })).catch(error=>{this.microsoftSetup=undefined;throw error;});
+    return this.microsoftSetup;
+  }
+
+  async readMicrosoft<T>(id:string):Promise<{revision:string;state:T}|undefined>{
+    await this.microsoftReady();
+    const {rows}=await this.pool.query<{revision:string;payload:string}>(
+      'SELECT m.revision,m.payload FROM catalyst_microsoft m JOIN catalyst_sessions s ON s.id=m.session_id WHERE m.session_id=$1 AND s.expires_at>now()', [id]);
+    const row=rows[0];return row?{revision:row.revision,state:this.open<T>(row.payload,'microsoft:'+id)}:undefined;
+  }
+
+  async writeMicrosoft(id:string,expected:string|null,state:unknown):Promise<string|undefined>{
+    await this.microsoftReady();
+    const revision=randomUUID(),payload=this.seal(state,'microsoft:'+id);
+    const result=expected===null
+      ? await this.pool.query('INSERT INTO catalyst_microsoft(session_id,revision,payload) SELECT id,$2,$3 FROM catalyst_sessions WHERE id=$1 AND expires_at>now() ON CONFLICT DO NOTHING',[id,revision,payload])
+      : await this.pool.query('UPDATE catalyst_microsoft m SET revision=$3,payload=$4 FROM catalyst_sessions s WHERE m.session_id=$1 AND m.revision=$2 AND s.id=m.session_id AND s.expires_at>now()',[id,expected,revision,payload]);
+    return result.rowCount===1?revision:undefined;
+  }
+
+  async deleteMicrosoft(id:string,expected?:string){
+    await this.microsoftReady();
+    await this.pool.query('DELETE FROM catalyst_microsoft WHERE session_id=$1 AND ($2::text IS NULL OR revision=$2)',[id,expected??null]);
+  }
+
   async putCaptcha(id: string, payload: unknown, expiresAt: number) {
     await this.ready();
     const key = sessionKey(id);

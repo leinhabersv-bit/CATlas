@@ -76,3 +76,7 @@ A reviewable plan, complete reference audit, per-source authentication feasibili
 
 ## Recovery branch
 See `RECOVERY_REPORT.md` for UniCC integration, UI/session fixes, validation limits and remaining release gates.
+
+## Optional Microsoft Teams connector
+
+This integration is disabled until a university-approved Microsoft Entra application is configured. See [Microsoft setup](docs/microsoft-teams.md). It never submits a student's Microsoft password. It uses delegated consent, a read-only activity view, and encrypted per-session token storage. It does not alter VTOP, LMS, VITOL, or Classrooms.

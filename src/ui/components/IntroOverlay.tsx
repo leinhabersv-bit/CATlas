@@ -5,8 +5,8 @@ interface IntroOverlayProps {
   forcePlay?: boolean;
 }
 
-export const SESSION_INTRO_KEY = 'catlas-intro-session-played-v2';
-export const INTRO_SEEN_KEY = 'catlas-intro-seen-v2';
+export const SESSION_INTRO_KEY = 'catlas-intro-session-played-v3';
+export const INTRO_SEEN_KEY = 'catlas-intro-seen-v3';
 
 export function IntroOverlay({onComplete,forcePlay=false}:IntroOverlayProps) {
   const frame=useRef<HTMLIFrameElement>(null);
@@ -47,7 +47,7 @@ export function IntroOverlay({onComplete,forcePlay=false}:IntroOverlayProps) {
     return ()=>window.clearTimeout(timer);
   },[loaded,finish]);
   return <section role="dialog" aria-modal="true" aria-label="Welcome to CATlas"
-    style={{position:'fixed',inset:0,zIndex:9999,background:theme==='dark'?'#0c1022':'#f5f5ff'}}>
+    style={{position:'fixed',inset:0,zIndex:9999,background:'#05061a'}}>
     <iframe ref={frame} src={'/catlas-intro.html?theme='+theme} title="CATlas welcome animation"
       onLoad={()=>{setLoaded(true);frame.current?.focus();}} onError={finish}
       style={{width:'100%',height:'100%',border:0,display:'block'}}/>

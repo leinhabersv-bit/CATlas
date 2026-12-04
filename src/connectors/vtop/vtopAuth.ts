@@ -139,6 +139,7 @@ export function makeHttpsRequest(
       res.on('error', reject);
       res.on('aborted', () => reject(new Error('UPSTREAM_RESPONSE_ABORTED')));
       res.on('end', () => {
+        clearTimeout(deadline);
         const rawBody = Buffer.concat(chunks);
         resolve({
           statusCode: res.statusCode || 200,
@@ -149,10 +150,12 @@ export function makeHttpsRequest(
       });
     });
 
-    req.on('timeout', () => {
-      req.destroy();
-      reject(new Error(`Upstream request to ${targetUrl.hostname} timed out after ${options.timeoutMs || 10000}ms`));
-    });
+    const timeout = () => req.destroy(Object.assign(new Error('VTOP request timed out'), {code:'ETIMEDOUT'}));
+    const deadline = setTimeout(timeout, options.timeoutMs || 10000);
+    deadline.unref();
+    req.on('timeout', timeout);
+    req.once('close', () => clearTimeout(deadline));
+    req.once('error', () => clearTimeout(deadline));
 
     req.on('error', (err) => reject(err));
 
@@ -174,7 +177,8 @@ export function mergeCookies(existing: string[], setCookieHeader: string | strin
     if (!name) continue;
     const existingIdx = jar.findIndex((c) => c.startsWith(`${name}=`));
     const expires = h.match(/;\s*expires=([^;]+)/i)?.[1];
-    if (/;\s*max-age=0(?:;|$)/i.test(h) || (expires && Date.parse(expires) <= Date.now())) {
+    const maxAge = h.match(/;\s*max-age=(-?\d+)\s*(?:;|$)/i)?.[1];
+    if (maxAge !== undefined ? Number(maxAge) <= 0 : expires !== undefined && Date.parse(expires) <= Date.now()) {
       if (existingIdx >= 0) jar.splice(existingIdx, 1);
       continue;
     }
@@ -514,10 +518,10 @@ export async function authenticateVtop(
     // The latter is required for examination POSTs.
     const authorizedID = extractAuthorizedIDX(protectedHtml);
     if (!authorizedID) {
-      return { success: false, error: 'AUTH_RESPONSE_UNRECOGNIZED', message: 'VTOP authenticated page did not contain an authorizedID form value.' };
+      return { success: false, error: 'AUTH_RESPONSE_UNRECOGNIZED', message: 'VTOP did not confirm the identity for this sign-in.' };
     }
     const newCsrf = extractCsrf(protectedHtml);
-    if (!newCsrf) return {success:false,error:'AUTH_RESPONSE_UNRECOGNIZED',message:'VTOP protected response did not supply a CSRF token.'};
+    if (!newCsrf) return {success:false,error:'AUTH_RESPONSE_UNRECOGNIZED',message:'VTOP did not confirm this sign-in session.'};
 
     // Extract student name if present
     let studentName: string | undefined;

@@ -20,7 +20,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState<SyncSource|null>(null);
   const activeLabel = syncJob?.status === 'running' ? 'Syncing…' : 'Waiting to sync';
   const vtop = sourceReports.vtop;
-  const needsReconnect = vtop?.status === 'auth_required';
+  const needsReconnect = vtop?.status === 'auth_required' || vtop?.lastErrorCode === 'SESSION_UNVERIFIED';
   const needsConnection = vtop?.status === 'unconfigured' || !(vtop?.isConfigured ?? currentUser?.vtopConnected);
   const needsSignIn = needsReconnect || needsConnection;
   const sync=async(source:SyncSource)=>{
@@ -41,7 +41,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
           ? 'Reconnect to sync. Your saved schedule is still available.'
           : 'Refresh your academic sources. Your last synced schedule stays available offline.'}</p>
         {options.map(({id,label,description,Icon}) => {
-          const independent=!!vtop?.registrationVerified && (id==='all' ? !!(sourceReports.lms?.isConfigured||sourceReports.vitol?.isConfigured) : id!=='vtop' && !!sourceReports[id]?.isConfigured && sourceReports[id]?.status!=='auth_required');
+          const independent=(id==='all' ? !!(sourceReports.lms?.isConfigured||sourceReports.vitol?.isConfigured) : id!=='vtop' && !!sourceReports[id]?.isConfigured && sourceReports[id]?.status!=='auth_required');
           const requiresLogin=needsSignIn && !independent;
           const actionLabel = id !== 'vtop' ? label : needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : label;
           return (

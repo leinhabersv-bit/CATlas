@@ -2,7 +2,7 @@ import {afterEach,describe,it,expect,vi} from 'vitest';
 import https from 'node:https';
 import {EventEmitter} from 'node:events';
 import {MoodleClient} from '../src/connectors/moodle/moodleClient.js';
-import {assessmentDetails} from '../src/connectors/moodle/assessmentHtml.js';
+import {assessmentDetails, moduleSectionTeacher} from '../src/connectors/moodle/assessmentHtml.js';
 import {parsePersonalCalendar} from '../src/connectors/moodle/moodleConnector.js';
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
 import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
@@ -65,7 +65,7 @@ describe('Moodle attended protocol with fictional data',()=>{
     await expect(client.enrolledCourses({host:'lms.vit.ac.in',userId:42,sesskey:'syntheticKey',cookies:['MoodleSession=synthetic']})).rejects.toMatchObject({code:'PARSER_ERROR'});
   });
   it.each([['lms', LmsConnector], ['vitol', VitolConnector]] as const)(
-    'checks %s instructors in bounded batches before fetching assessments',
+    'checks %s instructors serially after fetching the personal calendar',
     async (source, Connector) => {
       const connector = new Connector();
       connector.setSession({source,cookies:'MoodleSession=synthetic',csrfToken:'testKey',authorizedId:'42',createdAt:new Date().toISOString()});
@@ -84,13 +84,14 @@ describe('Moodle attended protocol with fictional data',()=>{
         return 'Teacher: Iris Example';
       });
       vi.spyOn(MoodleClient.prototype, 'calendar').mockImplementation(async () => {
-        expect(teachers).toHaveBeenCalledTimes(7);
+        expect(teachers).not.toHaveBeenCalled();
         expect(active).toBe(0);
         return [];
       });
       const result = await connector.sync({studentId:'SYNTHETIC',timetable:{semesterId:'CH202600001',registrations}});
       expect(result.success).toBe(true);
-      expect(peak).toBe(3);
+      expect(peak).toBe(1);
+      expect(teachers).toHaveBeenCalledTimes(7);
       expect(connector.getStatusReport().matchedCourses).toHaveLength(7);
     },
   );
@@ -100,7 +101,7 @@ describe('Moodle attended protocol with fictional data',()=>{
     expect((await new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','separate password')).userId).toBe(42);
     vi.restoreAllMocks();const ambiguous=oldPage+'<a href="/user/profile.php?id=43">Other profile</a>';
     upstream([{body:login},{body:ambiguous},{body:ambiguous}]);
-    await expect(new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','separate password')).rejects.toMatchObject({code:'AUTH_EXPIRED'});
+    await expect(new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','separate password')).rejects.toMatchObject({code:'SESSION_UNVERIFIED'});
   });
   it('preserves exact passwords, reuses authenticated response, and reads only the session calendar',async()=>{
     const requests=upstream([{body:login,headers:{'set-cookie':['MoodleSession=initial; Path=/']}},
@@ -147,11 +148,13 @@ describe('Moodle attended protocol with fictional data',()=>{
     const connector=new LmsConnector();
     connector.setSession({source:'lms',cookies:'MoodleSession=synthetic',csrfToken:'syntheticKey',authorizedId:'42',createdAt:new Date().toISOString()});
     const enrolled=vi.spyOn(MoodleClient.prototype,'enrolledCourses').mockResolvedValue([]);
+    const calendar=vi.spyOn(MoodleClient.prototype,'calendar').mockResolvedValue([]);
     const options={studentId:'SYNTHETIC',timetable:{semesterId:'CH202600001',registrations:[{courseCode:'TEST1001',classId:'CH01',faculty:'Iris Example'}]}};
     expect(await connector.sync(options)).toMatchObject({success:true,isPartial:false,normalizedEvents:[]});
     expect(connector.getStatusReport()).toMatchObject({courseAvailability:'empty',enrolledCourseCount:0,status:'live_synced'});
     enrolled.mockResolvedValue([{id:7,fullname:'OTHER2000',shortname:'OTHER2000'}]);
-    expect(await connector.sync(options)).toMatchObject({success:false,errorClassification:'PARSER_ERROR'});
+    calendar.mockResolvedValue([{...event,course:{id:7,shortname:'OTHER2000'}}]);
+    expect(await connector.sync(options)).toMatchObject({success:true,isPartial:true,normalizedEvents:[{semesterVerification:'unverified'}]});
     expect(connector.getStatusReport()).toMatchObject({courseAvailability:'unmatched',enrolledCourseCount:1,status:'degraded'});
   });
 
@@ -166,9 +169,10 @@ describe('Moodle attended protocol with fictional data',()=>{
     const dashboard=protectedPage+'<div data-region="courses-view"><div class="card courses-view-course-item"><h4><a href="/course/view.php?id=7">TEST1001 &amp; Lab</a></h4></div></div>';
     const client=new MoodleClient('lms.vit.ac.in');
     const session={host:client.host,cookies:[],sesskey:'oldKey',userId:42};
-    const requests=upstream([{body:dashboard},{body:JSON.stringify([{error:true,exception:{errorcode:'invalidrecord',message:'Private upstream detail'}}])}]);
+    const requests=upstream([{body:JSON.stringify([{error:true,exception:{errorcode:'invalidrecord',message:'Private upstream detail'}}])},{body:dashboard}]);
     expect(await client.enrolledCourses(session)).toEqual([{id:7,fullname:'TEST1001 & Lab',shortname:'TEST1001 & Lab'}]);
-    expect(requests[1]?.options.path).toBe('/lib/ajax/service.php?sesskey=syntheticKey');
+    expect(requests[0]?.options.path).toBe('/lib/ajax/service.php?sesskey=oldKey');
+    expect(requests[1]?.options.path).toBe('/my/');
   });
   it('identifies the rejected resource and keeps arbitrary Moodle error details private',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');
@@ -176,7 +180,7 @@ describe('Moodle attended protocol with fictional data',()=>{
     upstream([{body:protectedPage},{body:JSON.stringify([{error:true,exception:{errorcode:'invalidparameter',message:'Private upstream detail'}}])}]);
     await expect(client.calendar(session)).rejects.toMatchObject({code:'PARSER_ERROR',message:'Moodle rejected the calendar request (invalidparameter).'});
     vi.restoreAllMocks();
-    upstream([{body:protectedPage},{body:JSON.stringify([{error:true,exception:{errorcode:'private-student-value'}}])}]);
+    upstream([{body:JSON.stringify([{error:true,exception:{errorcode:'private-student-value'}}])}]);
     await expect(client.enrolledCourses(session)).rejects.toMatchObject({code:'PARSER_ERROR',message:'Moodle rejected the course list request.'});
   });
   it('uses the UniCC monthly calendar endpoint on the HTML compatibility path',async()=>{
@@ -197,6 +201,27 @@ describe('Moodle attended protocol with fictional data',()=>{
     vi.restoreAllMocks();upstream([{body:protectedPage},{body:JSON.stringify([{error:false,data:{events:page,lastid:50}}])},{body:JSON.stringify([{error:false,data:{events:[page[0]],lastid:1}}])}]);
     await expect(client.calendar(session)).rejects.toMatchObject({code:'PARSER_ERROR'});
   });
+  it('continues a bounded calendar scan using the same query and a verified cursor',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
+    const pages=Array.from({length:10},(_,page)=>({body:JSON.stringify([{error:false,data:{
+      events:Array.from({length:50},(_,index)=>({...event,id:page*50+index+1})),lastid:(page+1)*50,
+    }}])}));
+    const requests=upstream([{body:protectedPage},...pages,{body:JSON.stringify([{error:false,data:{events:[{...event,id:501}],lastid:501}}])}]);
+    const coverage:import('../src/connectors/moodle/moodleClient.js').CalendarCoverage={partial:false};
+    expect(await client.calendar(session,10_000,123,coverage)).toHaveLength(500);
+    expect(coverage).toEqual({partial:true,afterEventId:500,from:123});
+    expect(await client.calendar(session,10_000,999,coverage)).toHaveLength(1);
+    expect(JSON.parse(requests.at(-1)!.body)[0].args).toMatchObject({aftereventid:500,timesortfrom:123});
+    expect(coverage.afterEventId).toBeUndefined();
+  });
+
+  it('extracts faculty from the selected module, without using an adjacent section',()=>{
+    const html='<li id="section-1"><h3 class="sectionname">Dr. Iris Example</h3><ul><li id="module-14"></li></ul></li><li id="section-2"><h3 class="sectionname">Dr. Other Faculty</h3><ul><li id="module-15"></li></ul></li>';
+    expect(moduleSectionTeacher(html,'14')).toBe('Iris Example');
+    expect(moduleSectionTeacher(html,'99')).toBeUndefined();
+  });
+
   it('uses published event IDs and clocks without invented courses or quiz times',()=>{
     const assignments=parsePersonalCalendar([event,{...event,id:102}], 'lms');
     expect(assignments[0]!.sourceEventId).not.toBe(assignments[1]!.sourceEventId);
@@ -234,13 +259,13 @@ describe('Moodle attended protocol with fictional data',()=>{
     vi.spyOn(MoodleClient.prototype,'calendar').mockResolvedValue([event]);
     const a=new LmsConnector(),b=new LmsConnector(),vitol=new VitolConnector();
     await a.authenticate('SYNTHETIC','password');expect(a.getStatusReport().status).not.toBe('live_synced');
-    expect((await a.sync({studentId:'OWNER_A'})).success).toBe(false);
+    expect(await a.sync({studentId:'OWNER_A'})).toMatchObject({success:true,isPartial:true,normalizedEvents:[{semesterVerification:'unverified'}]});
     vi.spyOn(MoodleClient.prototype,'enrolledCourses').mockResolvedValue([{id:7,fullname:'TEST1001',shortname:'TEST1001'}]);
     vi.spyOn(MoodleClient.prototype,'courseTeachers').mockResolvedValue('Teacher: Iris Example');
     const result=await a.sync({studentId:'OWNER_A',timetable:{semesterId:'CH202600001',registrations:[{courseCode:'TEST1001',classId:'CH01',faculty:'Iris Example'}]}});expect(result.success).toBe(true);expect(result.normalizedEvents[0]?.ownerUserId).toBe('OWNER_A');
     expect(b.getSession()).toBeUndefined();expect(vitol.getSession()).toBeUndefined();
     expect(JSON.stringify(a.getStatusReport())).not.toMatch(/privateKey|MoodleSession/);
-    a.clearSession();expect((await a.sync({studentId:'OWNER_A'})).success).toBe(false);
+    a.clearSession();expect(await a.sync({studentId:'OWNER_A'})).toMatchObject({success:false,sourceStatus:'unconfigured',normalizedEvents:[]});
   });
   it('cannot restore university cookies after disconnecting during a pending login',async()=>{
     let release:(value:any)=>void=()=>{};

@@ -156,7 +156,7 @@ export function App() {
   </a>;
 
   // Keep the boot screen until the first workspace request settles, never on later syncs.
-  if (!startupComplete && isLoading) return (<div className="catlas-boot" aria-label="Loading CATlas"><div className="catlas-boot-center"><div className="catlas-boot-mark"><img src="/icons/catlas-atlas.svg" alt="" width={104} height={104}/></div><p className="catlas-boot-name">CATlas</p><p className="catlas-boot-tag">Your semester, mapped.</p></div><div className="catlas-boot-footer"><div className="catlas-boot-track" aria-hidden="true"><i></i></div><span role="status">Opening your workspace…</span><a className="catlas-boot-retry" href="">Taking longer than expected? Reload</a></div></div>);
+  if (!startupComplete && isLoading && page!=='not-found' && !isHelp) return (<div className="catlas-boot" aria-label="Loading CATlas"><div className="catlas-boot-center"><div className="catlas-boot-mark"><img src="/icons/catlas-atlas.svg" alt="" width={104} height={104}/></div><p className="catlas-boot-name">CATlas</p><p className="catlas-boot-tag">Your semester, mapped.</p></div><div className="catlas-boot-footer"><div className="catlas-boot-track" aria-hidden="true"><i></i></div><span role="status">Opening your workspace…</span><a className="catlas-boot-retry" href="">Taking longer than expected? Reload</a></div></div>);
   return <div className="workspace" data-tutorial={activeTutorial?.id}>
     <a href="#main-content" className="workspace-skip-link">Skip to content</a>
     {showIntro && page!=='not-found' && <IntroOverlay onComplete={closeIntro}/>}

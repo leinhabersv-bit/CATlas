@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "npm run typecheck && npx vitest run tests/vtop-protocol.test.ts tests/moodle-protocol.test.ts tests/microsoft-teams.test.ts tests/backend-hardening.test.ts tests/branding.test.ts && npm run build:ui",
+  "buildCommand": "npm run typecheck && npm test && npm run build && npm run test:connectors",
   "outputDirectory": "public/dist",
   "functions": {
     "api/backend.ts": {

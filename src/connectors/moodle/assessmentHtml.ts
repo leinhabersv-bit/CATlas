@@ -42,6 +42,19 @@ export function publishedDate(text: string): string | undefined {
   if(new Date(local).getUTCDate()!==day) return undefined;
   return new Date(local-330*60000).toISOString();
 }
+/** UniCC's module-section lookup, with strict activity ID matching. */
+export function moduleSectionTeacher(html: string, moduleId: string) {
+  if (!/^[1-9]\d*$/.test(moduleId)) return undefined;
+  const {window,doc}=documentOf(html);
+  try {
+    if (doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED','University session expired.');
+    const title = doc.getElementById('module-'+moduleId)?.closest('li[id^="section-"], section[id^="section-"]')
+      ?.querySelector('h3.sectionname, h3.section-title')?.textContent.trim();
+    if (!title) return undefined;
+    return /^Dr\.?\s+([\p{L}. ]+)/iu.exec(title)?.[1]?.trim() || title;
+  } finally {void window.happyDOM.close();}
+}
+
 export interface ActivityDetails {courseId:number;courseName:string;title:string;deadline?:string;opensAt?:string;isCompleted?:boolean;}
 export function assessmentDetails(html:string,host:string,activity:'assign'|'quiz'): ActivityDetails {
   const {window,doc}=documentOf(html);
@@ -58,26 +71,25 @@ export function assessmentDetails(html:string,host:string,activity:'assign'|'qui
   const title=doc.querySelector('h1.h2, h1, .page-header-headings h1')?.textContent.trim()||'';
   if(!courseId||!title) throw new MoodleError('PARSER_ERROR','Assessment course or title was not verified.');
   let deadline:string|undefined,opensAt:string|undefined;
-  for(const label of doc.querySelectorAll('.activity-dates strong, .activity-dates b')) {
-    const key=label.textContent.trim().toLowerCase().replace(/:$/,'');
-    let valueText='';
-    for(let node=label.nextSibling;node;node=node.nextSibling){
-      if(node.nodeType===1 && /^(?:STRONG|B)$/i.test(node.nodeName))break;
-      valueText+=node.textContent||'';
+  for (const block of doc.querySelectorAll('.activity-dates')) {
+    // Moodle can put several labels on one line or wrap each value in its own element.
+    const text = block.textContent || '';
+    const labels = [...text.matchAll(/\b(due|closes?|closed|opens?|opened)\s*:/gi)];
+    for (const [index, label] of labels.entries()) {
+      const value = publishedDate(text.slice(label.index + label[0].length, labels[index + 1]?.index));
+      if (!value) continue;
+      if (/^open/i.test(label[1]!)) opensAt = value;
+      else deadline = value;
     }
-    const value=publishedDate(valueText);
-    if(['due','closes','closed','close'].includes(key)) deadline=value;
-    if(['opens','opened','open'].includes(key)) opensAt=value;
   }
   let isCompleted:boolean|undefined;
   if(activity==='assign') {
     const status=doc.querySelector('.submissionstatustable, [data-region="submission-status"]')?.textContent||'';
     if(/no submission|not submitted|draft \(not submitted\)/i.test(status)) isCompleted=false;
     else if(/submitted for grading/i.test(status)) isCompleted=true;
-    else if(doc.querySelector('[data-region="completion-info"] button.btn-success')) isCompleted=true;
   } else {
     const attempts=doc.querySelector('table.quizattemptsummary');
-    if(attempts) isCompleted=/\bfinished\b/i.test(attempts.textContent);
+    if (attempts && /\bfinished\b/i.test(attempts.textContent)) isCompleted=true;
   }
   return {courseId,courseName,title,deadline,opensAt,isCompleted};
   }finally{void window.happyDOM.close();}

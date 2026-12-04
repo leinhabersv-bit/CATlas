@@ -131,16 +131,15 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
   it('shows both portal sections and keeps a matched course visible even without assessments',()=>{
     state.mockApp.events=[];
     state.mockApp.sourceReports.vtop={semesterId:'CH20262701',semesters:[{id:'CH20262701',label:'Fall Semester 2026–27'}]};
-    state.mockApp.sourceReports.lms={matchedCourses:[{courseCode:'TEST1001',courseTitle:'Synthetic Course',faculty:'Iris Example',classId:'CH0001',url:'https://lms.vit.ac.in/course/view.php?id=7'}]};
+    state.mockApp.sourceReports.lms={status:'live_synced',matchedCourses:[{courseCode:'TEST1001',courseTitle:'Synthetic Course',faculty:'Iris Example',classId:'CH0001',url:'https://lms.vit.ac.in/course/view.php?id=7'}]};
     state.mockApp.sourceReports.vitol={matchedCourses:[]};
     render(<DashboardScreen/>);
     const lms=screen.getByRole('region',{name:'LMS assignments'});
     const vitol=screen.getByRole('region',{name:'VITOL quizzes'});
-    expect(screen.getByText('Fall Semester 2026–27')).toBeDefined();
     expect(lms.querySelector('a')?.href).toBe('https://lms.vit.ac.in/course/view.php?id=7');
     expect(lms.textContent).toContain('Iris Example');
     expect(lms.textContent).toContain('No dated assignments returned for the matched courses');
-    expect(vitol.textContent).toContain('No enrolled courses could be matched');
+    expect(vitol.textContent).toContain('Course availability has not yet been confirmed');
   });
   it('opens one class group form at a time and submits its input', async () => {
     const classroomAction = vi.fn().mockResolvedValue({roomId:'fake-room'});
@@ -448,8 +447,8 @@ describe('React authentication state',()=>{
       render(<AppProvider><App/></AppProvider>);
       const desktop = within(await screen.findByRole('navigation',{name:'Main navigation'}));
       const mobile = within(screen.getByRole('navigation',{name:'Mobile navigation'}));
-      const destinations = ['/dashboard','/exams','/calendar','/assignments','/quizzes','/updates','/rooms','/sources','/settings'];
-      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations.slice(0,3));
+      const destinations = ['/dashboard','/exams','/calendar','/rooms','/assignments','/quizzes','/updates','/sources','/settings'];
+      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations.slice(0,4));
       fireEvent.click(mobile.getByRole('button',{name:'More'}));
       expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href')).sort()).toEqual([...destinations].sort());
       expect(desktop.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations);
@@ -700,8 +699,9 @@ describe('React authentication state',()=>{
       });
       return Response.json({success:true,sessionId:'fixture',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     }));
-    render(<AppProvider><VtopConnectModal isOpen onChallenge={vi.fn()} onClose={()=>{}}/></AppProvider>);
-    if (challenge) await screen.findByText(/Could not load the VTOP CAPTCHA/);
+    const onChallenge=vi.fn();
+    render(<AppProvider><VtopConnectModal isOpen onChallenge={onChallenge} onClose={()=>{}}/></AppProvider>);
+    if (challenge) await waitFor(()=>expect(onChallenge).toHaveBeenCalledOnce());
     else await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     expect(calls).toBe(attempts);
     expect(screen.queryByText(/Unexpected token|DOCTYPE/)).toBeNull();

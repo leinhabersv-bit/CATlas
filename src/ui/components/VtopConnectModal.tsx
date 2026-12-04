@@ -4,7 +4,7 @@ import { Modal } from './Modal.js';
 import { Button } from './Button.js';
 import { PasswordInput } from './PasswordInput.js';
 import { officialVtopUrl } from '../vtop.js';
-import { Loader2, ShieldCheck, Sparkles } from 'lucide-react';
+import { Loader2, ShieldCheck } from 'lucide-react';
 
 interface BrowserPasswordCredential extends Credential {
   readonly password: string;
@@ -43,54 +43,31 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const [captchaStr, setCaptchaStr] = useState('');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isPreparingSignIn, setIsPreparingSignIn] = useState(false);
-  const [automationReady, setAutomationReady] = useState(false);
-  const [automationMessage, setAutomationMessage] = useState('Preparing secure sign-in…');
+  const [captchaImage, setCaptchaImage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  const prepareAutomatedSignIn = async (clearError = true) => {
+  const prepareSignIn = async (clearError = true) => {
     if (loginInProgress.current) return;
     const requestId = ++captchaRequest.current;
     setSessionId(null);
     setCaptchaStr('');
-    setAutomationReady(false);
+    setCaptchaImage(null);
     setIsPreparingSignIn(true);
-    setAutomationMessage('Preparing secure sign-in…');
     if (clearError) setErrorMessage(null);
-
     const res = await fetchVtopCaptcha();
     if (requestId !== captchaRequest.current) return;
+    setIsPreparingSignIn(false);
     if (res.interactiveChallenge) {
-      setIsPreparingSignIn(false);
-      setAutomationMessage('VTOP requires an additional security check.');
-      setErrorMessage(previous=>previous||'Complete the required security check on official VTOP. CATlas cannot continue this sign-in.');
+      onChallenge();
       return;
     }
-
     if (res.success && res.sessionId && res.captchaImage) {
-      try {
-        const {solveCaptcha} = await import('../uniCaptcha/solveCaptcha.js');
-        const answer = await solveCaptcha(res.captchaImage);
-        if (requestId !== captchaRequest.current) return;
-        if (/^[A-Z2-9]{6}$/.test(answer)) {
-          setSessionId(res.sessionId);
-          setCaptchaStr(answer);
-          setAutomationReady(true);
-          setAutomationMessage('Sign-in is ready. Continue with your VTOP credentials.');
-        } else {
-          setAutomationMessage('CATlas could not verify the VTOP CAPTCHA automatically. Try again.');
-          setErrorMessage('Automatic VTOP verification did not complete. Try again in CATlas or use official VTOP if the portal is blocking automation.');
-        }
-      } catch {
-        if (requestId !== captchaRequest.current) return;
-        setAutomationMessage('CATlas could not solve the VTOP CAPTCHA automatically.');
-        setErrorMessage('Automatic VTOP verification is currently unavailable in this browser. Try again or continue on official VTOP.');
-      }
+      setSessionId(res.sessionId);
+      setCaptchaImage(res.captchaImage);
     } else {
-      setErrorMessage(res.error || 'Failed to prepare VTOP sign-in. Please try again.');
-      setAutomationMessage('Secure sign-in is not ready yet.');
+      setErrorMessage(res.error || 'VTOP could not load a sign-in challenge. Try again.');
     }
-    if (requestId === captchaRequest.current) setIsPreparingSignIn(false);
   };
 
   useEffect(() => {
@@ -100,14 +77,13 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       setPasswordManagerMessage('');
       setErrorMessage(null);
       setUsername(currentUser?.studentId || '');
-      void prepareAutomatedSignIn();
+      void prepareSignIn();
     } else {
       captchaRequest.current++;
       setUsername('');
       setSessionId(null);
       setCaptchaStr('');
-      setAutomationReady(false);
-      setAutomationMessage('Preparing secure sign-in…');
+      setCaptchaImage(null);
     }
     return () => { captchaRequest.current++; };
   }, [isOpen, currentUser?.studentId]);
@@ -128,7 +104,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         usernameInput.value = saved.id;
         passwordInput.value = saved.password;
         setUsername(saved.id);
-        setPasswordManagerMessage('Saved sign-in filled.');
+        setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
       } else {
         setPasswordManagerMessage('Enter your VTOP sign-in details or choose a saved password.');
       }
@@ -154,8 +130,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       return;
     }
     if (!sessionId || !captchaStr.trim()) {
-      setErrorMessage('CATlas is still preparing the secure VTOP sign-in. Please wait a moment or retry.');
-      if (!isPreparingSignIn) await prepareAutomatedSignIn(false);
+      setErrorMessage('Enter the characters shown in the VTOP CAPTCHA.');
       return;
     }
 
@@ -191,10 +166,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }
 
     setErrorMessage(res.message || 'VTOP authentication failed.');
-    // Preserve the specific login rejection. A fresh challenge is requested only
-    // when the student chooses Retry, not immediately after invalid credentials.
-    setAutomationReady(false);setSessionId(null);setCaptchaStr('');
-    setAutomationMessage('Try sign-in setup again after checking your details.');
+    await prepareSignIn(false);
   };
 
   return (
@@ -217,7 +189,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         ) : null}
         <div hidden={isSyncing}>
           <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3.5">
-            {syncAll && <p className="workspace-note">Connect your academic portals using the account details published in VTOP.</p>}
+            {syncAll && <p className="workspace-note">One VTOP sign-in connects your academic sources.</p>}
             <div>
               <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Registration number
@@ -260,13 +232,17 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                   <p className="text-sm text-[var(--text-muted)]">Sign in with your VTOP registration number and password. CATlas connects your published LMS and VITOL accounts when available.</p>
                 </div>
               </div>
-              <div className="catlas-automation-status" data-ready={automationReady || undefined}>
-                <span className="catlas-automation-status-icon">{isPreparingSignIn ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true"/> : <Sparkles size={16} aria-hidden="true"/>}</span>
-                <span>{automationMessage}</span>
-              </div>
+              {captchaImage && <div className="grid gap-2">
+                <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full" />
+                <label className="planner-field">
+                  CAPTCHA characters
+                  <input value={captchaStr} onChange={event => setCaptchaStr(event.target.value)}
+                    autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={isSyncing} required />
+                </label>
+              </div>}
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" size="sm" variant="outline" isLoading={isPreparingSignIn} disabled={isPreparingSignIn || isSyncing} onClick={()=>void prepareAutomatedSignIn()}>
-                  Retry connection
+                <Button type="button" size="sm" variant="outline" isLoading={isPreparingSignIn} disabled={isPreparingSignIn || isSyncing} onClick={()=>void prepareSignIn()}>
+                  Refresh CAPTCHA
                 </Button>
                 <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
               </div>
@@ -278,7 +254,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" isLoading={isSyncing} disabled={!automationReady || isPreparingSignIn || isSyncing || isChoosingPassword}>
+              <Button type="submit" variant="primary" isLoading={isSyncing} disabled={!sessionId || isPreparingSignIn || isSyncing || isChoosingPassword}>
                 Sign in
               </Button>
             </div>

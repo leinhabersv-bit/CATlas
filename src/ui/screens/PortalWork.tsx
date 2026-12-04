@@ -38,6 +38,7 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
     </div>
 
     {report?.status==='live_synced' && report.courseAvailability==='empty' && <p className="workspace-note" role="status">No courses are currently enrolled in {isLms?'LMS':'VITOL'}.</p>}
+    {assessments.some(event=>event.semesterVerification==='unverified') && <p className="workspace-note">Some records are from your personal portal calendar and still need semester verification.</p>}
     {statusMessage && <p className="workspace-note" role="status">{statusMessage}</p>}
     {peacefulAssignments && <figure className="workspace-panel flex flex-col items-center gap-3 text-center">
       <img src={anyaImage} alt="Anya with a mischievous smile" width={320} height={180} loading="lazy" decoding="async" style={{width:'100%',maxWidth:280,height:'auto',borderRadius:12}}/>
@@ -48,7 +49,7 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
         ([['Upcoming / pending',upcoming],['Overdue / past',overdue],['Completed / cancelled',finished]] as const).map(([label,items])=>items.length>0&&<section key={label} className="workspace-panel space-y-3"><h2 className="font-semibold">{label} · {items.length}</h2>{items.map(event=><ExamTicketCard key={event.id} event={event}/>)}</section>)}
     </div> : !peacefulAssignments && !statusMessage && report?.courseAvailability!=='empty' && <p className="workspace-note">
       {compact && assessments.length>0 ? 'No pending work.' : courses === undefined ? `Choose Sync → ${source.toUpperCase()} to check your courses.`
-        : courses.length ? isLms ? 'No dated assignments returned for the matched courses.' : 'No dated assessments were returned for the matched courses.'
+        : courses.length && report?.status==='live_synced' ? isLms ? 'No dated assignments returned for the matched courses.' : 'No dated assessments were returned for the matched courses.'
         : 'Course availability has not yet been confirmed. Sync this source to check.'}
     </p>}
 

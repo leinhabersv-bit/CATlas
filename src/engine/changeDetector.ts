@@ -91,9 +91,16 @@ export class ChangeDetector {
       };
     }
 
+    if ((incoming.origin === 'lms' || incoming.origin === 'vitol') &&
+        incoming.semesterVerification === 'unverified' && existing.semesterId) {
+      // The same official activity can reappear while VTOP is unavailable.
+      incoming = {...incoming, semesterId: existing.semesterId, semesterVerification: existing.semesterVerification,
+        courseCode: existing.courseCode, courseTitle: existing.courseTitle, classId: existing.classId, faculty: existing.faculty};
+    }
+
     // Calendar-only results cannot establish that a completed assessment was reopened.
-    // Preserve verified details omitted by the current response, scoped to the same semester.
-    if((incoming.origin==='lms'||incoming.origin==='vitol') && incoming.semesterId===existing.semesterId){
+    if ((incoming.origin==='lms' || incoming.origin==='vitol') &&
+        (!incoming.semesterId || !existing.semesterId || incoming.semesterId===existing.semesterId)) {
       incoming={...incoming,
         status:incoming.completionVerified===false && existing.status==='completed'?'completed':incoming.status,
         completionVerified:incoming.completionVerified===false?existing.completionVerified:incoming.completionVerified,
@@ -111,9 +118,14 @@ export class ChangeDetector {
       existing.lastVerifiedAt = incoming.lastVerifiedAt;
       existing.examSession = incoming.examSession;
       existing.title = incoming.title;
+      if (incoming.origin === 'vtop') {
+        existing.faculty = incoming.faculty ?? existing.faculty;
+        existing.slot = incoming.slot ?? existing.slot;
+      }
       existing.completionVerified = incoming.completionVerified;
       if (incoming.origin === 'lms' || incoming.origin === 'vitol') {
         existing.semesterId = incoming.semesterId;
+        existing.semesterVerification = incoming.semesterVerification;
         existing.courseCode = incoming.courseCode;
         existing.courseTitle = incoming.courseTitle;
         existing.classId = incoming.classId;

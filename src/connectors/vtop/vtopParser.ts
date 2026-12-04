@@ -38,6 +38,7 @@ export class VtopParser {
         const classIndex=header.findIndex(c=>/^class\s*(?:id|nbr|number|no)\.?$/i.test(c));
         const courseIndex=header.findIndex(c=>/^course(?:\s*code)?$/i.test(c));
         const facultyIndex=header.findIndex(c=>/^(?:faculty|faculty details|faculty name|instructor)$/i.test(c));
+        const slotIndex=header.findIndex(c=>/^slot(?:\s*[-/]\s*venue)?$/i.test(c));
         const titleIndex=header.findIndex(c=>/^course (?:title|name)$/i.test(c));
         for(const row of rows.slice(headerIndex+1)) {
           const classId=(row[classIndex]||'').toUpperCase();
@@ -45,7 +46,8 @@ export class VtopParser {
           if(!/^CH\d+$/.test(classId)||!courseCode)continue;
           const faculty=row[facultyIndex];
           const courseTitle=row[titleIndex] || row[courseIndex]?.slice(row[courseIndex]!.toUpperCase().indexOf(courseCode)+courseCode.length).replace(/^\s*[-:–]+\s*/,'').trim();
-          const registration={courseCode,classId,...(faculty?{faculty}:{}),...(courseTitle?{courseTitle}:{})};
+          const slot=row[slotIndex];
+          const registration={courseCode,classId,...(slot?{slot}:{}),...(faculty?{faculty}:{}),...(courseTitle?{courseTitle}:{})};
           const prior=registrations.get(classId);
           // Conflicting authenticated timetable rows must not be silently resolved.
           if(prior && (prior.courseCode!==courseCode || (prior.faculty&&faculty&&prior.faculty!==faculty)))return [];

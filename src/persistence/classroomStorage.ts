@@ -233,9 +233,14 @@ export class ClassroomStorage {
     }
     const event = room.deadlines.find(item => item.id === action.eventId);
     if (!event) throw new ClassroomError(404, 'Class reminder could not be found.');
-    if (action.type === 'complete' && event.isApproved) {
-      event.completedBy = event.completedBy.includes(user.studentId)
-        ? event.completedBy.filter(id => id !== user.studentId) : [...event.completedBy, user.studentId];
+    if (action.type === 'complete') {
+      if (!event.isApproved) throw new ClassroomError(403, 'Only published reminders can be completed.');
+      if (typeof action.completed !== 'boolean') throw new ClassroomError(400, 'Specify the desired completion state.');
+      if (action.completed) {
+        if (!event.completedBy.includes(user.studentId)) event.completedBy.push(user.studentId);
+      } else {
+        event.completedBy = event.completedBy.filter(id => id !== user.studentId);
+      }
       return;
     }
     if (!canPublish) throw new ClassroomError(403, 'Only class leaders and helpers can manage shared reminders.');

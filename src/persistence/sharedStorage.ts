@@ -1,3 +1,4 @@
+import type {SourceSyncResults} from '../connectors/syncResult.js';
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto';
 import pg from 'pg';
 import type {Pool, PoolClient} from 'pg';
@@ -11,10 +12,11 @@ export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'auth_re
 export interface SyncJob {
   id: string; owner: string; session_id: string; source: SyncSource; semester: string | null;
   status: JobStatus; attempts: number; lease_id: string | null; daily_day: string | null;
+  results?: SourceSyncResults | null;
   message: string | null; dispatched_at: Date | null;
   queueWaitMs?: number;
 }
-type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message'>;
+type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message' | 'results'>;
 
 export interface StoredSession<T> {state: T; revision: number;}
 const activeStates = "('queued','running')";
@@ -33,6 +35,8 @@ const schema = [
   'CREATE INDEX IF NOT EXISTS catalyst_exam_push_owner ON catalyst_exam_push (owner,id)',
   'CREATE TABLE IF NOT EXISTS catalyst_exam_push_sent (id text PRIMARY KEY, expires_at timestamptz NOT NULL)',
   'CREATE TABLE IF NOT EXISTS catalyst_schema_v2 (created_at timestamptz DEFAULT now())',
+  'ALTER TABLE catalyst_jobs ADD COLUMN IF NOT EXISTS results jsonb',
+  'CREATE TABLE IF NOT EXISTS catalyst_schema_v3 (created_at timestamptz DEFAULT now())',
 ];
 
 export const sessionKey = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -67,7 +71,7 @@ export class SharedStorage {
   }
 
   private async ensureSchema() {
-    const check = "SELECT to_regclass('catalyst_schema_v2') IS NOT NULL AS ready";
+    const check = "SELECT to_regclass('catalyst_schema_v3') IS NOT NULL AS ready";
     if ((await this.pool.query<{ready:boolean}>(check)).rows[0]?.ready) return;
     await this.transaction(async client => {
       // Only the first instance performs DDL. Later cold starts do a read.
@@ -142,13 +146,14 @@ export class SharedStorage {
     await this.pool.query('DELETE FROM catalyst_captcha WHERE id=$1', [sessionKey(id)]);
   }
 
-  async createSession(id: string, owner: string, data: unknown, expiresAt: number, oldId?: string) {
+  async createSession(id: string, owner: string, data: unknown, expiresAt: number, oldId?: string, requirePrevious = false) {
     await this.ready();
-    await this.transaction(async client => {
+    return this.transaction(async client => {
       // Match worker lock order: jobs before session. Prevent re-login deadlocks.
       if(oldId)await client.query("UPDATE catalyst_jobs SET status='auth_required', message='Sign in again to sync.', updated_at=now() WHERE session_id=$1 AND status IN " + activeStates,[oldId]);
       // Move a completed Microsoft connection to a newly verified session only for the same owner.
       const prior = oldId ? (await client.query<{owner:string}>('SELECT owner FROM catalyst_sessions WHERE id=$1 AND expires_at>now() FOR UPDATE',[oldId])).rows[0] : undefined;
+      if (requirePrevious && !prior) return false;
       // Enable scheduled checks for new accounts without changing an existing preference.
       await client.query('INSERT INTO catalyst_students (owner,daily_enabled) VALUES ($1,true) ON CONFLICT (owner) DO NOTHING', [owner]);
       await client.query('INSERT INTO catalyst_sessions (id,owner,payload,expires_at) VALUES ($1,$2,$3,$4)',
@@ -165,6 +170,7 @@ export class SharedStorage {
         }
         await this.revokeSession(client,oldId);
       }
+      return true;
     });
   }
 
@@ -217,8 +223,8 @@ export class SharedStorage {
     if(!owner.rows[0])return undefined;
     await this.recoverAbandonedJobs(owner.rows[0].owner);
     const {rows} = await this.pool.query<{
-      id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null;
-    }>(`SELECT j.id, j.source, j.status, j.message
+      id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null; results:SourceSyncResults | null;
+    }>(`SELECT j.id, j.source, j.status, j.message, j.results
         FROM catalyst_sessions s
         LEFT JOIN catalyst_jobs j ON j.id=$2 AND j.owner=s.owner
         WHERE s.id=$1 AND s.expires_at>now()`, [sessionId, jobId]);
@@ -412,7 +418,7 @@ export class SharedStorage {
   }
 
   async finishJob(job: SyncJob, status: JobStatus, message: string, update?: {
-    revision:number; session:unknown; edit:(repo:AcademicEventRepository)=>void;
+    revision:number; session:unknown; results?:SourceSyncResults; edit:(repo:AcademicEventRepository)=>void;
   }) {
     await this.ready();
     return this.transaction(async client => {
@@ -426,12 +432,13 @@ export class SharedStorage {
           [job.session_id, update.revision, this.seal(update.session,'session:' + job.session_id)]);
         if (stored.rowCount) await this.mutateStudent(client, job.owner, update.edit);
         else {
+          update.results = undefined;
           status = 'auth_required';
           message = 'The session changed during sync. Sign in or sync again.';
         }
       }
-      await client.query('UPDATE catalyst_jobs SET status=$2,message=$3,lease_id=NULL,lease_until=NULL,updated_at=now() WHERE id=$1',
-        [job.id, status, message]);
+      await client.query('UPDATE catalyst_jobs SET status=$2,message=$3,results=$4,lease_id=NULL,lease_until=NULL,updated_at=now() WHERE id=$1',
+        [job.id, status, message, update?.results ? JSON.stringify(update.results) : null]);
       return status === 'queued';
     });
   }

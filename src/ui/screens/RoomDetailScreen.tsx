@@ -112,7 +112,7 @@ export function RoomDetailScreen() {
             </button>
           </div> : <ul className="classroom-list">
             {reminders.map(item => <ReminderRow key={item.id} item={item}>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void update({type:'complete',roomId:room.id,eventId:item.id})}>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void update({type:'complete',roomId:room.id,eventId:item.id,completed:!item.isCompleted})}>
                 {item.isCompleted ? 'Mark undone' : 'Mark done'}
               </Button>
               {canPublish && <>

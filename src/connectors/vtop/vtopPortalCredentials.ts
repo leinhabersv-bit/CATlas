@@ -1,5 +1,5 @@
 import type {ConnectorErrorCode} from '../types.js';
-export class PortalCredentialError extends Error {constructor(public code:ConnectorErrorCode,message:string){super(message);}}
+export class PortalCredentialError extends Error {constructor(public code:ConnectorErrorCode,message:string,readonly retryAfterAt?:number){super(message);}}
 export interface PortalAccount {username:string;password:string;host:string;}
 const decodeCell=(html:string)=>html.replace(/<[^>]*>/g,'').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,(_,entity:string)=>{
   if(entity.startsWith('#')){const n=entity[1]?.toLowerCase()==='x'?parseInt(entity.slice(2),16):Number(entity.slice(1));return n>0 && n<=0x10ffff?String.fromCodePoint(n):'';}
@@ -45,18 +45,16 @@ export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabe
   let selected=candidates;
   if(source==='vitol' && semesterLabel){
     const term=semesterLabel.match(/fall|winter|summer/i)?.[0]?.toLowerCase(),year=semesterLabel.match(/20\d{2}/)?.[0];
-    const accountTerm=(label:string)=>/\b(?:winter|win|winsem)\b/i.test(label)?'winter':/\bfall\b/i.test(label)?'fall':/\bsummer\b/i.test(label)?'summer':undefined;
-    const exact=term&&year?candidates.filter(c=>accountTerm(c.label)===term&&c.label.includes(year)):[];
-    // A genuinely generic published VITOL account is safe to check; current-term
-    // course verification still applies. Never guess an explicitly different term.
+    const accountTerm=(label:string)=>/\b(?:winter|win|winsem)\b/i.test(label)?'winter':/\b(?:fall|fallsem)\b/i.test(label)?'fall':/\b(?:summer|summersem)\b/i.test(label)?'summer':undefined;
+    const variant = (label:string) => /\bindustry\b/i.test(label) ? 'industry' : /\bspecial\b/i.test(label) ? 'special' : 'regular';
+    const exact=term&&year?candidates.filter(c=>accountTerm(c.label)===term && c.label.includes(year) && variant(c.label)===variant(semesterLabel)):[];
     const generic=candidates.filter(c=>/^vitol\s*$/i.test(c.label.trim()));
     selected=exact.length?exact:generic;
-    if(!selected.length && candidates.length===1 && !term)selected=candidates;
-  }else if(source==='vitol' && candidates.length>1){
+  }else if(source==='vitol'){
     selected=candidates.filter(c=>/^vitol\s*$/i.test(c.label.trim()));
   }
   if (process.env.VERCEL === '1' && source === 'vitol' && selected.length !== 1) console.info(JSON.stringify({event:'vitol_account_matching',count:candidates.length,selected:selected.length,termPresent:!!semesterLabel?.match(/fall|winter|summer/i),accounts:candidates.map(c=>({winter:/winter/i.test(c.label),win:/\bwin\b|winsem/i.test(c.label),fall:/fall/i.test(c.label),summer:/summer/i.test(c.label),year:/20\d{2}/.test(c.label),special:/special/i.test(c.label)}))}));
-  if(selected.length!==1)throw new PortalCredentialError('PARSER_ERROR',candidates.length?(selected.length===0?'No VITOL account is confirmed for this semester. Connect VITOL directly if you have an active account.':'Multiple VITOL accounts match this semester. Connect the correct VITOL account directly.'):'VTOP did not publish an account for this source. Course availability is unknown.');
+  if(selected.length!==1)throw new PortalCredentialError(source==='vitol' && candidates.length ? 'SEMESTER_UNVERIFIED' : 'PARSER_ERROR',candidates.length?(selected.length===0?'No VITOL account is confirmed for this semester. Connect VITOL directly if you have an active account.':'Multiple VITOL accounts match this semester. Connect the correct VITOL account directly.'):'VTOP did not publish an account for this source. Course availability is unknown.');
   const {username,password,host}=selected[0]!;return {username,password,host};
 }
 

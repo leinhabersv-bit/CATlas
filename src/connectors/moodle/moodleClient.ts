@@ -1,13 +1,15 @@
+import {retryAfterAt} from '../retryAfter.js';
 import https from 'node:https';
-import { assessmentDetails, calendarLinks } from './assessmentHtml.js';
+import { assessmentDetails, calendarLinks, moduleSectionTeacher } from './assessmentHtml.js';
 import type {IncomingHttpHeaders} from 'node:http';
 import {VTOP_CA_BUNDLE,mergeCookies,inputValue} from '../vtop/vtopAuth.js';
 
 export const MOODLE_HOSTS={lms:'lms.vit.ac.in',vitol:'vitolcc.vit.ac.in',vitolcc1:'vitolcc1.vit.ac.in',vitolcc2:'vitolcc2.vit.ac.in'} as const;
 export class MoodleError extends Error {
-  constructor(public code:string,message:string,readonly upstreamCode?:string){super(message);}
+  constructor(public code:string,message:string,readonly upstreamCode?:string, readonly retryAfterAt?:number){super(message);}
 }
 export interface MoodleSession {cookies:string[];sesskey:string;userId:number;host:string;}
+export interface CalendarCoverage {partial:boolean; afterEventId?:number; from?:number;}
 export interface MoodleCourse {id: number; fullname: string; shortname: string; idnumber?: string; summary?: string; teachers?: string;}
 const fail=(code:string,message:string):never=>{throw new MoodleError(code,message);};
 const unavailableMethods = new Set(['invalidrecord','invalidrecordunknown','invalidfunction','servicenotavailable']);
@@ -47,9 +49,11 @@ export class MoodleClient {
       if(body!==undefined && [307,308].includes(response.status))fail('INVALID_CONFIG','University requested an unsupported login redirect.');
       return this.request(new URL(response.headers.location!,url).href,jar,undefined,contentType,timeout,redirects+1,deadline);
     }
-    if(response.status===429)fail('RATE_LIMITED','University portal is rate limiting requests. Please wait before retrying.');
+    if (response.status===429) throw new MoodleError('RATE_LIMITED','University portal is limiting requests. Wait before retrying.',undefined,retryAfterAt(response.headers['retry-after']));
     if(response.status>=500)fail('UPSTREAM_5XX','University portal is temporarily unavailable.');
-    if(response.status===401 || response.status===403)fail('AUTH_EXPIRED',`University portal rejected the request (HTTP ${response.status}).`);
+    if(response.status===403)fail('ACCESS_DENIED','The university portal denied access to this page.');
+    if(response.status===401)fail('AUTH_EXPIRED','The university session requires sign-in.');
+    if(response.status===404)fail('ENDPOINT_UNAVAILABLE','This university portal page is temporarily unavailable.');
     if(response.status!==200)fail('PARSER_ERROR',`University portal returned HTTP ${response.status}.`);
     return response.body;
   }
@@ -70,17 +74,18 @@ export class MoodleClient {
       }
       if(logout && profileIds.size===1)userId=[...profileIds][0]!;
     }
-    if(!sesskey || !Number.isSafeInteger(userId) || userId<=1)fail('AUTH_EXPIRED','University did not verify a personal authenticated session.');
+    if(!sesskey || !Number.isSafeInteger(userId) || userId<=1)fail('SESSION_UNVERIFIED','The university session could not be verified. Reconnect this source.');
     return {sesskey:sesskey!,userId};
   }
-  async login(username:string,password:string):Promise<MoodleSession>{
+  async login(username:string,password:string,timeout=20000):Promise<MoodleSession>{
+    const deadline=Date.now()+timeout;
     const cookies:string[]=[];
-    const html=await this.request('/login/index.php',cookies);
+    const html=await this.request('/login/index.php',cookies,undefined,undefined,timeout,0,deadline);
     if(/g-recaptcha|h-captcha|name=["'][^"']*(?:captcha|otp)/i.test(html))fail('CAPTCHA_REQUIRED','University requires a CAPTCHA or OTP. Complete the official attended challenge; no credentials were submitted.');
     const form=/<form\b[^>]*action=["']([^"']+)["'][^>]*>[\s\S]*?name=["']logintoken["'][\s\S]*?<\/form>/i.exec(html);
     const token=inputValue(form?.[0]||'', ['logintoken']);
     if(!form || !token || !/name=["']username["']/.test(form[0]) || !/name=["']password["']/.test(form[0]))fail('PARSER_ERROR','University student login form was not recognized.');
-    const result=await this.request(form![1]!.replace(/&amp;/g,'&'),cookies,new URLSearchParams({logintoken:token!,username,password}).toString());
+    const result=await this.request(form![1]!.replace(/&amp;/g,'&'),cookies,new URLSearchParams({logintoken:token!,username,password}).toString(),undefined,timeout,0,deadline);
     // Only recognize fixed university messages; never expose arbitrary HTML or user values.
     if(/invalid login,? please try again|invalid username or password/i.test(result))fail('AUTH_EXPIRED','University rejected the account credentials published in VTOP: invalid login.');
     if(/cookies must be enabled|session has timed out|session error/i.test(result))fail('AUTH_EXPIRED','University could not verify the login cookie session.');
@@ -90,15 +95,15 @@ export class MoodleClient {
     let identity: ReturnType<MoodleClient['identity']>;
     try { identity=this.identity(result); }
     catch (error) {
-      if (!(error instanceof MoodleError) || error.code !== 'AUTH_EXPIRED') throw error;
-      identity=this.identity(await this.request('/my/',cookies));
+      if (!(error instanceof MoodleError) || error.code !== 'SESSION_UNVERIFIED') throw error;
+      identity=this.identity(await this.request('/my/',cookies,undefined,undefined,timeout,0,deadline));
     }
     return {host:this.host,cookies,...identity};
   }
   async enrolledCourses(session: MoodleSession, timeout = 10000): Promise<MoodleCourse[]> {
+    if(session.host!==this.host)fail('AUTH_EXPIRED','University session belongs to another portal. Reconnect this source.');
     const deadline=Date.now()+timeout;
     const remaining=()=>{const ms=deadline-Date.now();if(ms<=0)fail('NETWORK_TIMEOUT','University course retrieval timed out.');return ms;};
-    const dashboard = await this.personalDashboard(session, remaining());
     const courses: MoodleCourse[] = [];
     const seen=new Set<number>();
     let offset = 0;
@@ -110,7 +115,7 @@ export class MoodleClient {
       } catch (error) {
         if (offset !== 0 || !(error instanceof MoodleError) || !error.upstreamCode ||
             !unavailableMethods.has(error.upstreamCode)) throw error;
-        return this.dashboardCourses(dashboard, error);
+        return this.dashboardCourses(await this.personalDashboard(session,remaining()), error);
       }
       if (!Array.isArray(data?.courses) || (Array.isArray(data.warnings)&&data.warnings.length>0) || data.courses.some((course: MoodleCourse) =>
         !Number.isSafeInteger(course?.id) || course.id <= 0 ||
@@ -165,6 +170,19 @@ export class MoodleClient {
       .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ');
   }
 
+  private readonly coursePages = new Map<number, string>();
+
+  async activityTeacher(session: MoodleSession, courseId: number, moduleId: string, timeout: number) {
+    if (session.host !== this.host) fail('AUTH_EXPIRED','University session belongs to another portal.');
+    let html = this.coursePages.get(courseId);
+    if (html === undefined) {
+      html = await this.request(`/course/view.php?id=${courseId}`,session.cookies,undefined,undefined,timeout);
+      // Course pages can be large. Avoid retaining an unbounded set of responses.
+      if (this.coursePages.size < 10 && html.length < 512_000) this.coursePages.set(courseId,html);
+    }
+    return moduleSectionTeacher(html,moduleId);
+  }
+
   private async ajax(session: MoodleSession, resource: 'course list' | 'calendar', methodname: string, args: object, timeout: number) {
     const info=methodname==='core_calendar_get_calendar_monthly_view'?'&info=core_calendar_get_calendar_monthly_view':'';
     const body = await this.request(`/lib/ajax/service.php?sesskey=${encodeURIComponent(session.sesskey)}${info}`, session.cookies,
@@ -185,12 +203,17 @@ export class MoodleClient {
     return result[0]?.data;
   }
 
+  private dashboards = new WeakMap<MoodleSession, string>();
+
   private async personalDashboard(session: MoodleSession, timeout: number) {
     if(session.host!==this.host)fail('AUTH_EXPIRED','University session belongs to another portal. Reconnect this source.');
+    const cached = this.dashboards.get(session);
+    if (cached !== undefined) return cached;
     const dashboard = await this.request('/my/',session.cookies,undefined,undefined,timeout);
     const identity=this.identity(dashboard);
     if(identity.userId!==session.userId)fail('AUTH_EXPIRED','University session identity changed. Reconnect this source.');
     session.sesskey=identity.sesskey;
+    this.dashboards.set(session,dashboard);
     return dashboard;
   }
 
@@ -205,11 +228,18 @@ export class MoodleClient {
   async htmlCalendar(session:MoodleSession, activity:'assign'|'quiz', timeout=8000) {
     const deadline=Date.now()+timeout;
     const remaining=()=>{const ms=deadline-Date.now();if(ms<=0)fail('NETWORK_TIMEOUT','University calendar retrieval timed out.');return ms;};
-    await this.personalDashboard(session,remaining());
+    const dashboard = await this.personalDashboard(session,remaining());
     const links=new Set<string>();
+    let haveCurrentMonth = false;
+    try {
+      for (const link of calendarLinks(dashboard,this.host,activity)) links.add(link);
+      haveCurrentMonth = true;
+    } catch (error) {
+      if (!(error instanceof MoodleError) || error.code !== 'PARSER_ERROR') throw error;
+    }
     const now=new Date(Date.now()+330*60000);
-    // Previous, current and next calendar months. The caller marks this bounded scan partial.
-    for(let offset=-1;offset<=1;offset++) {
+    // UniCC uses the landing page for the current month and the monthly calendar for the next.
+    for (const offset of haveCurrentMonth ? [1] : [0, 1]) {
       const month=Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+offset,1,0,0)-330*60000;
       let html:string;
       try {
@@ -229,11 +259,12 @@ export class MoodleClient {
     return [...links];
   }
 
-  async calendar(session:MoodleSession,timeout=10000,timesortfrom=Math.floor(Date.now()/1000)-31*86400):Promise<unknown[]>{
+  async calendar(session:MoodleSession,timeout=10000,timesortfrom=Math.floor(Date.now()/1000)-31*86400,coverage?:CalendarCoverage):Promise<unknown[]>{
     const deadline=Date.now()+timeout;
     const remaining=()=>{const ms=deadline-Date.now();if(ms<=0)fail('NETWORK_TIMEOUT','University calendar retrieval timed out.');return ms;};
     await this.personalDashboard(session, remaining());
-    const events:unknown[]=[];const seen=new Set<number>();let aftereventid=0;
+    const events:unknown[]=[];const seen=new Set<number>();let aftereventid=coverage?.afterEventId ?? 0;
+    if (coverage?.from) timesortfrom=coverage.from;
     for(let page=0;page<10;page++){
       const data=await this.ajax(session,'calendar','core_calendar_get_action_events_by_timesort',{timesortfrom,aftereventid,limitnum:50},remaining());
       if(!data || !Array.isArray(data.events) || (data.warnings?.length))fail('PARSER_ERROR','University calendar response was incomplete or unrecognized.');
@@ -241,11 +272,20 @@ export class MoodleClient {
         if(!Number.isSafeInteger(event?.id) || seen.has(event.id))fail('PARSER_ERROR','University calendar pagination contained invalid or repeated records.');
         seen.add(event.id);events.push(event);
       }
-      if(data.events.length<50)return events;
+      if (data.events.length<50) {
+        if (coverage) coverage.afterEventId=undefined;
+        return events;
+      }
       const last=data.lastid;
       if(!Number.isSafeInteger(last) || last<=0 || last===aftereventid)fail('PARSER_ERROR','University calendar pagination did not advance.');
       aftereventid=last;
     }
-    return fail('PARSER_ERROR','University calendar exceeded the safe request limit. No records were changed.');
+    if (coverage) {
+      coverage.partial = true;
+      coverage.afterEventId = aftereventid;
+      coverage.from = timesortfrom;
+      return events;
+    }
+    return fail('PARSER_ERROR','University calendar exceeded the safe request limit.');
   }
 }

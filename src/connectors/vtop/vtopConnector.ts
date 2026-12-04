@@ -1,3 +1,4 @@
+import {retryAfterAt} from '../retryAfter.js';
 
 import {
   ISourceConnector,
@@ -26,7 +27,7 @@ const vtopPages = {
 } as const;
 
 class VtopRequestError extends Error {
-  constructor(readonly code: ConnectorErrorCode, message: string, readonly status?: number) {
+  constructor(readonly code: ConnectorErrorCode, message: string, readonly status?: number, readonly retryAfterAt?: number) {
     super(message);
   }
 }
@@ -38,11 +39,6 @@ function needsVtopLogin({statusCode, headers, body}: Awaited<ReturnType<typeof m
     isVtopLoginMarkup(body);
 }
 
-// UniCC config.json and Main.tsx select the penultimate configured semester.
-// This is a candidate only: the authenticated personal timetable is required.
-export const UNICC_DEFAULT_SEMESTER = 'CH20262705';
-const UNICC_DEFAULT_SEMESTER_LABEL = 'Winter Semester 2026-27';
-
 export class VtopConnector implements ISourceConnector<RawExamItem> {
   public readonly id = 'vtop';
   public readonly displayName = 'VTOP Student Academic Portal';
@@ -52,8 +48,12 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   private lastAttemptAt: string | undefined;
   private lastSuccessfulSyncAt: string | undefined;
   private lastErrorMessage: string | undefined;
+  private lastErrorCode?: ConnectorErrorCode;
+  private deadlineAt?: number;
+  private retryAfterAt?: number;
   private lastItemsDetected = 0;
   private verifiedSession = false;
+  private authenticated = false;
   private authExpired = false;
   private semesters: Array<{id: string; label: string}> = [];
   private semesterId: string | undefined;
@@ -66,14 +66,16 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
   constructor() {}
 
-  public setSession(session: SourceAuthSession, preserveVerifiedTimetable = false): void {
+  public setSession(session: SourceAuthSession, preserveVerifiedTimetable = false, authenticated = false): void {
     this.verifiedSession = false;
+    this.authenticated = authenticated;
     if (!preserveVerifiedTimetable) {
       this.timetableVerified = false; this.registrations = []; this.semesterId = undefined;
       this.semesters = []; this.preferredSemesterId = undefined;
     }
     this.authExpired = false;
     this.lastErrorMessage = undefined;
+    this.lastErrorCode = undefined;
     this.session = {
       ...session,
       source: 'vtop',
@@ -83,6 +85,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
   public clearSession(): void {
     this.session = undefined;
+    this.authenticated = false;
     this.authExpired = false;
     this.parserDiagnostic = undefined;
     this.verifiedSession = false;
@@ -95,6 +98,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     this.timetableVerified = false;
     this.lastSuccessfulSyncAt = undefined;
     this.lastErrorMessage = undefined;
+    this.lastErrorCode = undefined;
   }
 
   public getSession(): SourceAuthSession | undefined {
@@ -103,7 +107,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
   public exportState() {
     return {session:this.getSession(), report:this.getStatusReport(), registrations:this.registrations,
-      preferredSemesterId:this.preferredSemesterId, verifiedSession:this.verifiedSession, timetableVerified:this.timetableVerified};
+      preferredSemesterId:this.preferredSemesterId, authenticated:this.authenticated, verifiedSession:this.verifiedSession, timetableVerified:this.timetableVerified};
   }
 
   public restoreState(state: ReturnType<VtopConnector['exportState']>) {
@@ -112,7 +116,10 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     this.timetableVerified = state.timetableVerified === true;
     this.preferredSemesterId = state.preferredSemesterId;
     this.verifiedSession = state.verifiedSession;
+    this.authenticated = state.authenticated ?? state.verifiedSession;
     const report = state.report;
+    this.lastErrorCode = report.lastErrorCode;
+    this.retryAfterAt = report.retryAfterAt;
     this.authExpired = report.status === 'auth_required';
     this.semesterId = report.semesterId;
     this.semesters = report.semesters ?? [];
@@ -128,27 +135,88 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     return { semesterId: this.semesterId, registrations: this.registrations.map(row => ({...row})) };
   }
 
-  private async refreshAuthenticatedPage(state:SourceAuthSession, timeoutMs:number) {
-    // The authenticated landing page is /open/page (also used by UniCC).
-    // /content is not a reliable independent authentication test on every VTOP version.
-    let response = await makeHttpsRequest('/vtop/open/page', {
-      headers:{Cookie:state.cookies!,Referer:`https://${this.host}/vtop/open/page`},timeoutMs,
-    });
-    if(this.session!==state)throw new VtopRequestError('AUTH_EXPIRED','VTOP connection changed during sync.');
-    if ([404,405].includes(response.statusCode)) {
-      state.cookies=mergeCookies(state.cookies!.split(/;\s*/),response.headers['set-cookie']).join('; ');
-      response=await makeHttpsRequest('/vtop/content',{
-        headers:{Cookie:state.cookies,Referer:`https://${this.host}/vtop/open/page`},timeoutMs,
-      });
+  private requestTimeout(timeoutMs: number) {
+    if (this.retryAfterAt && this.retryAfterAt > Date.now()) throw new VtopRequestError('RATE_LIMITED','VTOP is limiting requests. Wait before trying again.',429,this.retryAfterAt);
+    const remaining = this.deadlineAt === undefined ? timeoutMs : this.deadlineAt - Date.now();
+    if (remaining <= 0) throw new VtopRequestError('NETWORK_TIMEOUT', 'VTOP synchronization timed out.');
+    return Math.min(timeoutMs, remaining);
+  }
+
+  private async refreshAuthenticatedPage(state: SourceAuthSession, timeoutMs: number) {
+    let response: Awaited<ReturnType<typeof makeHttpsRequest>>;
+    for (const path of ['/vtop/open/page', '/vtop/content']) {
+      let target = new URL(path,`https://${this.host}`);
+      for (let redirects = 0;; redirects++) {
+        try {
+          response = await makeHttpsRequest(target.href, {
+            headers: {Cookie:state.cookies!, Referer:`https://${this.host}/vtop/open/page`},
+            timeoutMs: this.requestTimeout(timeoutMs),
+          });
+        } catch (error) {
+          throw this.transportFailure(error, 'authenticated page');
+        }
+        if (![301,302,303,307,308].includes(response.statusCode) || needsVtopLogin(response) ||
+            typeof response.headers.location !== 'string' || redirects >= 3) break;
+        this.applyResponseCookies(state,response);
+        const next = new URL(response.headers.location,target);
+        if (next.origin !== target.origin || next.username || next.password) {
+          throw new VtopRequestError('ACCESS_DENIED','VTOP requested a redirect outside its university host.');
+        }
+        target = next;
+      }
+      this.applyResponseCookies(state, response);
+      if (needsVtopLogin(response)) {
+        throw new VtopRequestError('AUTH_EXPIRED', 'Your VTOP session expired. Reconnect VTOP to update your exams.');
+      }
+      if ([404,405].includes(response.statusCode)) continue;
+      this.assertResponseStatus(response.statusCode,'authenticated page',response.headers['retry-after']);
+      const csrf = inputValue(response.body, ['_csrf']);
+      const identity = extractAuthorizedIDX(response.body);
+      if (identity && identity !== state.authorizedId) {
+        throw new VtopRequestError('AUTH_EXPIRED', 'VTOP returned a different session identity. Reconnect VTOP.');
+      }
+      if (identity && csrf) {
+        state.csrfToken = csrf;
+        this.authenticated = true;
+        return response.body;
+      }
+      break;
     }
-    if (this.session!==state) throw new VtopRequestError('AUTH_EXPIRED','VTOP connection changed during sync.');
-    if (needsVtopLogin(response)) throw new VtopRequestError('AUTH_EXPIRED','Your VTOP session expired. Reconnect VTOP to update your exams.');
-    const csrf=inputValue(response.body,['_csrf']);
-    if(response.statusCode!==200 || !csrf || extractAuthorizedIDX(response.body)!==state.authorizedId)
-      throw new VtopRequestError('INVALID_CONFIG','VTOP could not refresh the authenticated page. Saved data was kept.',response.statusCode);
-    state.cookies=mergeCookies(state.cookies!.split(/;\s*/),response.headers['set-cookie']).join('; ');
-    state.csrfToken=csrf;
-    return response.body;
+    throw new VtopRequestError('SESSION_UNVERIFIED', 'CATlas could not verify the VTOP session. Reconnect VTOP to try again.');
+  }
+
+  private applyResponseCookies(state: SourceAuthSession, response: Awaited<ReturnType<typeof makeHttpsRequest>>) {
+    if (this.session !== state) throw new VtopRequestError('AUTH_EXPIRED', 'The VTOP connection changed during sync.');
+    state.cookies = mergeCookies(state.cookies?.split(/;\s*/).filter(Boolean) ?? [], response.headers['set-cookie']).join('; ');
+  }
+
+  private assertResponseStatus(status: number, page: string, retryAfter?: string | string[]) {
+    if (status >= 200 && status < 300) return;
+    if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'vtop_request_failed', page, status}));
+    const code = status === 403 ? 'ACCESS_DENIED' : status === 404 || status === 405 ? 'ENDPOINT_UNAVAILABLE'
+      : status === 429 ? 'RATE_LIMITED' : status === 408 ? 'NETWORK_TIMEOUT'
+      : status >= 500 ? 'UPSTREAM_5XX' : 'SESSION_UNVERIFIED';
+    const message = code === 'ACCESS_DENIED' ? 'VTOP denied access to this page.'
+      : code === 'ENDPOINT_UNAVAILABLE' ? 'This VTOP page is temporarily unavailable.'
+      : code === 'RATE_LIMITED' ? 'VTOP is limiting requests. Wait before trying again.'
+      : code === 'SESSION_UNVERIFIED' ? 'CATlas could not verify the VTOP session. Reconnect VTOP to try again.'
+      : 'VTOP is temporarily unavailable. Saved academic data is still available.';
+    throw new VtopRequestError(code,message,status,status===429 ? retryAfterAt(retryAfter) : undefined);
+  }
+
+  private transportFailure(error: unknown, page: string) {
+    if (error instanceof VtopRequestError) return error;
+    const code = (error as NodeJS.ErrnoException)?.code || '';
+    const message = error instanceof Error ? error.message : '';
+    const failure = /CERT|TLS|SSL/.test(code) ? 'TLS_FAILURE'
+      : code === 'ETIMEDOUT' || /timed out/.test(message) ? 'NETWORK_TIMEOUT'
+      : message === 'UPSTREAM_RESPONSE_TOO_LARGE' ? 'PARSER_ERROR' : 'UPSTREAM_5XX';
+    if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'vtop_request_failed', page, failure}));
+    const explanation = failure === 'TLS_FAILURE' ? 'CATlas could not verify the VTOP HTTPS certificate.'
+      : failure === 'NETWORK_TIMEOUT' ? 'VTOP did not respond in time.'
+      : failure === 'PARSER_ERROR' ? 'The VTOP response exceeded the size limit.'
+      : 'VTOP could not be reached. Saved academic data is still available.';
+    return new VtopRequestError(failure, explanation);
   }
 
   private async retryMenuOn404(path: keyof typeof vtopPages,state:SourceAuthSession,body:string,timeoutMs:number) {
@@ -160,8 +228,13 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     }
   }
 
-  public async fetchPortalAccount(source:'lms'|'vitol',choice?:{label:string;host:string}) {
-    return this.withPortalCredentials(source,html=>parsePortalAccount(html,source,this.semesters.find(s=>s.id===this.semesterId)?.label,choice));
+  public async fetchPortalAccount(source:'lms'|'vitol',choice?:{label:string;host:string}, cache?: { page?: Promise<string>; deadlineAt: number }) {
+    const semesterLabel = this.semesters.find(s=>s.id===this.semesterId)?.label;
+    if (cache) {
+      cache.page ??= this.withPortalCredentials(source, html=>html, cache.deadlineAt);
+      return parsePortalAccount(await cache.page,source,semesterLabel,choice);
+    }
+    return this.withPortalCredentials(source,html=>parsePortalAccount(html,source,semesterLabel,choice));
   }
 
   public async fetchPortalAccountOptions(source:'lms'|'vitol') {
@@ -172,12 +245,13 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     return this.withPortalCredentials('microsoft',readMicrosoftEmail);
   }
 
-  private async withPortalCredentials<T>(source:'lms'|'vitol'|'microsoft',select:(html:string)=>T):Promise<T> {
+  private async withPortalCredentials<T>(source:'lms'|'vitol'|'microsoft',select:(html:string)=>T, deadlineAt?: number):Promise<T> {
     const state=this.session;
     if(!state?.cookies || !state.csrfToken || !state.authorizedId || this.authExpired ||
       (state.expiresAt && Date.parse(state.expiresAt) <= Date.now())) throw new PortalCredentialError('AUTH_EXPIRED','Sign in to VTOP to read your private portal credentials.');
     if(this.syncing)throw new PortalCredentialError('RATE_LIMITED','A VTOP request is already running. Wait for it to finish.');
     this.syncing=true;
+    this.deadlineAt=deadlineAt;
     try{
       const html=await this.retryMenuOn404('/vtop/proctor/viewStudentCredentials',state,new URLSearchParams({_csrf:state.csrfToken,authorizedID:state.authorizedId,verifyMenu:'true',nocache:Date.now().toString()}).toString(),10000);
       if(this.session!==state)throw new PortalCredentialError('AUTH_EXPIRED','VTOP was disconnected during credentials retrieval.');
@@ -189,10 +263,15 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
           this.authExpired = true;
           this.session = undefined;
         }
-        throw new PortalCredentialError(error.code, error.message);
+        if (this.session === state || this.authExpired) {
+          this.lastErrorCode = error.code;
+          this.retryAfterAt = error.retryAfterAt;
+          this.lastErrorMessage = error.message;
+        }
+        throw new PortalCredentialError(error.code,error.message,error.retryAfterAt);
       }
       throw new PortalCredentialError('PARSER_ERROR', 'VTOP could not read the private credentials page. Try syncing again.');
-    }finally{this.syncing=false;}
+    }finally{this.deadlineAt=undefined;this.syncing=false;}
   }
 
   public getStatusReport(): SourceStatusReport {
@@ -202,7 +281,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
     if (isConfigured) {
       connectionMethod = 'attended_session';
-      status = this.lastErrorMessage ? 'degraded' : this.verifiedSession ? 'live_synced' : 'connected';
+      status = this.lastErrorMessage ? 'degraded' : this.verifiedSession ? 'live_synced' : this.authenticated ? 'connected' : 'degraded';
     } else {
       connectionMethod = 'unconfigured';
       status = 'unconfigured';
@@ -212,7 +291,6 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     return {
       registeredClassCount: new Set(this.registrations.map(r=>r.classId)).size,
       registrationVerified: !!this.getVerifiedTimetable(),
-      parserDiagnostic: this.parserDiagnostic,
       semesterId: this.semesterId,
       semesters: this.semesters.map(s => ({...s})),
       seatingCount: this.seatingCount,
@@ -225,6 +303,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       lastAttemptAt: this.lastAttemptAt,
       lastSuccessfulSyncAt: this.lastSuccessfulSyncAt,
       lastErrorMessage: this.lastErrorMessage,
+      lastErrorCode: this.lastErrorCode,
+      retryAfterAt: this.retryAfterAt,
       itemsDetected: this.lastItemsDetected,
     };
   }
@@ -254,6 +334,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     const state = this.session;
     // A transient refresh failure must not destroy the last verified timetable.
     this.syncing = true;
+    this.deadlineAt = options.deadlineAt;
     // Requests are sequential within each user's upstream session.
     try {
       if (this.session.expiresAt && Date.parse(this.session.expiresAt) <= Date.now()) throw new Error('AUTH_EXPIRED');
@@ -262,15 +343,17 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       const csrf = this.session.csrfToken || '';
       const timeout=options.timeoutMs||10000;
       let html:string;
-      if(options.directSemesterId){
-        try{html=await this.fetchDirectSchedule(state,options.directSemesterId,timeout);}
+      const directSemester = options.directSemesterId ?? options.semesterId ?? this.preferredSemesterId;
+      if (directSemester) {
+        try{html=await this.fetchDirectSchedule(state,directSemester,timeout);}
         catch(error){
           if(this.session!==state || !(error instanceof Error) ||
             !/^(?:PERSONAL_TIMETABLE_UNRECOGNIZED|SEMESTER_UNAVAILABLE: unknown semester candidate)$/.test(error.message))throw error;
           // The reference configuration is only a candidate; discover the student's actual semester.
-          html=await this.fetchLiveExamSchedule(state.cookies!,state.authorizedId!,state.csrfToken!,options.semesterId,timeout);
+          html=await this.fetchLiveExamSchedule(state.cookies!,state.authorizedId!,state.csrfToken!,options.semesterId ?? this.preferredSemesterId,timeout);
         }
       }else html=await this.fetchLiveExamSchedule(state.cookies!,authorizedID,csrf,options.semesterId,timeout);
+      if (options.semesterId && this.semesterId === options.semesterId) this.preferredSemesterId = options.semesterId;
       const parseResult = VtopParser.parseExamHtml(html);
       this.parserDiagnostic = VtopParser.inspectStructure(html);
 
@@ -293,8 +376,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         };
       }
 
-      if (!parseResult.success || parseResult.isPartial) {
-        console.warn('[VTOP schedule structure]', JSON.stringify(this.parserDiagnostic));
+      if (!parseResult.success) {
+        if (process.env.VERCEL === '1') console.warn('[VTOP schedule structure]', JSON.stringify(this.parserDiagnostic));
+        this.lastErrorCode = 'PARSER_ERROR';
         this.lastErrorMessage = 'VTOP returned an unrecognized exam schedule response. No data was changed.';
         return {
           source: 'vtop', success: false, items: [], normalizedEvents: [], isPartial: true,
@@ -305,8 +389,10 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
       // University exam menus may list global semesters. Never import a row merely
       // because it shares a semester or course prefix with the student's degree.
-      const verifiedExams=parseResult.exams.filter(exam=>this.registrations.some(registration=>
-        registration.classId===exam.classId && registration.courseCode===exam.courseCode));
+      const verifiedExams=parseResult.exams.flatMap(exam=>{
+        const registration=this.registrations.find(row=>row.classId===exam.classId && row.courseCode===exam.courseCode);
+        return registration ? [{...exam,faculty:registration.faculty,slot:exam.slot ?? registration.slot}] : [];
+      });
       if(parseResult.exams.length && !verifiedExams.length)throw new Error('PERSONAL_REGISTRATION_MISMATCH');
       if(verifiedExams.length!==parseResult.exams.length){parseResult.exams=verifiedExams;parseResult.isPartial=true;}
 
@@ -315,6 +401,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         this.verifiedSession = true;
         this.lastSuccessfulSyncAt = new Date().toISOString();
         this.lastErrorMessage = undefined;
+        this.lastErrorCode = undefined;
         this.lastItemsDetected = 0;
         this.seatingCount = 0;
 
@@ -334,7 +421,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       }
 
       // Live sync successful with real exams found!
-      this.verifiedSession = !parseResult.isPartial;
+      this.verifiedSession = true;
+      this.lastErrorCode = undefined;
       if (!parseResult.isPartial) this.lastSuccessfulSyncAt = new Date().toISOString();
       this.lastErrorMessage = parseResult.isPartial ? 'Some examination rows could not be verified; previous records were retained.' : undefined;
       this.lastItemsDetected = parseResult.exams.length;
@@ -369,7 +457,10 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       let classification: ConnectorErrorCode = 'PARSER_ERROR';
       if (err instanceof VtopRequestError) classification = err.code;
       else if (errStr === 'AUTH_EXPIRED') classification = 'AUTH_EXPIRED';
-      else if (/INVALID_CONFIG|SEMESTER_UNAVAILABLE/.test(errStr)) classification = 'INVALID_CONFIG';
+      else if (/SEMESTER_UNAVAILABLE/.test(errStr)) classification = 'SEMESTER_UNVERIFIED';
+      else if (/INVALID_CONFIG/.test(errStr)) classification = 'SESSION_UNVERIFIED';
+      this.lastErrorCode = classification;
+      if (err instanceof VtopRequestError) this.retryAfterAt = err.retryAfterAt;
 
       if (classification === 'AUTH_EXPIRED' && this.session === state) {
         this.authExpired = true;
@@ -396,13 +487,14 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         fetchedAt: now,
       };
     } finally {
+      this.deadlineAt = undefined;
       this.syncing = false;
     }
   }
 
   /** UniCC's direct timetable + exam requests, without prerequisite menu POSTs. */
   private async fetchDirectSchedule(state:SourceAuthSession,id:string,timeoutMs:number):Promise<string> {
-    if(id!==UNICC_DEFAULT_SEMESTER && !this.semesters.some(option=>option.id===id) && this.getVerifiedTimetable()?.semesterId!==id)
+    if(!this.semesters.some(option=>option.id===id) && this.getVerifiedTimetable()?.semesterId!==id)
       throw new Error('SEMESTER_UNAVAILABLE: unknown semester candidate');
     const authorizedID=state.authorizedId!;
     const timetableBody=new URLSearchParams({authorizedID,semesterSubId:id,_csrf:state.csrfToken!,x:Date.now().toString()}).toString();
@@ -411,7 +503,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if(!registrations.length||this.session!==state)throw new Error('PERSONAL_TIMETABLE_UNRECOGNIZED');
     // The candidate is personal only after successful timetable retrieval.
     this.semesterId=id;this.registrations=registrations;this.timetableVerified=true;
-    if(!this.semesters.some(option=>option.id===id))this.semesters.push({id,label:id===UNICC_DEFAULT_SEMESTER?UNICC_DEFAULT_SEMESTER_LABEL:id});
+    if(!this.semesters.some(option=>option.id===id))this.semesters.push({id,label:id});
     const body=new URLSearchParams({authorizedID,semesterSubId:id,_csrf:state.csrfToken!}).toString();
     return this.retryMenuOn404('/vtop/examinations/doSearchExamScheduleForStudent',state,body,timeoutMs);
   }
@@ -587,49 +679,23 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     let response: Awaited<ReturnType<typeof makeHttpsRequest>>;
     try {
       response = await makeHttpsRequest(pathUrl, {
-        method: 'POST', timeoutMs,
+        method: 'POST', timeoutMs: this.requestTimeout(timeoutMs),
         headers: {Cookie: cookies, 'Content-Type': 'application/x-www-form-urlencoded', Referer: `https://${this.host}/vtop/open/page`},
       }, body);
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException)?.code;
-      const message = error instanceof Error ? error.message : '';
-      const failure = /CERT|TLS|SSL/.test(code || '') ? 'tls'
-        : code === 'ETIMEDOUT' || /timed out/.test(message) ? 'timeout'
-        : code === 'ECONNRESET' || message === 'UPSTREAM_RESPONSE_ABORTED' ? 'connection_closed'
-        : message === 'UPSTREAM_RESPONSE_TOO_LARGE' ? 'response_too_large' : 'connection_failed';
-      if (process.env.VERCEL === '1') console.info(JSON.stringify({event: 'vtop_request_failed', page, failure}));
-      if (failure === 'tls') {
-        throw new VtopRequestError('INVALID_CONFIG', `CATlas could not verify VTOP’s HTTPS certificate while loading the ${page}.`);
-      }
-      if (failure === 'timeout') {
-        throw new VtopRequestError('NETWORK_TIMEOUT', `VTOP timed out while loading the ${page}. Try syncing again.`);
-      }
-      if (failure === 'response_too_large') {
-        throw new VtopRequestError('PARSER_ERROR', `VTOP’s response for the ${page} exceeded the size limit.`);
-      }
-      const reason = failure === 'connection_closed' ? 'closed the connection' : 'could not be reached';
-      throw new VtopRequestError('UPSTREAM_5XX', `VTOP ${reason} while loading the ${page}. Try syncing again.`);
+      throw this.transportFailure(error, page);
     }
 
-    if (this.session !== state) {
-      throw new VtopRequestError('AUTH_EXPIRED', 'The VTOP connection changed during sync. Sign in to VTOP again.');
-    }
-    const status = response.statusCode;
+    if (state) this.applyResponseCookies(state, response);
     if (needsVtopLogin(response)) {
-      throw new VtopRequestError('AUTH_EXPIRED', 'Your VTOP session expired or requires sign-in. Sign in to VTOP again.');
+      throw new VtopRequestError('AUTH_EXPIRED', 'Your VTOP session expired. Sign in to VTOP again.');
     }
-    if (status < 200 || status >= 300) {
-      if (process.env.VERCEL === '1') console.info(JSON.stringify({event: 'vtop_request_failed', page, status}));
-      const code = status === 429 ? 'RATE_LIMITED' : status === 408 ? 'NETWORK_TIMEOUT' : status >= 500 ? 'UPSTREAM_5XX' : 'INVALID_CONFIG';
-      const action = status === 404 ? 'This portal menu is unavailable. Try syncing later.'
-        : status === 403 ? 'Sign in to VTOP again, then retry.'
-        : status === 429 || status >= 500 || status === 408 ? 'Try syncing again later.' : '';
-      throw new VtopRequestError(code, `VTOP returned HTTP ${status} for the ${page}.${action ? ' ' + action : ''}`,status);
-    }
+    this.assertResponseStatus(response.statusCode,page,response.headers['retry-after']);
     if (state) {
-      const returnedId=extractAuthorizedIDX(response.body);
-      if(returnedId && returnedId!==state.authorizedId)throw new VtopRequestError('AUTH_EXPIRED','VTOP returned a different session identity. Reconnect VTOP.');
-      state.cookies = mergeCookies(cookies.split(/;\s*/), response.headers['set-cookie']).join('; ');
+      const returnedId = extractAuthorizedIDX(response.body);
+      if (returnedId && returnedId !== state.authorizedId) {
+        throw new VtopRequestError('AUTH_EXPIRED','VTOP returned a different session identity. Reconnect VTOP.');
+      }
       state.csrfToken = inputValue(response.body, ['_csrf']) || state.csrfToken;
     }
     return response.body;

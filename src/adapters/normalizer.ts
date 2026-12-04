@@ -10,6 +10,7 @@ export interface RawExamItem {
   courseTitle?: string;
   classId?: string;
   slot?: string;
+  faculty?: string;
   examDate?: string;
   examTime?: string;
   examEndTime?: string;
@@ -108,6 +109,7 @@ export class EventNormalizer {
       courseTitle: raw.courseTitle,
       classId,
       slot: raw.slot,
+      faculty: raw.faculty,
       semesterId: raw.semesterId,
       examSession: raw.examSession,
       startsOn,

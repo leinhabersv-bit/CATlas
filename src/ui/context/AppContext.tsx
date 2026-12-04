@@ -16,7 +16,7 @@ import {
 
 import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../domain/classrooms.js';
 
-type SyncJobView = {id:string; source:string; status:string; message?:string};
+type SyncJobView = {id:string; source:string; status:string; message?:string; results?:import('../../connectors/syncResult.js').SourceSyncResults};
 type DailySyncPreference = {available:boolean; enabled:boolean};
 type VtopChallengeResult = {success:boolean;sessionId?:string;captchaImage?:string;error?:string;interactiveChallenge?:boolean};
 type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean};
@@ -215,7 +215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDailySyncPreference(data.dailySync);
     } catch {
       if (!isCurrent()) return;
-      setIsOffline(!navigator.onLine);
+      setIsOffline(true);
       if (navigator.onLine) setFeedbackMessage({text:'CATlas is temporarily unavailable. Your last verified data is kept.',type:'warning'});
       const saved = readOfflineSchedule();
       if (!saved) return;
@@ -275,10 +275,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         finishedJob.current = watchedJob;
         setSyncJob(null);
         setFeedbackMessage({
-          text:job.status === 'succeeded'
-            ? job.source === 'all' ? 'All sources synced.' : `${job.source.toUpperCase()} synced.`
-            : job.message || 'Sync could not be completed.',
-          type:job.status === 'succeeded' ? 'success' : 'warning',
+          text:job.message || (job.status === 'succeeded' ? job.source === 'all' ? 'All sources synced.' : `${job.source.toUpperCase()} synced.` : 'Sync could not be completed.'),
+          type:job.status === 'succeeded' && !Object.values(job.results ?? {}).some(result=>result.state!=='synchronized' && result.state!=='verified_empty') ? 'success' : 'warning',
         });
         void refreshData();
       } catch {
@@ -339,7 +337,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (data.success) {
         setFeedbackMessage({
-          text: source === 'all' ? 'All sources synced.' : `${source.toUpperCase()} synced.`,
+          text: data.message || (source === 'all' ? 'All sources synced.' : `${source.toUpperCase()} synced.`),
           type: 'success',
         });
         if (data.statusReports) setSourceReports(data.statusReports);
@@ -421,11 +419,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const requestVtopChallenge = async ():Promise<VtopChallengeResult> => {
-    const failure = 'Could not prepare secure VTOP sign-in. Try again.';
+    const failure = 'Could not load the VTOP CAPTCHA. Try again.';
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         const res = await fetch('/api/v1/login/challenge', {
-          cache: 'no-store', headers: {Accept: 'application/json'},
+          cache: 'no-store', headers: {Accept: 'application/json'}, signal:AbortSignal.timeout(30_000),
         });
         const data = await res.json().catch(() => null);
         if (res.ok && data?.success === true && typeof data.sessionId === 'string' &&
@@ -438,7 +436,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           data?.error === 'UPSTREAM_RESPONSE_UNEXPECTED')) continue;
         return {
           success: false,
-          interactiveChallenge: data?.error === 'VTOP_INTERACTIVE_CHALLENGE',
+          interactiveChallenge: data?.error === 'VTOP_INTERACTIVE_CHALLENGE' || res.headers?.get('cf-mitigated') === 'challenge',
           error: typeof data?.message === 'string' ? data.message : failure,
         };
       }
@@ -461,15 +459,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const loginVtop = async (params: VtopLoginFields) => {
     try {
-      authEpoch.current++;
+      const epoch = ++authEpoch.current;
       setIsLoading(true);
       setFeedbackMessage(null);
       const res = await fetch('/api/v1/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({...params, deferSync:true}),
+        signal:AbortSignal.timeout(55_000),
       });
       const data = await res.json().catch(() => null);
+      if (epoch !== authEpoch.current) return {success:false,error:'SESSION_CHANGED',message:'Your CATlas session changed. Start sign-in again.'};
       if (res.ok && data?.success === true && typeof data.user?.studentId === 'string') {
         const authedId = data.user.studentId;
         const saved = readOfflineSchedule();

@@ -36,17 +36,17 @@ try {
   const challenge=await req('/api/v1/login/challenge');assert.equal(challenge.status,200);const c=await challenge.json();const challengeCookie=cookieFrom(challenge,'catalyst_login');assert(challengeCookie);assert.equal(c.success,true);
   const credentials={sessionId:c.sessionId,username:'STUDENT_A',password:'fictional password',captchaStr:'MANUAL'};
   assert.equal((await req('/api/v1/login',undefined,post(credentials))).status,403);
-  replies.push({status:302,headers:{location:'/vtop/open/page','set-cookie':['JSESSIONID=private-vtop']}},{body:protectedPage},{body:protectedPage},{body:menu},{body:menu},{body:tt},{body:exam});
-  const login=await req('/api/v1/login',challengeCookie,post(credentials));const auth=await login.json();assert.equal(login.status,200,JSON.stringify(auth));assert.equal(auth.protectedResourceVerified,true);assert.equal(auth.syncSuccess,true);const cookie=cookieFrom(login,'catalyst_session');assert(cookie);assert(!JSON.stringify(auth).match(/private-upstream-id|private-csrf|private-vtop|fictional password/));
+  replies.push({status:302,headers:{location:'/vtop/open/page','set-cookie':['JSESSIONID=private-vtop']}},{body:protectedPage},{body:menu},{body:menu},{body:tt},{body:menu},{body:exam});
+  const login=await req('/api/v1/login',challengeCookie,post(credentials));const auth=await login.json();assert.equal(login.status,200,JSON.stringify(auth));assert.equal(auth.protectedResourceVerified,true);assert.equal(auth.syncSuccess,true,JSON.stringify({syncError:auth.syncError,message:auth.message,paths:requests.map(r=>r.options.path)}));const cookie=cookieFrom(login,'catalyst_session');assert(cookie);assert(!JSON.stringify(auth).match(/private-upstream-id|private-csrf|private-vtop|fictional password/));
   const timetable=await (await req('/api/v1/timetable',cookie)).json();assert.equal(timetable.semesterId,semester);assert.equal(timetable.registrations.length,1);
   repository.saveEvent(EventNormalizer.normalizeExam({courseCode:'TEST1001',classId:'CH0001',examDate:'2099-12-12',semesterId:semester},'STUDENT_B'));
   const exams=await req('/api/v1/exams?studentId=STUDENT_B',cookie);const body=await exams.json();assert.equal(exams.headers.get('cache-control'),'no-store');assert.equal(body.count,1);assert.equal(body.events[0].ownerUserId,'STUDENT_A');
   assert.equal((await req('/api/v1/sync',cookie,{...post({source:'lms'}),headers:{'Content-Type':'application/json',Origin:'https://foreign.example'}})).status,403);
-  // Exam menu failure still allows verified timetable; failed timetable refresh blocks new imports.
+  // Exam menu failure still allows verified timetable; failed timetable refresh preserves the previous verified snapshot.
   replies.push({body:menu},{status:503},{body:tt});
   const connector=new VtopConnector();connector.setSession({source:'vtop',cookies:'JSESSIONID=fictional',csrfToken:'fictional',authorizedId:'fictional',createdAt:new Date().toISOString()});
   const failed=await connector.sync({studentId:'TEST'});assert.equal(failed.success,false);assert.equal(connector.getVerifiedTimetable()?.semesterId,semester);
-  replies.push({status:503});await connector.sync({studentId:'TEST'});assert.equal(connector.getVerifiedTimetable(),undefined);
+  replies.push({status:503});await connector.sync({studentId:'TEST'});assert.equal(connector.getVerifiedTimetable()?.semesterId,semester);
   // Use mock Moodle session and calendar transport; production connector and route remain real.
   const session=[...appSessions.values()].find(s=>s.user.studentId==='STUDENT_A');
   for(const source of ['lms','vitol'])session.connectors[source].setSession({source,cookies:'MoodleSession=fictional',csrfToken:'fictional',authorizedId:'42',createdAt:new Date().toISOString()});
@@ -56,7 +56,7 @@ try {
   MoodleClient.prototype.calendar=async function(){return this.host.startsWith('vitol')?[{...assignment,component:'mod_quiz',eventtype:'close',action:{url:`https://${this.host}/mod/quiz/view.php?id=25`}}]:[assignment,{...assignment,id:2,course:{id:8,shortname:'TEST1001'}}];};
   MoodleClient.prototype.activity=async()=>({courseId:7,courseName:'TEST1001',title:'Synthetic quiz',deadline:'2100-01-01T00:00:00.000Z',isCompleted:true});
   for(const [source,path] of [['lms','assignments'],['vitol','quizzes']]){
-    const r=await req('/api/v1/sync',cookie,post({source}));assert([200,502].includes(r.status));const out=await (await req('/api/v1/'+path,cookie)).json();assert.equal(out.count,1,JSON.stringify(out));assert.equal(out.events[0].classId,'CH0001');assert.equal(out.events[0].semesterId,semester);assert.equal(out.events[0].ownerUserId,'STUDENT_A');
+    const r=await req('/api/v1/sync',cookie,post({source}));assert([200,502].includes(r.status));const out=await (await req('/api/v1/'+path,cookie)).json();assert.equal(out.count,source==='lms'?2:1,JSON.stringify(out));const matched=out.events.find(event=>event.semesterId===semester);assert.equal(matched?.classId,'CH0001');assert.equal(matched?.ownerUserId,'STUDENT_A');if(source==='lms')assert.equal(out.events.find(event=>!event.semesterId)?.semesterVerification,'unverified');
   }
   assert.equal(replies.length,0);assert(requests.every(r=>r.options.hostname==='vtopcc.vit.ac.in'&&r.options.rejectUnauthorized===true));
   const logout=await req('/api/v1/logout',cookie,post({}));assert.equal(logout.status,200);assert.equal((await req('/api/v1/exams',cookie)).status,401);

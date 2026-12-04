@@ -54,7 +54,8 @@ export type ClassroomAction =
   | { type: 'role'; roomId: string; memberId: string; role: 'moderator' | 'member' }
   | { type: 'add'; roomId: string; event: PlannerEventInput }
   | { type: 'edit'; roomId: string; eventId: string; revision: number; event: PlannerEventInput }
-  | { type: 'approve' | 'remove' | 'complete'; roomId: string; eventId: string }
+  | { type: 'approve' | 'remove'; roomId: string; eventId: string }
+  | { type: 'complete'; roomId: string; eventId: string; completed: boolean }
   | { type: 'personal-add'; event: PlannerEventInput }
   | { type: 'personal-edit'; eventId: string; revision: number; event: PlannerEventInput }
   | { type: 'personal-remove'; eventId: string };

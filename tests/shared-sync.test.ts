@@ -1,3 +1,4 @@
+import * as vtopCredentials from '../src/connectors/vtop/vtopPortalCredentials.js';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {PGlite} from '@electric-sql/pglite';
 import type {Pool} from 'pg';
@@ -134,7 +135,9 @@ describe('Shared PostgreSQL and queued sync',()=>{
     const alertState = await secondInstance.getRepository(leader.studentId);
     expect(alertState.plannerAlertsEnabled(leader.studentId)).toBe(true);
     expect(alertState.plannerReadIds(leader.studentId)).toEqual(new Set(['fixture-alert']));
-    await storage.classrooms.apply(member,{type:'complete',roomId,eventId:project.id});
+    const complete = {type:'complete',roomId,eventId:project.id,completed:true} as const;
+    await expect(storage.classrooms.apply(outsider,complete)).rejects.toMatchObject({status:404});
+    await Promise.all([storage.classrooms.apply(member,complete),secondInstance.classrooms.apply(member,complete)]);
     expect((await storage.classrooms.snapshot(member.studentId)).rooms[0]?.deadlines.find(item=>item.id===project.id)?.isCompleted).toBe(true);
     expect((await storage.classrooms.snapshot(leader.studentId)).rooms[0]?.deadlines.find(item=>item.id===project.id)?.isCompleted).toBe(false);
     expect((await storage.classrooms.snapshot(member.studentId)).personalEvents).toHaveLength(1);
@@ -233,7 +236,9 @@ describe('Shared PostgreSQL and queued sync',()=>{
     const workspace = await request('/api/workspace',session);
     expect(workspace.status).toBe(200);
     const workspaceData = await workspace.json();
-    expect(workspaceData.expiresAt).toBe(earlierExpiry);
+    expect(workspaceData.expiresAt).toBeGreaterThan(earlierExpiry);
+    expect(workspace.headers.getSetCookie()[0]).toContain('HttpOnly');
+    expect((await secondInstance.readWorkspace(key))?.expiresAt).toBe(workspaceData.expiresAt);
     expect(workspaceData.syncJob).toBeUndefined();
     const retry = await request('/api/sources/sync',session,post({source:'vtop'}));
     expect(retry.status).toBe(503);
@@ -291,7 +296,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect(deliver).toHaveBeenCalledOnce();
   });
 
-  it('queues all sources after a verified reconnect and blocks Sync All after disconnect',async()=>{
+  it('returns source-specific outcomes and still queues Sync All after VTOP disconnect',async()=>{
     await storage.putCaptcha('sync-all-attempt',{cookies:['fixture'],csrf:'csrf-fixture',createdAt:Date.now()},future());
     vi.spyOn(vtopAuth,'authenticateVtop').mockImplementation(async (id,_student,_pw,_captcha,take)=>{
       if (!await take?.(id)) return {success:false,error:'SESSION_EXPIRED'};
@@ -301,6 +306,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
       source:'vtop',success:true,items:[],normalizedEvents:[],isPartial:false,
       sourceStatus:'live_synced',connectionMethod:'attended_session',fetchedAt:new Date().toISOString(),
     });
+    vi.spyOn(VtopConnector.prototype,'fetchPortalAccount').mockRejectedValue(new vtopCredentials.PortalCredentialError('ENDPOINT_UNAVAILABLE','Synthetic credentials page unavailable.'));
     const response=await request('/api/sources/vtop/login','catalyst_login=sync-all-attempt',
       post({sessionId:'sync-all-attempt',username:'SAMPLE',password:'fictional-password',captchaStr:'MANUAL',syncAll:true}));
     expect(response.status).toBe(200);
@@ -309,13 +315,15 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect(syncJob).toMatchObject({source:'all',status:'queued'});
     await vi.waitFor(async()=>{
       const result=await request('/api/sources/sync/'+syncJob.id,cookie);
-      expect((await result.json()).job).toMatchObject({status:'failed',message:'Some sources synced. Check Sources for sync details.'});
+      expect((await result.json()).job).toMatchObject({status:'succeeded',results:{
+        vtop:{state:'verified_empty'}, lms:{state:'upstream_unavailable',dependency:'vtop'}, vitol:{state:'upstream_unavailable',dependency:'vtop'},
+      }});
     });
     const disconnected=await request('/api/sources/disconnect',cookie,post({source:'vtop'}));
     expect(disconnected.status).toBe(200);
     const attempt=await request('/api/sources/sync',cookie,post({source:'all'}));
-    expect(attempt.status).toBe(409);
-    expect(await attempt.json()).toMatchObject({error:'VTOP_CONNECTION_REQUIRED'});
+    expect(attempt.status).toBe(202);
+    expect(await attempt.json()).toMatchObject({job:{results:{vtop:{state:'queued'},lms:{state:'queued'},vitol:{state:'queued'}}}});
   });
 
   it('serves a dashboard burst from saved records while a worker waits for the portal',async()=>{
@@ -373,7 +381,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
     release();
     await vi.waitFor(async()=>{
       expect((await (await request('/api/sources/sync/'+id,cookie)).json()).job).toMatchObject({
-        status:'queued',message:'CATalystCC was temporarily unavailable. Retrying.',
+        status:'queued',message:'CATlas was temporarily unavailable. Retrying.',
       });
     });
     await vi.waitFor(async()=>{
@@ -394,12 +402,12 @@ describe('Shared PostgreSQL and queued sync',()=>{
     const cron = {headers:{Authorization:'Bearer synthetic-cron-secret'}};
     expect((await (await request('/api/internal/daily-sync',undefined,cron)).json()).queued).toBe(1);
     await vi.waitFor(async()=>{
-      const {rows} = await db.query<{status:string}>("SELECT status FROM catalyst_jobs WHERE daily_day IS NOT NULL");
-      expect(rows[0]?.status).toBe('auth_required'); // LMS and VITOL were disconnected.
+      const {rows} = await db.query<{status:string;results:unknown}>("SELECT status, results FROM catalyst_jobs WHERE daily_day IS NOT NULL");
+      expect(rows[0]).toMatchObject({status:'succeeded',results:{vtop:{state:'synchronized'},lms:{state:'not_connected'},vitol:{state:'not_connected'}}});
     },{timeout:4000});
     expect(sync).toHaveBeenCalledTimes(3);
     expect(accountLookup).not.toHaveBeenCalled();
     expect((await (await request('/api/internal/daily-sync',undefined,cron)).json()).queued).toBe(0);
     expect((await secondInstance.getRepository('STUDENT_TEST')).getAllEvents()).toHaveLength(1);
-  });
+  }, 15_000);
 });

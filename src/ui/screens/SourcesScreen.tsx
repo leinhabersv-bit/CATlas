@@ -18,6 +18,18 @@ import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 
+function sourceLabel(report?: import('../types.js').SourceStatusReport) {
+  if (report?.status === 'auth_required') return 'Sign-in required';
+  if (report?.lastErrorCode === 'SESSION_UNVERIFIED') return 'Session unverified';
+  if (report?.lastErrorCode === 'RATE_LIMITED') return 'Rate limited';
+  if (report?.lastErrorCode === 'ACCESS_DENIED') return 'Access denied';
+  if (report?.lastErrorCode === 'SEMESTER_UNVERIFIED') return 'Semester unverified';
+  if (report?.status === 'degraded') return 'Needs attention';
+  if (report?.status === 'live_synced') return 'Verified';
+  if (report?.status === 'connected') return 'Signed in';
+  return 'Not connected';
+}
+
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
   const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
@@ -65,7 +77,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     }catch{setVitolMessage('VITOL connection unavailable. Try again.');}
     finally{setVitolBusy(false);}
   };
-  const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required';
+  const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required' || sourceReports.vtop?.lastErrorCode === 'SESSION_UNVERIFIED';
   const canSyncVtop = !needsVtopReconnect && (sourceReports.vtop?.isConfigured ?? !!currentUser?.vtopConnected);
   const vtopSyncActive = syncJob && (syncJob.source === 'vtop' || syncJob.source === 'all');
   const vtopSyncLabel = syncJob?.status === 'running' ? 'Syncing VTOP…' : 'VTOP sync queued';
@@ -96,7 +108,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         <Button
           size="sm"
           variant="outline"
-          onClick={() => canSyncVtop || (sourceReports.vtop?.registrationVerified && (sourceReports.lms?.isConfigured||sourceReports.vitol?.isConfigured)) ? void syncSource('all') : onOpenVtop(true)}
+          onClick={() => canSyncVtop || sourceReports.lms?.isConfigured || sourceReports.vitol?.isConfigured ? void syncSource('all') : onOpenVtop(true)}
           disabled={isOffline || !!syncJob || syncInProgress}
           leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
         >
@@ -166,13 +178,13 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
             <span className="text-[10px] text-[var(--text-muted)] uppercase block">Connection</span>
             <strong className="text-sm text-[var(--text)]">
-              {canSyncVtop ? 'Connected' : 'Not Connected'}
+              {sourceLabel(sourceReports.vtop)}
             </strong>
           </div>
         </div>
 
         {!vtopSyncActive && (needsVtopReconnect ? <p role="status" className="workspace-note">
-          Your VTOP session expired. Reconnect here to update your exams. Your saved exams are still available.
+          Reconnect VTOP to update your exams. Your saved exams are still available.
         </p> : sourceReports.vtop?.lastErrorMessage && <p role="status" className="workspace-note">{sourceReports.vtop.lastErrorMessage}</p>)}
         {sourceReports.vtop?.registrationVerified && (
           <div className="text-xs text-[var(--ok)]">
@@ -251,7 +263,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
             <span className="text-[10px] text-[var(--text-muted)] uppercase block">Connection</span>
             <strong className="text-sm text-[var(--ink)]">
-              {sourceReports.lms?.connectionMethod === 'moodle_api' ? 'Connected' : (sourceReports.lms?.connectionMethod === 'attended_session' ? 'Connected' : 'Not Connected')}
+              {sourceLabel(sourceReports.lms)}
             </strong>
           </div>
         </div>
@@ -308,7 +320,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
             <span className="text-[10px] text-[var(--text-muted)] uppercase block">Status</span>
             <strong className="text-sm text-[var(--ink)]">
-              {sourceReports.vitol?.status === 'live_synced' ? 'Live Synced' : sourceReports.vitol?.status === 'connected' ? 'Ready to sync' : 'Reconnect through VTOP'}
+              {sourceLabel(sourceReports.vitol)}
             </strong>
           </div>
         </div>

@@ -10,13 +10,13 @@ describe('Private VTOP-published account selection, fictional credentials only',
   it('discovers the current semester VITOL host without using an unrelated special-course account',()=>{
     const html=page(row('VITOL-Fall Sem-2026-2027','https://vitolcc1.vit.ac.in')+row('VITOL-FAT-Special course','https://vitolcc2.vit.ac.in'));
     expect(parsePortalAccount(html,'vitol','Fall Semester 2026-27').host).toBe('vitolcc1.vit.ac.in');
-    expect(()=>parsePortalAccount(html,'vitol','Winter Semester 2026-27')).toThrow(/ambiguous/);
+    expect(()=>parsePortalAccount(html,'vitol','Winter Semester 2026-27')).toThrow(/No VITOL account is confirmed/);
   });
   it('fails closed for missing, malformed, duplicate, or foreign-host account entries',()=>{
     expect(()=>parsePortalAccount('<html>Maintenance</html>','lms')).toThrow(/unrecognized/);
     expect(()=>parsePortalAccount(page(''),'lms')).toThrow(/did not publish/);
     expect(()=>parsePortalAccount(page(row('LMS','https://foreign.example')),'lms')).toThrow(/allowlist/);
-    expect(()=>parsePortalAccount(page(row('LMS','https://lms.vit.ac.in')+row('LMS','https://lms.vit.ac.in')),'lms')).toThrow(/ambiguous/);
+    expect(()=>parsePortalAccount(page(row('LMS','https://lms.vit.ac.in')+row('LMS','https://lms.vit.ac.in')),'lms')).toThrow(/Multiple VITOL accounts match/);
     expect(()=>parsePortalAccount(page(row('LMS','https://lms.vit.ac.in','-')),'lms')).toThrow(/complete credentials/);
   });
   it('supports published anchor links and ignores unrelated account passwords',()=>{

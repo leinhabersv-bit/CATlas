@@ -39,6 +39,7 @@ export interface CanonicalEvent {
   submissionUrl?: string;
   classId: string;
   slot?: string;
+  semesterVerification?: 'verified' | 'unverified';
   semesterId?: string;
   examSession?: string;
   startsOn?: string; // YYYY-MM-DD

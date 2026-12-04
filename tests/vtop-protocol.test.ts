@@ -26,6 +26,10 @@ function upstream(replies: Reply[]) {
   return requests;
 }
 const protectedPage='<input id="authorizedID" value="server-issued-id"><input name="_csrf" value="rotated-csrf"><a>Sign out</a>';
+function rememberSemester(connector: VtopConnector, id: string) {
+  const state = connector.exportState();
+  connector.restoreState({...state,report:{...state.report,semesters:[{id,label:'Synthetic semester'}]}});
+}
 const table=(rows:string)=>`<table class="customTable"><tr><th>Course Code</th><th>Course Title</th><th>Class ID</th><th>Exam Date</th><th>Exam Time</th><th>Reporting Time</th><th>Notice</th></tr>${rows}</table>`;
 const row=(date='12-Dec-2026', notice='')=>`<tr><td>TEST1001</td><td>Synthetic Course</td><td>CH0001</td><td>${date}</td><td>02:00 PM - 05:00 PM</td><td>01:30 PM</td><td>${notice}</td></tr>`;
 
@@ -156,6 +160,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     ]);
     const connector=new VtopConnector();
     connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    rememberSemester(connector,'CH20262705');
     const result=await connector.sync({studentId:'SYNTHETIC',directSemesterId:'CH20262705'});
     expect(result.success).toBe(true);
     expect(requests.map(r=>r.options.path)).toEqual(['/vtop/processViewTimeTable','/vtop/examinations/doSearchExamScheduleForStudent']);
@@ -171,12 +176,14 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     const timetable='<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>';
     const requests=upstream([{body:'<p>No timetable available</p>'},{body:options},{body:options},{body:timetable},{body:'<p>Exam menu</p>'},{body:table(row())}]);
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    rememberSemester(connector,'CH20262705');
     const result=await connector.sync({studentId:'SYNTHETIC',directSemesterId:'CH20262705'});
     expect(result.success).toBe(true);expect(result.normalizedEvents[0]?.semesterId).toBe(semester);expect(requests).toHaveLength(6);
   });
   it('rejects a different upstream identity without attempting discovery',async()=>{
     const requests=upstream([{body:'<input id="authorizedID" value="different-id"><input name="_csrf" value="csrf">'}]);
     const connector=new VtopConnector();connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    rememberSemester(connector,'CH20262705');
     expect(await connector.sync({studentId:'SYNTHETIC',directSemesterId:'CH20262705'})).toMatchObject({success:false,errorClassification:'AUTH_EXPIRED'});
     expect(requests).toHaveLength(1);
   });
@@ -184,6 +191,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     const requests=upstream([{status:302,headers:{location:'/vtop/login'}}]);
     const connector=new VtopConnector();
     connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    rememberSemester(connector,'CH20262705');
     expect(await connector.sync({studentId:'SYNTHETIC',directSemesterId:'CH20262705'})).toMatchObject({success:false,errorClassification:'AUTH_EXPIRED'});
     expect(requests).toHaveLength(1);
   });
@@ -215,11 +223,11 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     const result = await connector.sync({studentId:'SYNTHETIC'});
     expect(result).toMatchObject({
       success: false, errorClassification: 'UPSTREAM_5XX',
-      errorMessage: 'VTOP returned HTTP 502 for the timetable semester list. Try syncing again later.',
+      errorMessage: 'VTOP is temporarily unavailable. Saved academic data is still available.',
       normalizedEvents: [],
     });
     await expect(connector.fetchPortalAccount('lms')).rejects.toMatchObject({
-      code: 'INVALID_CONFIG', message: 'VTOP returned HTTP 403 for the private credentials page. Sign in to VTOP again, then retry.',
+      code: 'ACCESS_DENIED', message: 'VTOP denied access to this page.',
     });
     expect(connector.getSession()?.cookies).toBe('JSESSIONID=old');
   });
@@ -264,7 +272,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     const requests=upstream([{status:404},{body:protectedPage},{status:404}]);
     const connector=new VtopConnector();
     connector.setSession({source:'vtop',authorizedId:'server-issued-id',csrfToken:'old-csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
-    await expect(connector.fetchPortalAccount('vitol')).rejects.toMatchObject({code:'INVALID_CONFIG'});
+    await expect(connector.fetchPortalAccount('vitol')).rejects.toMatchObject({code:'ENDPOINT_UNAVAILABLE'});
     expect(requests[1]!.options.path).toBe('/vtop/open/page');
     expect(connector.getSession()?.csrfToken).toBe('rotated-csrf');
     expect(connector.getStatusReport().status).not.toBe('auth_required');
@@ -277,6 +285,27 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(await connector.sync({studentId:'SYNTHETIC'})).toMatchObject({success:false,errorClassification:'AUTH_EXPIRED',normalizedEvents:[]});
     expect(connector.getStatusReport().status).toBe('auth_required');
     expect(requests).toHaveLength(2);
+  });
+
+  it('honors VTOP retry-after without repeating an authenticated request',async()=>{
+    const requests=upstream([{status:429,headers:{'retry-after':'120'}}]);
+    const connector=new VtopConnector();
+    connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'fixture',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
+    expect(await connector.sync({studentId:'SYNTHETIC'})).toMatchObject({errorClassification:'RATE_LIMITED'});
+    expect(await connector.sync({studentId:'SYNTHETIC'})).toMatchObject({errorClassification:'RATE_LIMITED'});
+    expect(requests).toHaveLength(1);
+    expect(connector.getStatusReport().retryAfterAt).toBeGreaterThan(Date.now());
+  });
+
+  it('classifies failed verification separately from expired authentication and stops after refresh',async()=>{
+    const requests=upstream([{status:404},{status:404},{status:404}]);
+    const connector=new VtopConnector();
+    connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'fixture',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
+    const result=await connector.sync({studentId:'SYNTHETIC'});
+    expect(result).toMatchObject({success:false,errorClassification:'SESSION_UNVERIFIED'});
+    expect(connector.getSession()?.authorizedId).toBe('server-id');
+    expect(connector.getStatusReport()).toMatchObject({status:'degraded',lastErrorCode:'SESSION_UNVERIFIED'});
+    expect(requests.map(({options})=>options.path)).toEqual(['/vtop/academics/common/StudentTimeTableChn','/vtop/open/page','/vtop/content']);
   });
 
   it('requires a new VTOP login when the credentials request redirects to the official login', async () => {

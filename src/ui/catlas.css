@@ -85,9 +85,6 @@ html.dark {--action:#b8b0ff;--action-hover:#d1cbff;--action-ink:#211a4e;--hero-s
 .planner-intro-content {display:grid; place-items:center; gap:18px; text-align:center;}
 .planner-intro-copy {display:grid; gap:8px;}
 .planner-intro-tagline {margin:0; max-width:28rem; color:var(--hero-text); font-size:.98rem; line-height:1.5;}
-.catlas-automation-status {display:flex; align-items:flex-start; gap:10px; padding:11px 12px; border-radius:12px; background:var(--surface); border:1px solid var(--line); color:var(--ink); font-size:.9rem;}
-.catlas-automation-status[data-ready] {border-color:color-mix(in srgb,var(--brand) 42%,var(--line)); background:var(--brand-soft);}
-.catlas-automation-status-icon {display:grid; place-items:center; width:24px; height:24px; flex:none; color:var(--brand);}
 @media(max-width:600px){.catlas-empty-exams-image{max-width:100%;}}
 
 /* Shared responsive workspace geometry; no fake content to fill short pages. */

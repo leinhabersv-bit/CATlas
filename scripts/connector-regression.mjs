@@ -13,20 +13,38 @@ MoodleClient.prototype.enrolledCourses=async()=>[{id:7,fullname:'TEST1001',short
 MoodleClient.prototype.courseTeachers=async(_,id)=>id===7?'Teacher: Iris Example':'Teacher: Other Person';
 MoodleClient.prototype.calendar=async()=>{calls++;return [base,{...base,id:2,course:{id:8,shortname:'TEST1001'}},{...base,id:3,course:{id:9,shortname:'OTHER1000'}}]};
 const c=new LmsConnector();c.setSession(session('lms'));
-assert.equal((await c.sync({studentId:'TEST'})).success,false);assert.equal(calls,0);
-assert.equal((await c.sync({studentId:'TEST',timetable,semesterId:'OLD'})).success,false);assert.equal(calls,0);
-let r=await c.sync({studentId:'TEST',timetable});assert.equal(r.normalizedEvents.length,1);assert.equal(r.normalizedEvents[0].classId,'CH01');assert.equal(r.normalizedEvents[0].semesterId,timetable.semesterId);assert.equal(r.isPartial,true);const verified=r.normalizedEvents[0].sourceEventId;assert(c.hasVerifiedAssignment(verified,timetable.semesterId));
-MoodleClient.prototype.courseTeachers=async()=> 'Teacher: Other Person';r=await c.sync({studentId:'TEST',timetable});assert.equal(r.success,false);assert.equal(calls,1);assert.equal(c.getStatusReport().status,'degraded');assert(c.hasVerifiedAssignment(verified,timetable.semesterId));
+for (const options of [{studentId:'TEST'}, {studentId:'TEST', timetable, semesterId:'OLD'}]) {
+  const result = await c.sync(options);
+  assert.equal(result.success,true);
+  assert.equal(result.isPartial,true);
+  assert.equal(result.normalizedEvents.length,3);
+  assert(result.normalizedEvents.every(event=>!event.semesterId && event.semesterVerification==='unverified'));
+}
+let r=await c.sync({studentId:'TEST',timetable});
+assert.equal(r.normalizedEvents.length,3);
+assert.equal(r.normalizedEvents[0].classId,'CH01');
+assert.equal(r.normalizedEvents[0].semesterId,timetable.semesterId);
+assert(r.normalizedEvents.slice(1).every(event=>event.semesterVerification==='unverified'));
+assert.equal(r.isPartial,true);
+const verified=r.normalizedEvents[0].sourceEventId;
+assert(c.hasVerifiedAssignment(verified,timetable.semesterId));
+MoodleClient.prototype.courseTeachers=async()=> 'Teacher: Other Person';
+r=await c.sync({studentId:'TEST',timetable});
+assert.equal(r.success,true);
+assert(r.normalizedEvents.every(event=>event.semesterVerification==='unverified'));
+assert.equal(calls,4);
+assert.equal(c.getStatusReport().status,'degraded');
+assert(c.hasVerifiedAssignment(verified,timetable.semesterId));
 const host='vitolcc.vit.ac.in',url=`https://${host}/mod/quiz/view.php?id=44`;
 const q={...base,component:'mod_quiz',action:{url}};const merged=parsePersonalCalendar([{...q,eventtype:'open'},{...q,id:2,eventtype:'close',timestart:q.timestart+3600}],'vitol',host);assert.equal(merged.length,1);assert(merged[0].opensAt&&merged[0].dueDate);
 assert.deepEqual(calendarLinks(`<table class="calendartable"><tr><td><a href="/mod/quiz/view.php?id=44">Quiz</a><a href="https://foreign.example/mod/quiz/view.php?id=45">Other</a></td></tr></table>`,host,'quiz'),[url]);
 const details=assessmentDetails(`<html><body id="page-mod-quiz-view"><nav class="breadcrumb"><a href="/course/view.php?id=7">TEST1001</a></nav><h1>Quiz</h1><div class="activity-dates"><div><strong>Closes:</strong> 3 December 2026, 10:00 PM</div></div><table class="quizattemptsummary"><tr><td>Finished</td></tr></table></body></html>`,host,'quiz');assert.equal(details.deadline,'2026-12-03T16:30:00.000Z');assert.equal(details.isCompleted,true);
-// The alternate HTML connector must enforce the same timetable gate.
+// The HTML connector also keeps verifiable assessments without guessing a semester.
 const v=new VitolConnector();v.setSession(session('vitol'));
 const {MoodleError}=await import('../dist/connectors/moodle/moodleClient.js');
 MoodleClient.prototype.courseTeachers=async(_,id)=>id===7?'Teacher: Iris Example':'Teacher: Other Person';
 MoodleClient.prototype.calendar=async()=>{throw new MoodleError('PARSER_ERROR','synthetic incompatible service');};
 MoodleClient.prototype.htmlCalendar=async()=>[url,`${host.startsWith('vitol')?'https://'+host:''}/mod/quiz/view.php?id=45`];
 MoodleClient.prototype.activity=async(_,u)=>({...details,courseId:u.endsWith('45')?8:7});
-r=await v.sync({studentId:'TEST',timetable});assert.equal(r.normalizedEvents.length,1);assert.equal(r.normalizedEvents[0].semesterId,timetable.semesterId);assert.equal(r.isPartial,true);assert.equal(r.normalizedEvents[0].status,'completed');
-console.log('PASS: mandatory timetable, semester mismatch, wrong faculty/unregistered rejection, partial preservation, no-match failure, quiz merge, HTML allowlist, activity dates/completion, and fallback timetable gate');
+r=await v.sync({studentId:'TEST',timetable});assert.equal(r.normalizedEvents.length,2);assert.equal(r.normalizedEvents[1].semesterVerification,'unverified');assert.equal(r.normalizedEvents[0].semesterId,timetable.semesterId);assert.equal(r.isPartial,true);assert.equal(r.normalizedEvents[0].status,'completed');
+console.log('PASS: independent personal calendar, verified and unclassified matches, partial preservation, quiz merge, HTML allowlist, activity dates and completion');

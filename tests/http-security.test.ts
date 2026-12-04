@@ -1,3 +1,5 @@
+import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
+import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
 import {beforeAll,afterAll,beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import type {Server} from 'node:http';
 import {app,appSessions,repository} from '../src/server.js';
@@ -119,20 +121,52 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     const getEvents=async()=> (await request('/api/events','token-a')).json();
     expect((await getEvents()).events).toEqual([]);
     const sync=()=>request('/api/sources/sync','token-a',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"source":"lms","studentId":"STUDENT_B"}'});
-    const response=await sync();expect(response.status).toBe(502);const data=await response.json();
-    expect(published).toHaveBeenCalledWith('lms');expect(auth).toHaveBeenCalledWith('MOODLE_USER','separate Moodle password');
+    const response=await sync();expect(response.status).toBe(200);const data=await response.json();
+    expect(data).toMatchObject({partial:true,results:{lms:{state:'partial',importedCount:4}}});
+    expect(published).toHaveBeenCalledWith('lms',undefined,expect.any(Object));expect(auth).toHaveBeenCalledWith('MOODLE_USER','separate Moodle password',expect.any(Number));
     expect(data.statusReports.lms.credentialsVerified).toBe(true);expect(data.statusReports.lms.status).toBe('degraded');
     expect(JSON.stringify(data)).not.toMatch(/privateCookie|privateKey|separate Moodle password|MOODLE_USER/);
     expect(JSON.stringify([...appSessions.values()])).not.toContain('separate Moodle password');
     const saved = repository.getAllEvents('STUDENT_A').filter(e=>e.origin==='lms');
-    expect(saved).toHaveLength(3);
+    expect(saved).toHaveLength(5);
     const {events} = await getEvents();
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(4);
+    expect(events.filter((e:any)=>e.semesterVerification==='unverified')).toHaveLength(2);
     expect(events.find((e:any)=>e.sourceEventId.endsWith(':50'))).toMatchObject({sourceEventId:'lms:lms.vit.ac.in:activity:assign:50', semesterId:'CH202600001', classId:'CH0001', faculty:'Synthetic Faculty',submissionUrl:assignment.action.url});
     expect(data.statusReports.lms.matchedCourses.map((course: {url: string})=>course.url)).toEqual(['https://lms.vit.ac.in/course/view.php?id=7']);
     expect(repository.getAllEvents('STUDENT_B')).toHaveLength(0);
     const repeat=await (await sync()).json();expect(repeat.outcomes.lms.itemsAdded).toBe(0);expect(auth).toHaveBeenCalledTimes(1);expect(published).toHaveBeenCalledTimes(1);
   });
+  it('syncs existing Moodle sessions when VTOP is unavailable and reports a later outage separately',async()=>{
+    const session=loginSession('isolated-portals','ISOLATED_A');
+    const vtop=new VtopConnector(),lms=new LmsConnector(),vitol=new VitolConnector();
+    Object.assign(session,{connectors:{vtop,lms,vitol}});
+    const createdAt=new Date().toISOString();
+    vtop.setSession({source:'vtop',cookies:'JSESSIONID=fixture',authorizedId:'vtop-fixture',csrfToken:'csrf-fixture',createdAt});
+    lms.setSession({source:'lms',cookies:'MoodleSession=lms',authorizedId:'42',csrfToken:'lms-fixture',createdAt});
+    vitol.setSession({source:'vitol',cookies:'MoodleSession=vitol',authorizedId:'43',csrfToken:'vitol-fixture',createdAt});
+    vi.spyOn(vtop,'sync').mockResolvedValue({source:'vtop',success:false,items:[],normalizedEvents:[],isPartial:false,
+      errorClassification:'ENDPOINT_UNAVAILABLE',sourceStatus:'degraded',connectionMethod:'attended_session',fetchedAt:createdAt});
+    const credentials=vi.spyOn(vtop,'fetchPortalAccount');
+    const calendar=vi.spyOn(MoodleClient.prototype,'calendar').mockResolvedValue([]);
+    const run=()=>request('/api/v1/sync','isolated-portals',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"source":"all"}'});
+    const first=await run();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({partial:true,results:{
+      vtop:{state:'upstream_unavailable'},lms:{state:'verified_empty'},vitol:{state:'verified_empty'},
+    }});
+    expect(credentials).not.toHaveBeenCalled();
+    expect(lms.getSession()).toBeDefined();
+    expect(vitol.getSession()).toBeDefined();
+    calendar.mockRejectedValue(new MoodleError('UPSTREAM_5XX','Synthetic maintenance.'));
+    const second=await run();
+    expect(second.status).toBe(502);
+    expect(await second.json()).toMatchObject({results:{
+      vtop:{state:'upstream_unavailable'},lms:{state:'upstream_unavailable'},vitol:{state:'upstream_unavailable'},
+    }});
+    expect(credentials).not.toHaveBeenCalled();
+  });
+
   it('keeps VTOP as the only login and does not reuse its password for separate Moodle accounts',async()=>{
     vi.spyOn(vtopAuth,'authenticateVtop').mockResolvedValue({success:true,authorizedID:'privateAuthorized',studentId:'STUDENT_A',cookies:'JSESSIONID=privateVtop',csrf:'privateCsrf'});
     vi.spyOn(VtopConnector.prototype,'sync').mockResolvedValue({source:'vtop',success:true,items:[],normalizedEvents:[],isPartial:false,sourceStatus:'live_synced',connectionMethod:'attended_session',fetchedAt:new Date().toISOString()});

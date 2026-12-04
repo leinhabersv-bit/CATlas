@@ -273,8 +273,13 @@ describe('CATalyst Change Detection & Normalization Engine', () => {
 
     detector.processBatch('vtop', [eventA, eventB]);
 
-    // Full scan returns only event A
-    detector.processBatch('vtop', [eventA], false, false);
+    // An older snapshot cannot mark a newer registration missing.
+    const older = {...eventA,lastVerifiedAt:new Date(Date.parse(eventB.lastVerifiedAt)-1000).toISOString()};
+    detector.processBatch('vtop',[older],false,false);
+    expect(repository.getBySourceEventId(eventB.sourceEventId)?.status).toBe('scheduled');
+    // A later full scan covers this registration and returns only event A.
+    const later = {...eventA,lastVerifiedAt:new Date(Date.parse(eventB.lastVerifiedAt)+1000).toISOString()};
+    detector.processBatch('vtop',[later],false,false);
 
     const eventBStored = repository.getBySourceEventId(eventB.sourceEventId);
     expect(eventBStored?.status).toBe('unconfirmed_missing');

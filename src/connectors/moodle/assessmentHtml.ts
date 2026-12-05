@@ -30,14 +30,22 @@ export function calendarLinks(html: string, host: string, activity:'assign'|'qui
   }finally{void window.happyDOM.close();}
 }
 // Published English Moodle dates use IST. Only accept an explicit clock and full date.
+const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 export function publishedDate(text: string): string | undefined {
   const value=text.replace(/\s+/g,' ').trim();
-  const m=/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*,?\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i.exec(value);
+  const dmy=/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*,?\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM|a\.m\.|p\.m\.))?/i.exec(value);
+  const mdy=!dmy ? /([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\s*,?\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM|a\.m\.|p\.m\.))?/i.exec(value) : null;
+  const m=dmy || mdy;
   if(!m) return undefined;
-  const month=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[2]!.slice(0,3).toLowerCase());
-  let hour=Number(m[4]); const min=Number(m[5]), day=Number(m[1]), year=Number(m[3]);
-  if(month<0 || day<1 || day>31 || min>59 || hour>23 || (m[6] && (hour<1 || hour>12))) return undefined;
-  if(m[6]) hour=hour%12+(m[6].toUpperCase()==='PM'?12:0);
+  const monthToken=dmy ? m[2]! : m[1]!;
+  const day=Number(dmy ? m[1] : m[2]);
+  const year=Number(m[3]);
+  let hour=Number(m[4]);
+  const min=Number(m[5]);
+  const meridiem=m[6]?.replace(/\./g,'').toUpperCase();
+  const month=MONTHS.indexOf(monthToken.slice(0,3).toLowerCase());
+  if(month<0 || day<1 || day>31 || min>59 || hour>23 || (meridiem && (hour<1 || hour>12))) return undefined;
+  if(meridiem) hour=hour%12+(meridiem==='PM'?12:0);
   const local=Date.UTC(year,month,day,hour,min);
   if(new Date(local).getUTCDate()!==day) return undefined;
   return new Date(local-330*60000).toISOString();

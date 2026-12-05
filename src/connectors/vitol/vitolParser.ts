@@ -27,6 +27,7 @@ export class VitolParser {
       const rowContent = rowMatch[1] || '';
       const cells: string[] = [];
       let cellMatch: RegExpExecArray | null;
+      cellRegex.lastIndex = 0;
 
       while ((cellMatch = cellRegex.exec(rowContent)) !== null) {
         cells.push(cellMatch[1]!.replace(/<[^>]*>/g, '').trim());
@@ -42,10 +43,11 @@ export class VitolParser {
           let openDate: string | undefined = undefined;
           let dueDate: string | undefined = undefined;
 
-          // Attempt to extract dates
+          // Attempt to extract dates while rejecting bare numbers/course codes
           for (const cell of cells) {
+            if (!/(?:\b[a-z]{3,9}\b.*\d{4}|\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i.test(cell)) continue;
             const timestamp = Date.parse(cell);
-            if (!isNaN(timestamp)) {
+            if (Number.isFinite(timestamp)) {
               const iso = new Date(timestamp).toISOString();
               if (!openDate) openDate = iso.slice(0, 10);
               else dueDate = iso;
@@ -94,8 +96,12 @@ export class VitolParser {
         const courseMatch = name.match(/([A-Z]{3,4}\d{3,4}[A-Z]?)/i);
         const courseCode = courseMatch ? courseMatch[1]!.toUpperCase() : 'UNKNOWN';
         
-        const openDate = ev.timestart ? new Date(ev.timestart * 1000).toISOString().slice(0, 10) : undefined;
-        const dueDate = ev.timestart ? new Date(ev.timestart * 1000).toISOString() : undefined;
+        const startSec = Number(ev.timestart);
+        const durationSec = Number(ev.timeduration);
+        const hasStart = Number.isFinite(startSec) && startSec > 0;
+        const endSec = hasStart && Number.isFinite(durationSec) && durationSec > 0 ? startSec + durationSec : startSec;
+        const openDate = hasStart ? new Date(startSec * 1000).toISOString().slice(0, 10) : undefined;
+        const dueDate = hasStart ? new Date(endSec * 1000).toISOString() : undefined;
 
         quizzes.push({
           source: 'vitol',

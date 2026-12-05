@@ -108,8 +108,8 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         this.itemsDetected=0;this.lastSuccessfulSyncAt=undefined;this.calendarContinuation=undefined;
       }
       this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;this.credentialsVerified=false;
-      this.host=host;this.session=session;this.createdAt=new Date().toISOString();this.status='connected';this.lastErrorMessage=undefined;this.lastErrorCode=undefined;
-    }catch(error){if(generation!==this.generation || this.session)throw error;this.lastErrorMessage=error instanceof MoodleError?error.message:'University login failed.';this.lastErrorCode=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';this.status=this.lastErrorCode==='AUTH_EXPIRED'?'auth_required':'degraded';throw error;}
+      this.host=host;this.session=session;this.createdAt=new Date().toISOString();this.status='connected';this.lastErrorMessage=undefined;this.lastErrorCode=undefined;this.retryAfterAt=undefined;
+    }catch(error){if(error instanceof MoodleError && error.retryAfterAt)this.retryAfterAt=error.retryAfterAt;if(generation!==this.generation || this.session)throw error;this.lastErrorMessage=error instanceof MoodleError?error.message:'University login failed.';this.lastErrorCode=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';this.status=this.lastErrorCode==='AUTH_EXPIRED'?'auth_required':'degraded';throw error;}
     finally{this.busy=false;}
   }
   async authenticatePublished(account:PortalAccount,timeout?:number){
@@ -283,7 +283,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       this.calendarContinuation=nextCalendarPage;
       this.syncedSemester=timetable?.semesterId ?? this.syncedSemester;
       for(const event of normalizedEvents)this.verifiedAssignmentIds.add(event.sourceEventId);
-      if(!partial)this.lastSuccessfulSyncAt=new Date().toISOString();
+      if(!partial){this.lastSuccessfulSyncAt=new Date().toISOString();this.retryAfterAt=undefined;}
       this.lastErrorMessage=partial?[fallback?'Using the current and next month of the portal calendar.':'',unmatched?`${unmatched} personal assessments have no confirmed VTOP semester match.`:'',detailFailures?`${detailFailures} assessment details could not be refreshed.`:'',!timetable?'VTOP timetable unavailable; semester not confirmed.':'',nextCalendarPage?'Sync again to continue reading the calendar.':'',!fallback&&!unmatched&&!detailFailures&&timetable&&!nextCalendarPage?'Some course or calendar details could not be verified.':''].filter(Boolean).join(' '):undefined;
       this.lastErrorCode=unmatched ? 'SEMESTER_UNVERIFIED' : undefined;
       this.status=partial?'degraded':'live_synced';this.itemsDetected=normalizedEvents.length;

@@ -17,6 +17,13 @@ import {
 import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
+import { formatIstTime } from '../format.js';
+
+function retryHint(report?: import('../types.js').SourceStatusReport) {
+  if (!report?.retryAfterAt || report.retryAfterAt <= Date.now()) return undefined;
+  const at = formatIstTime(new Date(report.retryAfterAt).toISOString());
+  return at ? `Portal cooldown active — retry available at ${at}.` : undefined;
+}
 
 function sourceLabel(report?: import('../types.js').SourceStatusReport) {
   if (report?.status === 'auth_required') return 'Sign-in required';
@@ -33,6 +40,13 @@ function sourceLabel(report?: import('../types.js').SourceStatusReport) {
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
   const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
+  const [disconnecting, setDisconnecting] = useState<'vtop' | 'lms' | 'vitol' | null>(null);
+  const handleDisconnect = async (source: 'vtop' | 'lms' | 'vitol') => {
+    if (disconnecting) return;
+    setDisconnecting(source);
+    try { await disconnectSource(source); }
+    finally { setDisconnecting(null); }
+  };
   const [vitolLogin,setVitolLogin]=useState(false);
   const [vitolSite,setVitolSite]=useState('vitolcc');
   const [vitolBusy,setVitolBusy]=useState(false);
@@ -138,46 +152,44 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       </section>}
 
       {/* Source 1: VTOP */}
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-lg space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <section aria-label="VTOP source" className="workspace-panel space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--line)]">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-sky-950/80 border border-sky-800/40 flex items-center justify-center text-sky-400">
-              <Building2 className="w-5 h-5" />
-            </div>
+            <span className="workspace-icon is-vtop"><Building2 size={19} aria-hidden="true" /></span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--text)]">
+                <h3 className="text-base font-bold text-[var(--ink)]">
                   VTOP (Student Academic Portal)
                 </h3>
                 {renderStatusBadge('vtop')}
               </div>
-              <span className="text-xs text-[var(--text-muted)] font-mono">
+              <span className="text-xs text-[var(--ink-2)] font-mono">
                 vtopcc.vit.ac.in
               </span>
             </div>
           </div>
 
-          <span className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
+          <span className="text-xs text-[var(--ink-2)] font-mono tabular-nums">
             <LastSuccessfulSync at={sourceReports.vtop?.lastSuccessfulSyncAt}/>
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono tabular-nums">
-          <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Exams</span>
-            <strong className="text-sm text-[var(--text)]">
+          <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
+            <span className="text-[10px] text-[var(--ink-3)] uppercase block">Exams</span>
+            <strong className="text-sm text-[var(--ink)]">
               {sourceReports.vtop?.visibleExamCount ?? 0} In View
             </strong>
           </div>
-          <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Seating Allotments</span>
+          <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
+            <span className="text-[10px] text-[var(--ink-3)] uppercase block">Seating Allotments</span>
             <strong className="text-sm text-[var(--ink)]">
               {sourceReports.vtop?.visibleSeatingCount ?? 0} Seats In View
             </strong>
           </div>
-          <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Connection</span>
-            <strong className="text-sm text-[var(--text)]">
+          <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
+            <span className="text-[10px] text-[var(--ink-3)] uppercase block">Connection</span>
+            <strong className="text-sm text-[var(--ink)]">
               {sourceLabel(sourceReports.vtop)}
             </strong>
           </div>
@@ -186,6 +198,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         {!vtopSyncActive && (needsVtopReconnect ? <p role="status" className="workspace-note">
           Reconnect VTOP to update your exams. Your saved exams are still available.
         </p> : sourceReports.vtop?.lastErrorMessage && <p role="status" className="workspace-note">{sourceReports.vtop.lastErrorMessage}</p>)}
+        {retryHint(sourceReports.vtop) && <p role="status" className="workspace-note">{retryHint(sourceReports.vtop)}</p>}
         {sourceReports.vtop?.registrationVerified && (
           <div className="text-xs text-[var(--ok)]">
             <p>Exam rows verified against your personal VTOP course registrations.</p>
@@ -193,11 +206,11 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           </div>
         )}
         {sourceReports.vtop?.semesters?.length ? (
-          <label className="block text-xs text-[var(--text-muted)]">Academic semester
+          <label className="block text-xs text-[var(--ink-2)]">Academic semester
             <select aria-label="Academic semester" value={sourceReports.vtop.semesterId || ''}
               disabled={!canSyncVtop || isOffline || !!syncJob || syncInProgress}
               onChange={e => { if (e.target.value) void syncSource('vtop', e.target.value); }}
-              className="block mt-1 p-2 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
+              className="block mt-1 p-2 rounded-lg bg-[var(--surface-2)] border border-[var(--line)] text-[var(--ink)]">
               <option value="" disabled>Choose a semester to sync</option>
               {sourceReports.vtop.semesters.map(s => <option key={s.id} value={s.id}>{s.label || s.id}</option>)}
             </select>
@@ -207,157 +220,157 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button
             size="sm"
             variant="primary"
-            disabled={isOffline || !!syncJob || syncInProgress}
+            disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null}
             onClick={canSyncVtop ? ()=>void syncSource('vtop') : ()=>onOpenVtop()}
           >
             {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
           </Button>
           {canSyncVtop && sourceReports.vtop?.lastErrorCode === 'SESSION_UNVERIFIED' &&
-            <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>onOpenVtop()}>Reconnect VTOP</Button>}
+            <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop()}>Reconnect VTOP</Button>}
           <Button
             size="sm"
             variant="ghost"
-            disabled={isOffline || !!syncJob || syncInProgress}
+            isLoading={disconnecting === 'vtop'}
+            disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null}
             className="text-[var(--bad)]"
-            onClick={() => disconnectSource('vtop')}
+            onClick={() => void handleDisconnect('vtop')}
           >
             Disconnect
           </Button>
         </div>
-      </div>
+      </section>
 
       {/* Source 2: LMS */}
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-lg space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <section aria-label="LMS source" className="workspace-panel space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--line)]">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-amber-950/80 border border-amber-800/40 flex items-center justify-center text-amber-400">
-              <BookOpen className="w-5 h-5" />
-            </div>
+            <span className="workspace-icon is-lms"><BookOpen size={19} aria-hidden="true" /></span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--text)]">
+                <h3 className="text-base font-bold text-[var(--ink)]">
                   Moodle LMS (Digital Assignments)
                 </h3>
                 {renderStatusBadge('lms')}
               </div>
-              <span className="text-xs text-[var(--text-muted)] font-mono">
+              <span className="text-xs text-[var(--ink-2)] font-mono">
                 lms.vit.ac.in
               </span>
             </div>
           </div>
 
-          <span className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
+          <span className="text-xs text-[var(--ink-2)] font-mono tabular-nums">
             <LastSuccessfulSync at={sourceReports.lms?.lastSuccessfulSyncAt}/>
           </span>
         </div>
 
-        <p className="text-xs text-[var(--text-muted)]">
+        <p className="text-xs text-[var(--ink-2)]">
           Syncs assignment deadlines from your authenticated personal LMS calendar.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono tabular-nums">
-          <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Assignments Synced</span>
-            <strong className="text-sm text-[var(--text)]">
+          <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
+            <span className="text-[10px] text-[var(--ink-3)] uppercase block">Assignments Synced</span>
+            <strong className="text-sm text-[var(--ink)]">
               {sourceReports.lms?.status==='live_synced' ? `${sourceReports.lms.itemsDetected} Tracked` : 'Not confirmed'}
             </strong>
           </div>
-          <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Connection</span>
+          <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
+            <span className="text-[10px] text-[var(--ink-3)] uppercase block">Connection</span>
             <strong className="text-sm text-[var(--ink)]">
               {sourceLabel(sourceReports.lms)}
             </strong>
           </div>
         </div>
 
+        {sourceReports.lms?.status==='live_synced' && sourceReports.lms.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in LMS.</p>}
+        {sourceReports.lms?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">LMS: {sourceReports.lms.lastErrorMessage}</p>}
+        {retryHint(sourceReports.lms) && <p role="status" className="workspace-note">{retryHint(sourceReports.lms)}</p>}
+
         <div className="flex flex-wrap items-center gap-2 pt-2">
-          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={() => syncSource('lms')}>
+          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={() => syncSource('lms')}>
             Sync LMS Deadlines
           </Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>disconnectSource('lms')}>Disconnect LMS</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="ghost" isLoading={disconnecting === 'lms'} disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>void handleDisconnect('lms')}>Disconnect LMS</Button>
         </div>
-      </div>
-
-      {sourceReports.lms?.status==='live_synced' && sourceReports.lms.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in LMS.</p>}
-      {sourceReports.lms?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">LMS: {sourceReports.lms.lastErrorMessage}</p>}
+      </section>
 
       {/* Source 3: VITOL */}
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-lg space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <section aria-label="VITOL source" className="workspace-panel space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--line)]">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-purple-950/80 border border-purple-800/40 flex items-center justify-center text-purple-400">
-              <Laptop className="w-5 h-5" />
-            </div>
+            <span className="workspace-icon is-vitol"><Laptop size={19} aria-hidden="true" /></span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--text)]">
+                <h3 className="text-base font-bold text-[var(--ink)]">
                   VITOL (Online Quizzes)
                 </h3>
                 {renderStatusBadge('vitol')}
               </div>
-              <span className="text-xs text-[var(--text-muted)] font-mono">
+              <span className="text-xs text-[var(--ink-2)] font-mono">
                 Host: {sourceReports.vitol?.host || 'vitolcc.vit.ac.in'}
               </span>
             </div>
           </div>
 
-          <span className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
+          <span className="text-xs text-[var(--ink-2)] font-mono tabular-nums">
             <LastSuccessfulSync at={sourceReports.vitol?.lastSuccessfulSyncAt}/>
           </span>
         </div>
 
-        <p className="text-xs text-[var(--text-muted)]">
+        <p className="text-xs text-[var(--ink-2)]">
           Tracks quantitative aptitude online test windows and departmental assessment schedules.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono tabular-nums">
-          <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Quizzes Tracked</span>
-            <strong className="text-sm text-[var(--text)]">
+          <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
+            <span className="text-[10px] text-[var(--ink-3)] uppercase block">Quizzes Tracked</span>
+            <strong className="text-sm text-[var(--ink)]">
               {sourceReports.vitol?.status === 'live_synced' ? `${sourceReports.vitol.itemsDetected} In calendar` : 'Not synced'}
             </strong>
           </div>
-          <div className="p-2.5 rounded bg-[var(--card-overlay)] border border-[var(--border)]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Status</span>
+          <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
+            <span className="text-[10px] text-[var(--ink-3)] uppercase block">Status</span>
             <strong className="text-sm text-[var(--ink)]">
               {sourceLabel(sourceReports.vitol)}
             </strong>
           </div>
         </div>
 
+        {sourceReports.vitol?.status==='live_synced' && sourceReports.vitol.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in VITOL.</p>}
+        {sourceReports.vitol?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">VITOL: {sourceReports.vitol.lastErrorMessage}</p>}
+        {retryHint(sourceReports.vitol) && <p role="status" className="workspace-note">{retryHint(sourceReports.vitol)}</p>}
+
         <div className="flex flex-wrap items-center gap-2 pt-2">
-          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={() => syncSource('vitol')}>
+          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={() => syncSource('vitol')}>
             Sync VITOL Quizzes
           </Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
-          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy || !canSyncVtop} onClick={()=>void loadPublishedAccounts()}>Choose VTOP-published account</Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy} onClick={()=>{setVitolMessage('');setVitolLogin(true);}}>Connect VITOL directly</Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>disconnectSource('vitol')}>Disconnect VITOL</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy || !canSyncVtop || disconnecting !== null} onClick={()=>void loadPublishedAccounts()}>Choose VTOP-published account</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy || disconnecting !== null} onClick={()=>{setVitolMessage('');setVitolLogin(true);}}>Connect VITOL directly</Button>
+          <Button size="sm" variant="ghost" isLoading={disconnecting === 'vitol'} disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>void handleDisconnect('vitol')}>Disconnect VITOL</Button>
         </div>
-      </div>
+      </section>
 
       <Modal isOpen={publishedOpen} onClose={()=>{setPublishedOpen(false);setPublishedAccounts([]);}} closeDisabled={vitolBusy} title="VITOL accounts from VTOP" maxWidth="md">
         <div className="space-y-3">
           <p className="workspace-note">Select the account for your semester. No password entry is needed. Only courses verified against your timetable will be imported.</p>
           {vitolBusy&&<p role="status">Connecting to your academic portal…</p>}
-          {publishedAccounts.map((account,index)=><button type="button" key={index} disabled={vitolBusy} className="w-full text-left p-3 rounded-lg border border-[var(--border)]" onClick={()=>void connectPublished(account)}><strong>{account.label}</strong><span className="block text-xs text-[var(--text-muted)]">{account.host}</span></button>)}
+          {publishedAccounts.map((account,index)=><button type="button" key={index} disabled={vitolBusy} className="w-full text-left p-3 rounded-lg border border-[var(--line)] hover:border-[var(--brand)] transition-colors cursor-pointer" onClick={()=>void connectPublished(account)}><strong>{account.label}</strong><span className="block text-xs text-[var(--ink-2)]">{account.host}</span></button>)}
           {vitolMessage&&<p role="alert">{vitolMessage}</p>}
         </div>
       </Modal>
       <Modal isOpen={vitolLogin} onClose={()=>setVitolLogin(false)} closeDisabled={vitolBusy} title="Connect VITOL" maxWidth="md">
         <form onSubmit={connectVitol} className="space-y-4">
           <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password. Quiz imports still require your verified VTOP timetable.</p>
-          <label className="block text-sm">Registration number<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--border)] bg-[var(--card-overlay)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
-          <label className="block text-sm">VITOL portal<select className="block w-full mt-1 p-3 rounded-lg border border-[var(--border)] bg-[var(--card-overlay)]" value={vitolSite} onChange={event=>setVitolSite(event.target.value)}><option value="vitolcc">vitolcc.vit.ac.in</option><option value="vitolcc1">vitolcc1.vit.ac.in</option><option value="vitolcc2">vitolcc2.vit.ac.in</option></select></label>
-          <label className="block text-sm">VITOL password<input name="password" type="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--border)] bg-[var(--card-overlay)]"/></label>
+          <label className="block text-sm">Registration number<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
+          <label className="block text-sm">VITOL portal<select className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={vitolSite} onChange={event=>setVitolSite(event.target.value)}><option value="vitolcc">vitolcc.vit.ac.in</option><option value="vitolcc1">vitolcc1.vit.ac.in</option><option value="vitolcc2">vitolcc2.vit.ac.in</option></select></label>
+          <label className="block text-sm">VITOL password<input name="password" type="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></label>
           {vitolMessage&&<p role="alert">{vitolMessage}</p>}
           <Button type="submit" isLoading={vitolBusy} disabled={vitolBusy}>Connect VITOL</Button>
         </form>
       </Modal>
       {!vitolLogin&&!publishedOpen&&vitolMessage&&<p role="status" className="workspace-note">{vitolMessage}</p>}
-      {sourceReports.vitol?.status==='live_synced' && sourceReports.vitol.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in VITOL.</p>}
-      {sourceReports.vitol?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">VITOL: {sourceReports.vitol.lastErrorMessage}</p>}
     </div>
   );
 };

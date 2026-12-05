@@ -12,6 +12,8 @@ import { LmsConnector } from '../../src/connectors/lms/lmsConnector.js';
 import { VitolParser } from '../../src/connectors/vitol/vitolParser.js';
 import { VitolConnector } from '../../src/connectors/vitol/vitolConnector.js';
 import { MoodleAssignResponse } from '../../src/connectors/lms/lmsTypes.js';
+import { retryAfterAt } from '../../src/connectors/retryAfter.js';
+import { publishedDate } from '../../src/connectors/moodle/assessmentHtml.js';
 
 describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
   let repository: AcademicEventRepository;
@@ -590,6 +592,36 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
       const restoredNotifs = repoRestarted.getAllNotifications();
       expect(restoredNotifs).toHaveLength(2);
       expect(restoredNotifs.some((n) => n.notificationType === 'schedule_changed')).toBe(true);
+    });
+  });
+
+  describe('Connector Hardening Regressions', () => {
+    it('clamps and trims Retry-After cooldowns to safe bounds', () => {
+      const now = 1_700_000_000_000;
+      expect(retryAfterAt(' 120 ', now)).toBe(now + 120_000);
+      expect(retryAfterAt('1', now)).toBe(now + 5_000);
+      expect(retryAfterAt('86400', now)).toBe(now + 15 * 60_000);
+      expect(retryAfterAt(undefined, now)).toBe(now + 60_000);
+    });
+
+    it('parses both DMY and MDY Moodle published dates with a.m./p.m. variants', () => {
+      expect(publishedDate('Friday, 5 December 2026, 11:59 PM')).toBe('2026-12-05T18:29:00.000Z');
+      expect(publishedDate('December 5, 2026, 11:59 p.m.')).toBe('2026-12-05T18:29:00.000Z');
+      expect(publishedDate('Dec 5, 2026 09:30 a.m.')).toBe('2026-12-05T04:00:00.000Z');
+      expect(publishedDate('31 February 2026, 10:00 AM')).toBeUndefined();
+    });
+
+    it('rejects bare numeric serial cells in VITOL HTML and uses timeduration in JSON', () => {
+      const html = `<table><tr><td>1</td><td>BCSE202 Quiz 1</td><td>2026-12-10</td></tr></table>`;
+      const htmlRes = VitolParser.parseQuizzesHtml(html);
+      expect(htmlRes.success).toBe(true);
+      expect(htmlRes.quizzes[0]?.openDate).toBe('2026-12-10');
+      expect(htmlRes.quizzes[0]?.dueDate).toBeUndefined();
+
+      const start = 1796900000;
+      const jsonRes = VitolParser.parseQuizzesJson([{ name: 'BCSE202 Quiz 2', timestart: start, timeduration: 3600 }]);
+      expect(jsonRes.success).toBe(true);
+      expect(jsonRes.quizzes[0]?.dueDate).toBe(new Date((start + 3600) * 1000).toISOString());
     });
   });
 });

@@ -68,6 +68,7 @@ export interface SourceStatusReport {
   lastSuccessfulSyncAt?: string;
   lastErrorMessage?: string;
   lastErrorCode?: import('../connectors/types.js').ConnectorErrorCode;
+  retryAfterAt?: number;
   itemsDetected: number;
 }
 

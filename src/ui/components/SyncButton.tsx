@@ -5,6 +5,7 @@ import {useApp} from '../context/AppContext.js';
 import {Button} from './Button.js';
 import {Modal} from './Modal.js';
 import {LastSuccessfulSync} from './LastSuccessfulSync.js';
+import {formatIstTime} from '../format.js';
 
 const options = [
   {id:'all', label:'All', description:'VTOP, LMS and VITOL', Icon:RefreshCw},
@@ -44,6 +45,10 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
           const independent=(id==='all' ? !!(sourceReports.lms?.isConfigured||sourceReports.vitol?.isConfigured) : id!=='vtop' && !!sourceReports[id]?.isConfigured && sourceReports[id]?.status!=='auth_required');
           const requiresLogin=needsSignIn && !independent;
           const actionLabel = id !== 'vtop' ? label : needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : label;
+          const report = id === 'all' ? undefined : sourceReports[id];
+          const cooldownTime = report?.retryAfterAt && report.retryAfterAt > Date.now()
+            ? formatIstTime(new Date(report.retryAfterAt).toISOString())
+            : undefined;
           return (
           <button key={id} type="button" className="sync-option" data-source={id}
             aria-label={actionLabel} aria-describedby={`sync-description-${id}`}
@@ -58,7 +63,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
             <span className="sync-option-icon"><Icon size={19} aria-hidden="true"/></span>
             <span className="sync-option-copy">
               <strong>{id === 'all' ? 'Sync all sources' : actionLabel}</strong>
-              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : requiresLogin ? 'VTOP sign-in required' : description}</span>
+              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : cooldownTime ? `Cooldown until ${cooldownTime}` : requiresLogin ? 'VTOP sign-in required' : description}</span>
               {id !== 'all' && <LastSuccessfulSync at={sourceReports[id]?.lastSuccessfulSyncAt}/>}
             </span>
             {busy === id

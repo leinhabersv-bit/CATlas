@@ -1,3 +1,4 @@
+import {visibleVtopResponse} from './vtopAuth.js';
 import { Window } from 'happy-dom';
 import { VtopParsedExamRow, VtopParserResult } from './vtopTypes.js';
 import type { TimetableRegistration } from '../types.js';
@@ -127,15 +128,8 @@ export class VtopParser {
     let html = input.replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
     // The portal embeds hidden status templates even on authenticated schedules.
     // Only visible authentication/error notices may invalidate a verified response.
-    if(/session\s*(?:has\s*)?expired|access\s*denied|unauthorized/i.test(html)){
-      const window=new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
-      try{
-        const doc=new window.DOMParser().parseFromString(html,'text/html');
-        doc.querySelectorAll('[hidden], [aria-hidden="true"], .d-none, [style]').forEach(el=>{
-          if(el.hasAttribute('hidden')||el.getAttribute('aria-hidden')==='true'||el.classList.contains('d-none')||/display\s*:\s*none|visibility\s*:\s*hidden/i.test(el.getAttribute('style')||''))el.remove();
-        });
-        html=doc.documentElement.outerHTML;
-      }finally{void window.happyDOM.close();}
+    if (/session\s*(?:has\s*)?expired|access\s*denied|unauthorized|<form\b/i.test(html)) {
+      html = visibleVtopResponse(html).html;
     }
     const fail = (message: string): VtopParserResult => ({success: false, exams: [], isPartial: false, warnings: [message]});
     if (!html.trim() || /session\s*(?:has\s*)?expired|access\s*denied|unauthorized|<title[^>]*>[^<]*(?:error|login)|<input\b[^>]*(?:name|id)\s*=\s*["'](?:username|password|captchaStr)["']/i.test(html)) {

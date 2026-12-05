@@ -223,15 +223,21 @@ function studentLoginForm(html:string) {
 export function isVtopLoginMarkup(html:string):boolean {
   const markup=visibleMarkup(html);
   if (extractAuthorizedIDX(markup) && extractCsrf(markup)) return false;
-  if (studentLoginForm(markup)) return true;
-  if (!/session\s*(?:has\s*)?expired/i.test(markup)) return false;
+  const hasLoginForm = !!studentLoginForm(markup);
+  if (!hasLoginForm && !/session\s*(?:has\s*)?expired/i.test(markup)) return false;
+  const visible = visibleVtopResponse(markup);
+  return (hasLoginForm && !!studentLoginForm(visible.html)) || /session\s*(?:has\s*)?expired/i.test(visible.text);
+}
+
+export function visibleVtopResponse(markup:string) {
   const window=new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
   try {
-    const doc=window.DOMParser ? new window.DOMParser().parseFromString(markup,'text/html') : undefined;
-    doc?.querySelectorAll('[hidden], [aria-hidden="true"], .d-none, [style]').forEach(element=>{
-      if(element.hasAttribute('hidden')||element.getAttribute('aria-hidden')==='true'||element.classList.contains('d-none')||/display\s*:\s*none|visibility\s*:\s*hidden/i.test(element.getAttribute('style')||''))element.remove();
+    const doc=new window.DOMParser().parseFromString(markup,'text/html');
+    doc.querySelectorAll('[hidden], [aria-hidden="true"], .d-none, .modal:not(.show):not(.in), dialog:not([open])').forEach(element=>element.remove());
+    doc.querySelectorAll('[style]').forEach(element=>{
+      if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(element.getAttribute('style')||'')) element.remove();
     });
-    return /session\s*(?:has\s*)?expired/i.test(doc?.body?.textContent||'');
+    return {html:doc.documentElement.outerHTML,text:doc.body.textContent};
   } finally {void window.happyDOM.close();}
 }
 

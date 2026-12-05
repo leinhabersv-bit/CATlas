@@ -36,7 +36,7 @@ function needsVtopLogin({statusCode, headers, body}: Awaited<ReturnType<typeof m
   return statusCode === 401 ||
     (statusCode >= 300 && statusCode < 400 && typeof headers.location === 'string' &&
       /^(?:https:\/\/vtopcc\.vit\.ac\.in)?\/vtop\/login(?:[/?#]|$)/i.test(headers.location)) ||
-    isVtopLoginMarkup(body);
+    (statusCode >= 200 && statusCode < 300 && isVtopLoginMarkup(body));
 }
 
 export class VtopConnector implements ISourceConnector<RawExamItem> {
@@ -180,9 +180,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         this.authenticated = true;
         return response.body;
       }
-      break;
     }
-    throw new VtopRequestError('SESSION_UNVERIFIED', 'CATlas could not verify the VTOP session. Reconnect VTOP to try again.');
+    throw new VtopRequestError('SESSION_UNVERIFIED', 'VTOP could not confirm your session. Your saved exams are available. Retry sync or reconnect VTOP.');
   }
 
   private applyResponseCookies(state: SourceAuthSession, response: Awaited<ReturnType<typeof makeHttpsRequest>>) {
@@ -199,7 +198,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     const message = code === 'ACCESS_DENIED' ? 'VTOP denied access to this page.'
       : code === 'ENDPOINT_UNAVAILABLE' ? 'This VTOP page is temporarily unavailable.'
       : code === 'RATE_LIMITED' ? 'VTOP is limiting requests. Wait before trying again.'
-      : code === 'SESSION_UNVERIFIED' ? 'CATlas could not verify the VTOP session. Reconnect VTOP to try again.'
+      : code === 'SESSION_UNVERIFIED' ? 'VTOP could not confirm your session. Your saved exams are available. Retry sync or reconnect VTOP.'
       : 'VTOP is temporarily unavailable. Saved academic data is still available.';
     throw new VtopRequestError(code,message,status,status===429 ? retryAfterAt(retryAfter) : undefined);
   }
@@ -564,8 +563,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if(!personalMenuUnavailable)this.semesters = personalOptions.map(({id,label}) => ({id,label}));
     let currentSemester: string | undefined;
     if (!semesterId && personalOptions.length > 1) {
-      await this.refreshAuthenticatedPage(personalState,timeoutMs);
-      const dashboard = await this.makeHttpsPost('/vtop/get/dashboard/current/semester/course/details',personalState.cookies!,new URLSearchParams({authorizedID,_csrf:String(personalState.csrfToken),x:new Date().toUTCString()}).toString(),timeoutMs);
+      const dashboard = await this.retryMenuOn404('/vtop/get/dashboard/current/semester/course/details',personalState,new URLSearchParams({authorizedID,_csrf:String(personalState.csrfToken),x:new Date().toUTCString()}).toString(),timeoutMs);
       currentSemester = VtopParser.currentSemester(dashboard,personalOptions);
       if (!currentSemester) throw new Error('SEMESTER_UNAVAILABLE: current semester could not be verified');
     }

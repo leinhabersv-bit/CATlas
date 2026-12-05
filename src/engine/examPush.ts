@@ -76,7 +76,7 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     const device=(await store.examPushSubscriptions(owner)).find(item=>item.id===id);
     if (!device) return;
     try {
-      await sendExamPush(device.subscription,{title:'CATalyst test',body:'Exam push notifications work on this device.',
+      await sendExamPush(device.subscription,{title:'CATlas test',body:'Exam push notifications work on this device.',
         tag:'catalyst-test',url:'/settings'});
     } catch(error) {
       const status=(error as {statusCode?:number}).statusCode;
@@ -89,30 +89,12 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     if (typeof message.after !== 'string') return;
     if (!message.after) await store.sweepExamPush();
     const owners=await store.examPushOwners(message.after);
-    const started=Date.now();
-    const chunkSize=5;
-    for (let start=0; start<owners.length; start+=chunkSize) {
-      if (start>0 && Date.now()-started>=40000) {
-        await queueExamPushSweep(owners[start-1]);
-        return;
-      }
-      await Promise.all(owners.slice(start,start+chunkSize).map(owner=>scheduleExamPush(store,owner,now)));
-    }
+    for (const owner of owners) await scheduleExamPush(store,owner,now);
     if (owners.length===50) await queueExamPushSweep(owners[49]);
     return;
   }
   const {owner,eventId,dueAt}=message;
-  if (typeof owner!=='string' || typeof eventId!=='string' || !Number.isFinite(dueAt) || now>dueAt+2*60*60*1000) return;
-  if (now<dueAt) {
-    if (dueAt-now<=3*day && process.env.VERCEL==='1') {
-      const repo=await store.getRepository(owner);
-      const event=repo.getAllEvents(owner).find(item=>item.id===eventId);
-      if (event && examReminderAt(event)===dueAt && await store.hasExamPush(owner)) {
-        await send(topic,{owner,eventId,dueAt},{delaySeconds:Math.max(1,Math.ceil((dueAt-now)/1000)),retentionSeconds:3*86400});
-      }
-    }
-    return;
-  }
+  if (typeof owner!=='string' || typeof eventId!=='string' || !Number.isFinite(dueAt) || now<dueAt || now>dueAt+2*60*60*1000) return;
   const repo=await store.getRepository(owner);
   const event=repo.getAllEvents(owner).find(item=>item.id===eventId);
   if (!event || examReminderAt(event)!==dueAt) return;
@@ -122,7 +104,7 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     const key=sessionKey(owner+':'+id+':'+tag);
     if (!await store.claimExamPush(key,dueAt+2*day)) continue;
     try {
-      await sendExamPush(subscription,{title:'Exam reminder',body:'A VTOP exam is coming up. Open CATalyst for details.',tag,url:'/calendar'});
+      await sendExamPush(subscription,{title:'Exam reminder',body:'A VTOP exam is coming up. Open CATlas for details.',tag,url:'/calendar'});
     } catch(error) {
       const status=(error as {statusCode?:number}).statusCode;
       if (status===404 || status===410) await store.deleteExamPush(owner,id);

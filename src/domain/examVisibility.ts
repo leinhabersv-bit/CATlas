@@ -18,13 +18,8 @@ export function publishedExamSession(session?:string) {
   return session || 'Not published';
 }
 
-/** Keep upcoming official exams and at most one calendar month of past exams. */
-export function isVisibleOfficialExam(event: Pick<CanonicalEvent,'origin'|'startsOn'>, now=new Date()): boolean {
+/** Keep all dated official exams available, including past semesters. */
+export function isVisibleOfficialExam(event: Pick<CanonicalEvent,'origin'|'startsOn'>, _now=new Date()): boolean {
   if (event.origin !== 'vtop') return true;
-  if (!event.startsOn || !/^\d{4}-\d{2}-\d{2}$/.test(event.startsOn)) return false;
-  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
-  const [year,month,day]=today.split('-').map(Number) as [number,number,number];
-  const previousMonthDays=new Date(Date.UTC(year,month-1,0)).getUTCDate();
-  const cutoff=new Date(Date.UTC(year,month-2,Math.min(day,previousMonthDays))).toISOString().slice(0,10);
-  return event.startsOn >= cutoff;
+  return !!event.startsOn && /^\d{4}-\d{2}-\d{2}$/.test(event.startsOn);
 }

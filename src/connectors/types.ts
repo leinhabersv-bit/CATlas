@@ -1,7 +1,12 @@
-import { EventOrigin, CanonicalEvent } from '../domain/types.js';
+import { EventOrigin, CanonicalEvent, SourceHealth } from '../domain/types.js';
 
 export type ConnectorErrorCode =
   | 'AUTH_EXPIRED'
+  | 'SESSION_UNVERIFIED'
+  | 'ACCESS_DENIED'
+  | 'ENDPOINT_UNAVAILABLE'
+  | 'TLS_FAILURE'
+  | 'SEMESTER_UNVERIFIED'
   | 'CAPTCHA_REQUIRED'
   | 'RATE_LIMITED'
   | 'NETWORK_TIMEOUT'
@@ -36,7 +41,10 @@ export interface SyncOptions {
   studentId: string;
   forceFixture?: boolean;
   timeoutMs?: number;
+  deadlineAt?: number;
   semesterId?: string;
+  /** Server-selected, known semester candidate for the direct UniCC retrieval protocol. */
+  directSemesterId?: string;
   timetable?: VerifiedTimetable;
 }
 
@@ -45,6 +53,7 @@ export interface TimetableRegistration {
   classId: string;
   courseTitle?: string;
   faculty?: string;
+  slot?: string;
 }
 
 export interface VerifiedTimetable {
@@ -71,11 +80,13 @@ export interface SourceConnectorResult<T> {
 }
 
 export interface SourceStatusReport {
+  courseAvailability?: 'empty' | 'unmatched' | 'matched';
+  enrolledCourseCount?: number;
+  courseCheckSemester?: string;
   matchedCourses?: MatchedPortalCourse[];
   credentialsVerified?:boolean;
   registeredClassCount?: number;
   registrationVerified?: boolean;
-  parserDiagnostic?: unknown;
   semesterId?: string;
   semesters?: Array<{id: string; label: string}>;
   seatingCount?: number;
@@ -88,6 +99,8 @@ export interface SourceStatusReport {
   lastAttemptAt?: string;
   lastSuccessfulSyncAt?: string;
   lastErrorMessage?: string;
+  lastErrorCode?: ConnectorErrorCode;
+  retryAfterAt?: number;
   itemsDetected: number;
 }
 

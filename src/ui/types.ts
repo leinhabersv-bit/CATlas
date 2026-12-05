@@ -46,6 +46,9 @@ export interface UserPreferences {
 }
 
 export interface SourceStatusReport {
+  courseAvailability?: 'empty' | 'unmatched' | 'matched';
+  enrolledCourseCount?: number;
+  courseCheckSemester?: string;
   matchedCourses?: import('../connectors/types.js').MatchedPortalCourse[];
   credentialsVerified?:boolean;
   visibleExamCount?: number;
@@ -64,6 +67,7 @@ export interface SourceStatusReport {
   lastAttemptAt?: string;
   lastSuccessfulSyncAt?: string;
   lastErrorMessage?: string;
+  lastErrorCode?: import('../connectors/types.js').ConnectorErrorCode;
   itemsDetected: number;
 }
 

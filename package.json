@@ -1,7 +1,7 @@
 {
   "name": "catalyst-stage1",
   "version": "1.0.0",
-  "description": "CATalyst Exam Tracker - Stage 1 Controlled Vertical Slice",
+  "description": "CATlas independent exam, assignment and quiz tracker API",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,7 +15,10 @@
     "test": "vitest run",
     "start": "tsx src/server.ts",
     "db:import": "tsx scripts/import-repository.ts",
-    "start:prod": "node dist/server.js"
+    "start:prod": "node dist/server.js",
+    "test:connectors": "npm run build:server && node scripts/connector-regression.mjs && node scripts/api-regression.mjs",
+    "api:build": "tsc",
+    "api:start": "node --env-file-if-exists=.env dist/server.js"
   },
   "dependencies": {
     "@vercel/queue": "^0.11.0",
@@ -25,7 +28,8 @@
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "web-push": "^4.0.0"
+    "web-push": "^4.0.0",
+    "happy-dom": "^21.0.4"
   },
   "overrides": {
     "@vercel/queue": {
@@ -48,7 +52,6 @@
     "@vitejs/plugin-react": "^5.1.4",
     "autoprefixer": "^10.7.0",
     "concurrently": "^10.0.7",
-    "happy-dom": "^21.0.4",
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.19.3",

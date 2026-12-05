@@ -1,5 +1,5 @@
 /**
- * CATalyst Academic Event Tracker - Core Domain Types
+ * CATlas Academic Event Tracker - Core Domain Types
  * Strict typed definitions for Canonical Academic Events, Versions, Diffing, and Notifications.
  */
 
@@ -39,6 +39,7 @@ export interface CanonicalEvent {
   submissionUrl?: string;
   classId: string;
   slot?: string;
+  semesterVerification?: 'verified' | 'unverified';
   semesterId?: string;
   examSession?: string;
   startsOn?: string; // YYYY-MM-DD
@@ -50,6 +51,8 @@ export interface CanonicalEvent {
   seatLocation?: string;
   seatNo?: string;
   status: EventStatus;
+  /** False when the upstream assessment did not confirm its completion status. */
+  completionVerified?: boolean;
   cancellationReason?: string;
   provenance: EventProvenance;
   currentVersion: number;

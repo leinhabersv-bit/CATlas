@@ -1,66 +1,30 @@
 import React, {useState} from 'react';
+import toothless from '../assets/toothless-classroom.webp';
 import {ArrowRight, Link2, Plus, Users} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {Modal} from '../components/Modal.js';
 import {Button} from '../components/Button.js';
 
-function extractInviteToken(input: string): string {
-  const trimmed = input.trim();
-  if (!trimmed) return '';
-  try {
-    return new URL(trimmed).searchParams.get('join')?.trim() ?? '';
-  } catch {
-    return trimmed;
-  }
-}
-
 export function RoomsScreen() {
   const {rooms, classroomsLoading, classroomAction, navigateTo} = useApp();
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
-  const [formError, setFormError] = useState('');
   const creating = dialog === 'create';
 
   async function submit(event: React.FormEvent<HTMLFormElement>, type: 'create' | 'join') {
     event.preventDefault();
-    setFormError('');
     const values = new FormData(event.currentTarget);
-    if (type === 'join') {
-      const token = extractInviteToken(String(values.get('invite') ?? ''));
-      if (!token) {
-        setFormError('Enter a valid invite link or code.');
-        return;
-      }
-      setBusy(true);
-      try {
-        const result = await classroomAction({type, token});
-        if (result?.roomId) {
-          setDialog(null);
-          navigateTo('room-detail', {roomId: result.roomId});
-        }
-      } catch {
-        setFormError('Could not join class group. Please try again.');
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-
-    const name = String(values.get('name') ?? '').trim();
-    const courseCode = String(values.get('courseCode') ?? '').trim();
-    if (!name) {
-      setFormError('Enter a class group name.');
-      return;
-    }
     setBusy(true);
     try {
-      const result = await classroomAction({type, name, courseCode});
+      const code = String(values.get('invite') ?? '').trim();
+      const token = URL.canParse(code) ? new URL(code).searchParams.get('join') ?? '' : code;
+      const result = await classroomAction(type === 'join' ? {type, token} : {
+        type, name: String(values.get('name') ?? ''), courseCode: String(values.get('courseCode') ?? ''),
+      });
       if (result?.roomId) {
         setDialog(null);
         navigateTo('room-detail', {roomId: result.roomId});
       }
-    } catch {
-      setFormError('Could not create class group. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -74,11 +38,27 @@ export function RoomsScreen() {
       </div>
     </header>
     <div className="classroom-entry-actions">
-      <Button type="button" className="classroom-primary" onClick={() => { setFormError(''); setDialog('create'); }}
+      <Button type="button" className="classroom-primary" onClick={() => setDialog('create')}
         leftIcon={<Plus size={18} aria-hidden="true"/>}>Create group</Button>
-      <Button type="button" variant="outline" onClick={() => { setFormError(''); setDialog('join'); }}
+      <Button type="button" variant="outline" onClick={() => setDialog('join')}
         leftIcon={<Link2 size={18} aria-hidden="true"/>}>Join group</Button>
     </div>
+    <section className="workspace-panel classroom-tips" aria-labelledby="classroom-tips-title">
+      <div className="classroom-tips-portrait">
+        <img src={toothless} alt="Toothless looking curiously at you" width={512} height={512} decoding="async"/>
+      </div>
+      <div className="classroom-tips-copy">
+        <p className="workspace-kicker">Your classroom guide</p>
+        <h2 id="classroom-tips-title">Toothless’s tips</h2>
+        <p className="classroom-tips-intro">Don't let deadlines sneak up on your squad.</p>
+        <ol className="classroom-tips-steps">
+          <li><strong>Create or join.</strong> Make a class group or use an invite link or code.</li>
+          <li><strong>Invite your classmates.</strong> Open the group and tap Share invite.</li>
+          <li><strong>Plan together.</strong> Leaders and helpers publish reminders; members can suggest them.</li>
+          <li><strong>Stay on track.</strong> Check shared deadlines and mark your tasks done.</li>
+        </ol>
+      </div>
+    </section>
     <section className="workspace-panel">
       <div className="classroom-panel-heading"><Users size={20} aria-hidden="true"/><h2>Your class groups</h2></div>
       {classroomsLoading && <p className="workspace-note" role="status">Loading classrooms…</p>}
@@ -92,14 +72,13 @@ export function RoomsScreen() {
         </button></li>)}
       </ul>}
     </section>
-    <Modal isOpen={dialog !== null} onClose={() => { setFormError(''); setDialog(null); }} title={creating ? 'Create a class group' : 'Join a class group'}
+    <Modal isOpen={dialog !== null} onClose={() => setDialog(null)} title={creating ? 'Create a class group' : 'Join a class group'}
       className="classroom-entry-dialog" mobileSheet>
       {dialog && <form key={dialog} className="grid gap-3" onSubmit={event => void submit(event, dialog)}>
         {creating ? <>
           <label className="planner-field">Class group name<input name="name" required maxLength={80}/></label>
           <label className="planner-field">Course code (optional)<input name="courseCode" maxLength={20}/></label>
         </> : <label className="planner-field">Invite link or code<input name="invite" required maxLength={400}/></label>}
-        {formError && <p role="alert" className="text-sm font-medium text-[var(--bad)]">{formError}</p>}
         <Button type="submit" className="classroom-primary" isLoading={busy}>{creating ? 'Create group' : 'Join group'}</Button>
       </form>}
     </Modal>

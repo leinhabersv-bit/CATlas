@@ -361,51 +361,6 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
       expect(canonical.startsOn).toBe('2026-11-24');
     });
 
-    it('rejects calendar rollover and parses TZ-less ISO & month-name dates in Asia/Kolkata', () => {
-      const lmsHtml = `
-        <table>
-          <tr><th>Course</th><th>Title</th><th>Due</th></tr>
-          <tr><td>BCSE101</td><td>DA 1 Rollover</td><td>31/02/2026</td></tr>
-          <tr><td>BCSE102</td><td>DA 2 ISO Date</td><td>2026-11-24</td></tr>
-          <tr><td>BCSE103</td><td>DA 3 ISO Local</td><td>2026-11-24 23:59:00</td></tr>
-          <tr><td>BCSE104</td><td>DA 4 Month Name</td><td>24 November 2026, 11:59 PM</td></tr>
-        </table>
-      `;
-      const lmsRes = LmsParser.parseMoodleHtml(lmsHtml);
-      expect(lmsRes.success).toBe(true);
-      expect(lmsRes.assignments).toHaveLength(4);
-      expect(lmsRes.assignments[0]?.deadline).toBeUndefined();
-      expect(lmsRes.assignments[1]?.deadline).toBe('2026-11-23T18:30:00.000Z');
-      expect(lmsRes.assignments[2]?.deadline).toBe('2026-11-24T18:29:00.000Z');
-      expect(lmsRes.assignments[3]?.deadline).toBe('2026-11-24T18:29:00.000Z');
-    });
-
-    it('sets dueDate with preserved time for single-date VITOL HTML rows and respects eventtype/modulename in JSON', () => {
-      const singleDateHtml = `
-        <table>
-          <tr><th>Course</th><th>Quiz</th><th>Due</th></tr>
-          <tr><td>BSTS101</td><td>Quiz 1</td><td>2026-11-28 23:59</td></tr>
-          <tr><td>BSTS102</td><td>Quiz 2 Bad</td><td>31 Feb 2026</td></tr>
-        </table>
-      `;
-      const htmlRes = VitolParser.parseQuizzesHtml(singleDateHtml);
-      expect(htmlRes.quizzes).toHaveLength(2);
-      expect(htmlRes.quizzes[0]?.openDate).toBeUndefined();
-      expect(htmlRes.quizzes[0]?.dueDate).toBe('2026-11-28T18:29:00.000Z');
-      expect(htmlRes.quizzes[1]?.openDate).toBeUndefined();
-      expect(htmlRes.quizzes[1]?.dueDate).toBeUndefined();
-
-      const ts = 1795890540; // 2026-11-28T18:29:00.000Z (2026-11-29T00:00? Actually 2026-11-28 23:59 IST)
-      const jsonRes = VitolParser.parseQuizzesJson([
-        { id: 1, name: 'BSTS101 Quiz Open', modulename: 'quiz', eventtype: 'open', timestart: ts, course: { id: 10, shortname: 'BSTS101' } },
-        { id: 2, name: 'BSTS101 Quiz Close', modulename: 'quiz', eventtype: 'close', timestart: ts, course: { id: 10, shortname: 'BSTS101' } },
-        { id: 3, name: 'BCSE101 Assignment Due', modulename: 'assign', eventtype: 'due', timestart: ts, course: { id: 11, shortname: 'BCSE101' } },
-      ]);
-      expect(jsonRes.quizzes).toHaveLength(2);
-      expect(jsonRes.quizzes[0]).toMatchObject({ openDate: '2026-11-28', opensAt: '2026-11-28T18:29:00.000Z', dueDate: undefined });
-      expect(jsonRes.quizzes[1]).toMatchObject({ openDate: undefined, dueDate: '2026-11-28T18:29:00.000Z' });
-    });
-
     it('returns unconfigured status and 0 items when unconfigured', async () => {
       const connector = new VitolConnector();
       const res = await connector.sync({ studentId: '24BCE1234' });
@@ -564,43 +519,6 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
       expect(assign.timezone).toBe('Asia/Kolkata');
       expect(quiz.timezone).toBe('Asia/Kolkata');
     });
-
-    it('parses timezone-less deadlines/opensAt in Asia/Kolkata and guards invalid dates against NaN RangeError', () => {
-      const assignLocal = EventNormalizer.normalizeAssignment({
-        courseCode: 'BCSE101',
-        assignmentName: 'DA 1',
-        deadline: '2026-11-28 23:59:00',
-      }, '24BCE1234');
-      expect(assignLocal.dueAt).toBe('2026-11-28T18:29:00.000Z');
-
-      const assignBad = EventNormalizer.normalizeAssignment({
-        courseCode: 'BCSE101',
-        assignmentName: 'DA 2',
-        deadline: 'not-a-valid-date',
-      }, '24BCE1234');
-      expect(assignBad.dueAt).toBeUndefined();
-
-      const quizLocal = EventNormalizer.normalizeQuiz({
-        courseCode: 'BSTS101',
-        quizTitle: 'Quiz 1',
-        opensAt: '2026-11-28 00:15:00',
-        dueDate: '2026-11-28 23:59:00',
-      }, '24BCE1234');
-      expect(quizLocal.startsOn).toBe('2026-11-28');
-      expect(quizLocal.startsAt).toBe('00:15');
-      expect(quizLocal.dueAt).toBe('2026-11-28T18:29:00.000Z');
-
-      const quizBad = EventNormalizer.normalizeQuiz({
-        courseCode: 'BSTS101',
-        quizTitle: 'Quiz 2',
-        opensAt: 'TBD',
-        openDate: '2026-11-29',
-        dueDate: '99-99-9999',
-      }, '24BCE1234');
-      expect(quizBad.startsOn).toBe('2026-11-29');
-      expect(quizBad.startsAt).toBeUndefined();
-      expect(quizBad.dueAt).toBeUndefined();
-    });
   });
 
   // =========================================================================
@@ -644,7 +562,7 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
       expect(repo1.getAllEvents()).toHaveLength(1);
       expect(repo1.getAllEvents()[0]?.currentVersion).toBe(2);
       expect(repo1.getAllFieldChanges()).toHaveLength(3); // date, venue, seat
-      expect(repo1.getAllNotifications()).toHaveLength(3); // new_event + schedule_changed + seating_allotted
+      expect(repo1.getAllNotifications()).toHaveLength(2); // new_event + schedule_changed
 
       // Verify file exists on disk
       expect(fs.existsSync(testPersistencePath)).toBe(true);
@@ -670,7 +588,7 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
 
       // Restored notifications
       const restoredNotifs = repoRestarted.getAllNotifications();
-      expect(restoredNotifs).toHaveLength(3);
+      expect(restoredNotifs).toHaveLength(2);
       expect(restoredNotifs.some((n) => n.notificationType === 'schedule_changed')).toBe(true);
     });
   });

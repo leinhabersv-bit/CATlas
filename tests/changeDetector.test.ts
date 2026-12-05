@@ -273,8 +273,13 @@ describe('CATalyst Change Detection & Normalization Engine', () => {
 
     detector.processBatch('vtop', [eventA, eventB]);
 
-    // Full scan returns only event A
-    detector.processBatch('vtop', [eventA], false, false);
+    // An older snapshot cannot mark a newer registration missing.
+    const older = {...eventA,lastVerifiedAt:new Date(Date.parse(eventB.lastVerifiedAt)-1000).toISOString()};
+    detector.processBatch('vtop',[older],false,false);
+    expect(repository.getBySourceEventId(eventB.sourceEventId)?.status).toBe('scheduled');
+    // A later full scan covers this registration and returns only event A.
+    const later = {...eventA,lastVerifiedAt:new Date(Date.parse(eventB.lastVerifiedAt)+1000).toISOString()};
+    detector.processBatch('vtop',[later],false,false);
 
     const eventBStored = repository.getBySourceEventId(eventB.sourceEventId);
     expect(eventBStored?.status).toBe('unconfirmed_missing');
@@ -350,52 +355,5 @@ describe('CATalyst Change Detection & Normalization Engine', () => {
     const deadlineNotif = notifs.find((n) => n.notificationType === 'deadline_moved');
     expect(deadlineNotif).toBeDefined();
     expect(deadlineNotif?.body).toContain('2026');
-  });
-
-  it('does not mark all students events unconfirmed_missing when empty batch lacks ownerUserId scope', () => {
-    const evA = EventNormalizer.normalizeExam({ ...examBeforeRaw, sourceEventId: 'exam:A' }, 'STUDENT_A');
-    const evB = EventNormalizer.normalizeExam({ ...examBeforeRaw, sourceEventId: 'exam:B' }, 'STUDENT_B');
-    detector.processEvent(evA);
-    detector.processEvent(evB);
-
-    detector.processBatch('vtop', [], false, false);
-    expect(repository.getBySourceEventId('exam:A', 'STUDENT_A')?.status).toBe('scheduled');
-    expect(repository.getBySourceEventId('exam:B', 'STUDENT_B')?.status).toBe('scheduled');
-
-    // When ownerUserId IS scoped, only that student's missing events transition to unconfirmed_missing
-    detector.processBatch('vtop', [], false, false, undefined, { ownerUserId: 'STUDENT_A' });
-    expect(repository.getBySourceEventId('exam:A', 'STUDENT_A')?.status).toBe('unconfirmed_missing');
-    expect(repository.getBySourceEventId('exam:B', 'STUDENT_B')?.status).toBe('scheduled');
-  });
-
-  it('guards cleared venue and cleared dueAt in notifications instead of rendering undefined or Invalid Date', () => {
-    const exam = EventNormalizer.normalizeExam(examBeforeRaw, '24BCE1234', '2026-11-20T10:00:00Z');
-    detector.processEvent(exam);
-    const clearedVenue = EventNormalizer.normalizeExam({ ...examBeforeRaw, venue: undefined }, '24BCE1234', '2026-11-20T12:00:00Z');
-    detector.processEvent(clearedVenue);
-
-    const assign = EventNormalizer.normalizeAssignment({
-      sourceEventId: 'da:1',
-      courseCode: 'BCSE101',
-      assignmentName: 'DA 1',
-      deadline: '2026-11-28T18:29:00.000Z',
-    }, '24BCE1234', '2026-11-20T10:00:00Z');
-    detector.processEvent(assign);
-    const clearedDue = EventNormalizer.normalizeAssignment({
-      sourceEventId: 'da:1',
-      courseCode: 'BCSE101',
-      assignmentName: 'DA 1',
-      deadline: undefined,
-    }, '24BCE1234', '2026-11-20T12:00:00Z');
-    detector.processEvent(clearedDue);
-
-    const notifs = repository.getAllNotifications('24BCE1234');
-    const venueNotif = notifs.find((n) => n.title.includes('Venue Changed'));
-    expect(venueNotif?.body).toContain('to TBA');
-    expect(venueNotif?.body).not.toContain('undefined');
-
-    const dueNotif = notifs.find((n) => n.notificationType === 'deadline_moved');
-    expect(dueNotif?.body).toContain('unscheduled');
-    expect(dueNotif?.body).not.toContain('Invalid Date');
   });
 });

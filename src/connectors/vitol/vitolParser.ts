@@ -1,31 +1,5 @@
 import { RawQuizItem } from '../../adapters/normalizer.js';
-import { formatIstDate, parseValidDate } from '../moodle/dateParser.js';
 import { VitolParserResult } from './vitolTypes.js';
-
-const COURSE_CODE_RE = /\b([A-Z]{3,5}\d{3,4}[A-Z]?)\b/i;
-
-const HTML_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-};
-
-function decodeHtmlText(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (_, entity: string) => {
-      if (entity.startsWith('#')) {
-        const n = entity[1]?.toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
-        return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
-      }
-      return HTML_ENTITIES[entity.toLowerCase()] ?? '';
-    })
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 export class VitolParser {
   /**
@@ -44,52 +18,38 @@ export class VitolParser {
       };
     }
 
-    const visibleHtml = html.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
-    if (/<input\b[^>]*\bname\s*=\s*["']?(?:password|username)["']?|\bnotloggedin\b|session\s*(?:has\s*)?expired/i.test(visibleHtml)) {
-      return {
-        success: false,
-        quizzes: [],
-        isPartial: false,
-        warnings: ['VITOL HTML appears to be an unauthenticated or expired session page'],
-      };
-    }
-
-    const hasTable = /<table\b[^>]*>[\s\S]*?<tr\b/i.test(visibleHtml);
-    const hasEmptyMarker = /no\s+(?:upcoming\s+)?(?:quizzes?|assessments?|events?|records?|data)\b|nothing\s+to\s+(?:display|show)|data-region=["'](?:event-list|calendar|empty-message)/i.test(visibleHtml);
-
+    // Match rows in quiz tables or calendar events
     const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    const cellRegex = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi;
+
     let rowMatch: RegExpExecArray | null;
-    while ((rowMatch = rowRegex.exec(visibleHtml)) !== null) {
+    while ((rowMatch = rowRegex.exec(html)) !== null) {
       const rowContent = rowMatch[1] || '';
       const cells: string[] = [];
-      const cellRegex = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi;
       let cellMatch: RegExpExecArray | null;
 
       while ((cellMatch = cellRegex.exec(rowContent)) !== null) {
-        cells.push(decodeHtmlText(cellMatch[1]!));
+        cells.push(cellMatch[1]!.replace(/<[^>]*>/g, '').trim());
       }
 
       if (cells.length >= 2) {
         const text = cells.join(' ');
-        const courseMatch = text.match(COURSE_CODE_RE);
-        if (courseMatch && /\b(?:quiz(?:zes)?|assessments?|tests?|mcqs?)\b/i.test(text)) {
+        const courseMatch = text.match(/([A-Z]{3,4}\d{3,4}[A-Z]?)/i);
+        if (courseMatch && /quiz|assessment|test|mcq/i.test(text)) {
           const courseCode = courseMatch[1]!.toUpperCase();
           const quizTitle = cells[1] || cells[0] || 'Online Quiz';
-
-          const parsedDates: Date[] = [];
-          for (const cell of cells) {
-            const parsedDate = parseValidDate(cell);
-            if (parsedDate) parsedDates.push(parsedDate);
-          }
-
+          
           let openDate: string | undefined = undefined;
           let dueDate: string | undefined = undefined;
 
-          if (parsedDates.length === 1) {
-            dueDate = parsedDates[0]!.toISOString();
-          } else if (parsedDates.length >= 2) {
-            openDate = formatIstDate(parsedDates[0]!);
-            dueDate = parsedDates[1]!.toISOString();
+          // Attempt to extract dates
+          for (const cell of cells) {
+            const timestamp = Date.parse(cell);
+            if (!isNaN(timestamp)) {
+              const iso = new Date(timestamp).toISOString();
+              if (!openDate) openDate = iso.slice(0, 10);
+              else dueDate = iso;
+            }
           }
 
           quizzes.push({
@@ -104,13 +64,8 @@ export class VitolParser {
       }
     }
 
-    const recognized = quizzes.length > 0 || hasTable || hasEmptyMarker;
-    if (!recognized) {
-      warnings.push('Unrecognized VITOL HTML structure: no quiz table or event list found');
-    }
-
     return {
-      success: recognized,
+      success: quizzes.length > 0,
       quizzes,
       isPartial: warnings.length > 0,
       warnings,
@@ -135,35 +90,20 @@ export class VitolParser {
 
     for (const ev of events) {
       try {
-        const mod = ev?.component || (ev?.modulename ? `mod_${ev.modulename}` : undefined);
-        if (mod && mod !== 'mod_quiz') continue;
-
-        const eventType = typeof ev?.eventtype === 'string' ? ev.eventtype.toLowerCase() : undefined;
-        if (eventType && !['open', 'close', 'due'].includes(eventType)) continue;
-
-        const name = typeof ev?.name === 'string' ? ev.name : '';
-        const courseMatch =
-          String(ev?.course?.shortname || '').match(COURSE_CODE_RE) ||
-          String(ev?.course?.fullname || '').match(COURSE_CODE_RE) ||
-          name.match(COURSE_CODE_RE);
+        const name = ev.name || '';
+        const courseMatch = name.match(/([A-Z]{3,4}\d{3,4}[A-Z]?)/i);
         const courseCode = courseMatch ? courseMatch[1]!.toUpperCase() : 'UNKNOWN';
-
-        const validTs = typeof ev?.timestart === 'number' && Number.isFinite(ev.timestart) && ev.timestart > 0;
-        const date = validTs ? new Date(ev.timestart * 1000) : undefined;
-        const isOpen = eventType === 'open';
-        const openDate = isOpen && date ? formatIstDate(date) : undefined;
-        const opensAt = isOpen && date ? date.toISOString() : undefined;
-        const dueDate = !isOpen && date ? date.toISOString() : undefined;
+        
+        const openDate = ev.timestart ? new Date(ev.timestart * 1000).toISOString().slice(0, 10) : undefined;
+        const dueDate = ev.timestart ? new Date(ev.timestart * 1000).toISOString() : undefined;
 
         quizzes.push({
           source: 'vitol',
-          ...(ev?.id != null ? { sourceEventId: `vitol:moodle:event:${ev.id}` } : {}),
           courseCode,
           quizTitle: name,
           openDate,
-          ...(opensAt ? { opensAt } : {}),
           dueDate,
-          classId: ev?.courseid || ev?.course?.id ? `COURSE-${ev.courseid || ev.course.id}` : 'ONLINE',
+          classId: 'ONLINE',
         });
       } catch (err) {
         warnings.push(`Error parsing VITOL quiz event: ${err}`);
@@ -171,7 +111,7 @@ export class VitolParser {
     }
 
     return {
-      success: true,
+      success: quizzes.length > 0,
       quizzes,
       isPartial: warnings.length > 0,
       warnings,

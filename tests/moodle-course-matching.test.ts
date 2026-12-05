@@ -33,6 +33,13 @@ describe('Moodle courses matched to a personal VTOP timetable', () => {
     ], [timetable[0]!, timetable[2]!], true);
     expect([...matches].map(([id, row]) => [id, row.faculty])).toEqual([[1, '9001 - Iris Example - School']]);
   });
+  it('recognizes a course code separated by punctuation without weakening faculty matching',()=>{
+    expect(matchCourses([{id:11,fullname:'TEST-1001',shortname:'A',teachers:'Teacher: Iris Example'}],[timetable[0]!],true).get(11)?.classId).toBe('CH001');
+  });
+  it('accepts a reordered exact faculty name without fuzzy matching',()=>{
+    const matches=matchCourses([{id:7,fullname:'TEST1001',shortname:'A',teachers:'Teacher: Example Iris'}],[timetable[0]!],true);
+    expect(matches.get(7)?.classId).toBe(timetable[0]!.classId);
+  });
   it('links a single Moodle course to both registered sections when Moodle confirms their shared teacher',()=>{
     const sections = [{...timetable[0]!}, {...timetable[0]!,classId:'CH004'}];
     const course = {id:1, fullname:'TEST1001', shortname:'Synthetic course', teachers:'Teacher: Iris Example'};

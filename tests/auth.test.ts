@@ -29,7 +29,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
       } as any;
 
       const loginHandler = (app._router.stack as any[]).find(
-        (layer: any) => layer.route && layer.route.path === '/api/auth/login' && layer.route.methods.post
+        (layer: any) => layer.route && [layer.route.path].flat().includes('/api/auth/login') && layer.route.methods.post
       )?.route?.stack[0]?.handle;
 
       expect(loginHandler).toBeDefined();
@@ -50,7 +50,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
       } as any;
 
       const sessionHandler = (app._router.stack as any[]).find(
-        (layer: any) => layer.route && layer.route.path === '/api/auth/session' && layer.route.methods.get
+        (layer: any) => layer.route && [layer.route.path].flat().includes('/api/auth/session') && layer.route.methods.get
       )?.route?.stack[0]?.handle;
 
       await sessionHandler(req, res);
@@ -82,7 +82,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
       } as any;
 
       const sessionHandler = (app._router.stack as any[]).find(
-        (layer: any) => layer.route && layer.route.path === '/api/auth/session' && layer.route.methods.get
+        (layer: any) => layer.route && [layer.route.path].flat().includes('/api/auth/session') && layer.route.methods.get
       )?.route?.stack[0]?.handle;
 
       await sessionHandler(req, res);
@@ -118,7 +118,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
       } as any;
 
       const logoutHandler = (app._router.stack as any[]).find(
-        (layer: any) => layer.route && layer.route.path === '/api/auth/logout' && layer.route.methods.post
+        (layer: any) => layer.route && [layer.route.path].flat().includes('/api/auth/logout') && layer.route.methods.post
       )?.route?.stack[0]?.handle;
 
       await logoutHandler(req, res);
@@ -147,7 +147,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
       } as any;
 
       const eventsHandler = (app._router.stack as any[]).find(
-        (layer: any) => layer.route && layer.route.path === '/api/events' && layer.route.methods.get
+        (layer: any) => layer.route && [layer.route.path].flat().includes('/api/events') && layer.route.methods.get
       )?.route?.stack[0]?.handle;
 
       await eventsHandler(req, res);
@@ -179,7 +179,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
       } as any;
 
       const eventsHandler = (app._router.stack as any[]).find(
-        (layer: any) => layer.route && layer.route.path === '/api/events' && layer.route.methods.get
+        (layer: any) => layer.route && [layer.route.path].flat().includes('/api/events') && layer.route.methods.get
       )?.route?.stack[0]?.handle;
 
       await eventsHandler(req, res);
@@ -291,7 +291,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
 
     it('rejects POST /api/sources/vtop/login when authentication fails and returns HTTP 401', async () => {
       const vtopLoginHandler = (app._router.stack as any[]).find(
-        (layer: any) => layer.route && layer.route.path === '/api/sources/vtop/login' && layer.route.methods.post
+        (layer: any) => layer.route && [layer.route.path].flat().includes('/api/sources/vtop/login') && layer.route.methods.post
       )?.route?.stack[0]?.handle;
 
       expect(vtopLoginHandler).toBeDefined();
@@ -469,7 +469,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
 
     it('POST /api/sources/vtop/login on genuine success sets session vtopConnected = true', async () => {
       const vtopLoginHandler = (app._router.stack as any[]).find(
-        (layer: any) => layer.route && layer.route.path === '/api/sources/vtop/login' && layer.route.methods.post
+        (layer: any) => layer.route && [layer.route.path].flat().includes('/api/sources/vtop/login') && layer.route.methods.post
       )?.route?.stack[0]?.handle;
 
       const token = 'live-user-token-2';

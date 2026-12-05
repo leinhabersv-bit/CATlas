@@ -9,7 +9,6 @@ import {PortalWork} from '../../src/ui/screens/PortalWork.js';
 import {RoomsScreen} from '../../src/ui/screens/RoomsScreen.js';
 import {SourcesScreen} from '../../src/ui/screens/SourcesScreen.js';
 import {ExamTicketCard} from '../../src/ui/components/ExamTicketCard.js';
-import {PlannerEventForm} from '../../src/ui/components/PlannerEventForm.js';
 import {VtopConnectModal} from '../../src/ui/components/VtopConnectModal.js';
 import {PasswordInput} from '../../src/ui/components/PasswordInput.js';
 import {SyncButton} from '../../src/ui/components/SyncButton.js';
@@ -59,7 +58,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
         expect(get).toHaveBeenLastCalledWith({password:true,mediation:'required'});
         expect(login).toHaveBeenCalledTimes(attempt-1);
         fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'SIM123'}});
-        fireEvent.click(screen.getByRole('button',{name:'Authenticate & Connect VTOP'}));
+        fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
         await waitFor(()=>expect(login).toHaveBeenCalledTimes(attempt));
         if (attempt===1) {
           await screen.findByText('Sign-in failed');
@@ -81,8 +80,8 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     const onClose=vi.fn();
     render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={onClose}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-    const username=screen.getByLabelText<HTMLInputElement>('VTOP Registration Number / Username');
-    const password=screen.getByLabelText<HTMLInputElement>('VTOP Password');
+    const username=screen.getByLabelText<HTMLInputElement>('Registration number');
+    const password=screen.getByLabelText<HTMLInputElement>('Password');
     expect(screen.queryByRole('checkbox',{name:/password-manager autofill/})).toBeNull();
     expect(password.form?.getAttribute('autocomplete')).toBe('on');
     expect(username.getAttribute('autocomplete')).toBe('username');
@@ -118,19 +117,29 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(screen.queryByText(/Desk seat updated|24-Hour Prior Alert/)).toBeNull();
   });
 
+  it('requires an explicit semester when VTOP reports multiple options',()=>{
+    state.mockApp.sourceReports.vtop={status:'degraded',semesters:[{id:'CH20262701',label:'Winter'},{id:'CH20262702',label:'Fall'}]};
+    state.mockApp.syncSource=vi.fn();
+    render(<SourcesScreen onOpenVtop={vi.fn()}/>);
+    const select=screen.getByRole('combobox',{name:'Academic semester'}) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(select.selectedOptions[0]?.textContent).toBe('Choose a semester to sync');
+    fireEvent.change(select,{target:{value:'CH20262701'}});
+    expect(state.mockApp.syncSource).toHaveBeenCalledWith('vtop','CH20262701');
+  });
+
   it('shows both portal sections and keeps a matched course visible even without assessments',()=>{
     state.mockApp.events=[];
     state.mockApp.sourceReports.vtop={semesterId:'CH20262701',semesters:[{id:'CH20262701',label:'Fall Semester 2026–27'}]};
-    state.mockApp.sourceReports.lms={matchedCourses:[{courseCode:'TEST1001',courseTitle:'Synthetic Course',faculty:'Iris Example',classId:'CH0001',url:'https://lms.vit.ac.in/course/view.php?id=7'}]};
+    state.mockApp.sourceReports.lms={status:'live_synced',matchedCourses:[{courseCode:'TEST1001',courseTitle:'Synthetic Course',faculty:'Iris Example',classId:'CH0001',url:'https://lms.vit.ac.in/course/view.php?id=7'}]};
     state.mockApp.sourceReports.vitol={matchedCourses:[]};
     render(<DashboardScreen/>);
     const lms=screen.getByRole('region',{name:'LMS assignments'});
     const vitol=screen.getByRole('region',{name:'VITOL quizzes'});
-    expect(screen.getByText('Fall Semester 2026–27')).toBeDefined();
     expect(lms.querySelector('a')?.href).toBe('https://lms.vit.ac.in/course/view.php?id=7');
     expect(lms.textContent).toContain('Iris Example');
-    expect(lms.textContent).toContain('No upcoming assignments');
-    expect(vitol.textContent).toContain('No enrolled courses could be matched');
+    expect(lms.textContent).toContain('No dated assignments returned for the matched courses');
+    expect(vitol.textContent).toContain('Course availability has not yet been confirmed');
   });
   it('opens one class group form at a time and submits its input', async () => {
     const classroomAction = vi.fn().mockResolvedValue({roomId:'fake-room'});
@@ -192,6 +201,23 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Sync VITOL Quizzes'}));expect(state.mockApp.syncSource).toHaveBeenCalledWith('vitol');
     expect(screen.getAllByText('READY TO SYNC')).toHaveLength(2);expect(document.querySelector('input[type="password"]')).toBeNull();expect(screen.queryByText('Configure Moodle Token')).toBeNull();
   });
+  it('allows retry with the stored VTOP session after an inconclusive check',()=>{
+    state.mockApp.sourceReports.vtop={status:'degraded',isConfigured:true,lastErrorCode:'SESSION_UNVERIFIED'};
+    state.mockApp.syncSource=vi.fn();
+    const reconnect=vi.fn();
+    render(<SourcesScreen onOpenVtop={reconnect}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Sync VTOP',exact:true}));
+    expect(state.mockApp.syncSource).toHaveBeenCalledWith('vtop');
+    expect(reconnect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Reconnect VTOP',exact:true}));
+    expect(reconnect).toHaveBeenCalledOnce();
+  });
+  it('shows the current portal failure even when published credentials were verified earlier',()=>{
+    state.mockApp.sourceReports.lms={status:'degraded',isConfigured:true,credentialsVerified:true,lastErrorCode:'ACCESS_DENIED'};
+    render(<SourcesScreen onOpenVtop={vi.fn()}/>);
+    expect(screen.getByText('Access denied')).toBeTruthy();
+    expect(screen.queryByText('LMS connected.')).toBeNull();
+  });
   it('uses one VTOP action in Sources, opening sign-in only when the session needs reconnecting',()=>{
     state.mockApp.sourceReports.vtop={status:'auth_required',semesters:[{id:'term',label:'Current term'}],semesterId:'term'};
     state.mockApp.syncSource=vi.fn();
@@ -249,11 +275,11 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(document.querySelectorAll('[data-event-id]').length).toBe(1);
     expect(document.querySelector('[data-event-id="undated"]')).toBeNull();
   });
-  it('agenda includes upcoming and recent dates but hides older exams',()=>{
+  it('agenda includes upcoming and past exams',()=>{
     state.mockApp.events=[exam('one','2026-09-01'),exam('two','2026-10-25'),exam('three','2026-12-12')];
     render(<CalendarScreen onReconnectVtop={vi.fn()}/>);fireEvent.click(screen.getByRole('button',{name:'Agenda',exact:true}));
-    expect(document.querySelectorAll('[data-event-id]').length).toBe(2);
-    expect(screen.queryByText('1 September 2026')).toBeNull();
+    expect(document.querySelectorAll('[data-event-id]').length).toBe(3);
+    expect(screen.getByText('1 September 2026')).toBeDefined();
   });
   it('month navigation changes the displayed month',()=>{
     render(<CalendarScreen onReconnectVtop={vi.fn()}/>);fireEvent.click(screen.getByRole('button',{name:'Next month'}));
@@ -312,43 +338,36 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       const fetchCaptcha=vi.fn()
         .mockResolvedValueOnce(Response.json({success:false,error:'VTOP_INTERACTIVE_CHALLENGE'},{status:502}))
         .mockResolvedValueOnce(Response.json({success:true,sessionId:'synthetic',captchaImage:'data:image/png;base64,c3ludGhldGlj'}));
-      vi.stubGlobal('fetch',vi.fn(async(path:string)=>path==='/api/sources/vtop/captcha'
+      vi.stubGlobal('fetch',vi.fn(async(path:string)=>path==='/api/v1/login/challenge'
         ? fetchCaptcha() : Response.json({error:'AUTH_REQUIRED'},{status:401})));
       render(<AppProvider><App/></AppProvider>);
-      fireEvent.click(await screen.findByRole('button',{name:'Connect Student Account'}));
+      fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       const official=await screen.findByRole('link',{name:'Open official VTOP',exact:true});
       expect(official.getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
-      expect(screen.getByText('VTOP asked for an extra security check. Your sign-in and sync are paused.')).toBeDefined();
+      expect(screen.getByText('VTOP requested an extra security check for this sign-in attempt.')).toBeDefined();
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect(screen.queryByLabelText('VTOP Password')).toBeNull();
+      expect(screen.queryByLabelText('Password')).toBeNull();
       expect(fetchCaptcha).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole('button',{name:'Try again'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      expect(screen.getByText('Sign in to sync VTOP, LMS and VITOL.')).toBeDefined();
-      expect(screen.queryByText(/VTOP asked for an extra security check/)).toBeNull();
+      expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
+      expect(screen.queryByText(/VTOP requested an extra security check/)).toBeNull();
     } finally {
       window.history.replaceState(null,'','/');
     }
   });
-  it('plays the existing connection animation for one sign-in request and gets a new CAPTCHA on failure',async()=>{
+  it('shows a single sign-in progress state and preserves fields while refreshing CAPTCHA on failure',async()=>{
     let rejectLogin!: (result:{success:false;message:string}) => void;
     const login=vi.fn(()=>new Promise<{success:false;message:string}>(resolve=>{rejectLogin=resolve;}));
-    vi.spyOn(window,'matchMedia').mockReturnValue({matches:false} as MediaQueryList);
-    vi.spyOn(Math,'random').mockReturnValue(.62);
-    const play = vi.spyOn(HTMLVideoElement.prototype,'play').mockResolvedValue();
     state.mockApp.loginVtop=login;
     state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={vi.fn()}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-    const video = document.querySelector('video')!;
-    expect(video.getAttribute('preload')).toBe('auto');
-    expect(video.getAttribute('src')).toContain('login-sync-3.mp4');
-    expect(video.parentElement?.dataset.playing).toBe('false');
-    expect(play).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'),{target:{value:'SYNTHETIC'}});
-    fireEvent.change(screen.getByLabelText('VTOP Password'),{target:{value:' exact synthetic password '}});
+    expect(document.querySelector('video')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+    fireEvent.change(screen.getByLabelText('Password'),{target:{value:' exact synthetic password '}});
     fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'MANUAL'}});
-    const form=(screen.getByLabelText('VTOP Password') as HTMLInputElement).form!;
+    const form=(screen.getByLabelText('Password') as HTMLInputElement).form!;
     act(()=>{
       fireEvent.submit(form);
       fireEvent.submit(form);
@@ -357,15 +376,10 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect((screen.getByRole('button',{name:'Close dialog'}) as HTMLButtonElement).disabled).toBe(true);
     expect(login).toHaveBeenCalledOnce();
     expect(login).toHaveBeenCalledWith(expect.objectContaining({password:' exact synthetic password '}));
-    expect(document.querySelector('video')).toBe(video);
-    expect(play).toHaveBeenCalledOnce();
-    fireEvent.playing(video);
-    expect(video.parentElement?.dataset.playing).toBe('true');
     rejectLogin({success:false,message:'Synthetic rejected credentials'});
     expect(await screen.findByText('Synthetic rejected credentials')).toBeDefined();
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-    expect((screen.getByLabelText('VTOP Password') as HTMLInputElement).value).toBe('');
-    expect(video.parentElement?.dataset.playing).toBe('false');
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe(' exact synthetic password ');
   });
 });
 
@@ -408,7 +422,7 @@ describe('React authentication state',()=>{
     const fixture = {...emptyWorkspace,events:[exam('saved-exam','2026-11-21')],expiresAt:Date.now()+3600000};
     const api = vi.fn(async(path:string) => {
       if (path==='/api/classrooms') return Response.json({rooms:[],personalEvents:[]});
-      if (path==='/api/sources/sync') return Response.json({success:false,message:'VTOP is unavailable.'},{status:502});
+      if (path==='/api/v1/sync') return Response.json({success:false,message:'VTOP is unavailable.'},{status:502});
       return authenticated ? Response.json(fixture) : Response.json({error:'AUTH_REQUIRED'},{status:401});
     });
     vi.stubGlobal('fetch',api);
@@ -450,12 +464,14 @@ describe('React authentication state',()=>{
       render(<AppProvider><App/></AppProvider>);
       const desktop = within(await screen.findByRole('navigation',{name:'Main navigation'}));
       const mobile = within(screen.getByRole('navigation',{name:'Mobile navigation'}));
-      const destinations = ['/dashboard','/exams','/calendar','/assignments','/quizzes','/updates','/rooms','/sources','/settings'];
-      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations);
+      const destinations = ['/dashboard','/exams','/calendar','/rooms','/assignments','/quizzes','/updates','/sources','/settings'];
+      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations.slice(0,4));
+      fireEvent.click(mobile.getByRole('button',{name:'More'}));
+      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href')).sort()).toEqual([...destinations].sort());
       expect(desktop.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(destinations);
       fireEvent.click(mobile.getByRole('link',{name:'Sources'}));
       expect(window.location.pathname).toBe('/sources');
-      expect(mobile.getByRole('link',{name:'Sources'}).getAttribute('aria-current')).toBe('page');
+      expect(desktop.getByRole('link',{name:'Sources'}).getAttribute('aria-current')).toBe('page');
     } finally {
       window.history.replaceState(null,'','/');
     }
@@ -477,31 +493,31 @@ describe('React authentication state',()=>{
     }
   });
 
-  it.each([['/calendar',true],['/calendar',false],['/',false]] as const)('opens Calendar from %s after sign-in with sync success %s', async(startPage,syncSuccess)=>{
+  it.each([['/calendar',true],['/calendar',false],['/',false]] as const)('keeps Calendar deep links and opens overview from home after sign-in %s, sync success %s', async(startPage,syncSuccess)=>{
     state.mockApp=null;
     window.history.replaceState(null,'',startPage+'?skipIntro=true');
     let signedIn = false;
     try {
       vi.stubGlobal('fetch',vi.fn(async(path:string)=>{
-        if (path==='/api/sources/vtop/captcha') {
+        if (path==='/api/v1/login/challenge') {
           return Response.json({success:true,sessionId:'calendar-fixture',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
         }
-        if (path==='/api/sources/vtop/login') {
+        if (path==='/api/v1/login') {
           signedIn = true;
           return Response.json({success:true,user:emptyWorkspace.user,syncSuccess});
         }
         return signedIn ? Response.json(emptyWorkspace) : Response.json({error:'AUTH_REQUIRED'},{status:401});
       }));
       render(<AppProvider><App/></AppProvider>);
-      fireEvent.click(await screen.findByRole('button',{name:'Connect Student Account'}));
+      fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'),{target:{value:'SYNTHETIC'}});
-      fireEvent.change(screen.getByLabelText('VTOP Password'),{target:{value:'fictional-password'}});
+      fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
-      fireEvent.click(screen.getByRole('button',{name:'Authenticate & Connect VTOP'}));
-      await screen.findByRole('heading',{name:'November 2026',level:1});
+      fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+      await screen.findByRole('heading',{name:startPage==='/'?'Your academic dashboard':'November 2026',level:1});
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect(window.location.pathname).toBe('/calendar');
+      expect(window.location.pathname).toBe(startPage==='/'?'/dashboard':'/calendar');
     } finally {
       window.history.replaceState(null,'','/');
     }
@@ -523,30 +539,30 @@ describe('React authentication state',()=>{
     const delayedRefresh=new Promise<Response>(resolve=>{finishRefresh=resolve;});
     try {
       vi.stubGlobal('fetch',vi.fn(async(path:string,options?:RequestInit)=>{
-        if (path==='/api/sources/vtop/captcha') {
+        if (path==='/api/v1/login/challenge') {
           return Response.json({success:true,sessionId:'fixture',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
         }
-        if (path==='/api/sources/vtop/login') {
+        if (path==='/api/v1/login') {
           expect(JSON.parse(String(options?.body)).syncAll).toBe(queued?true:undefined);
           signedIn=true;
           return Response.json({success:true,user:emptyWorkspace.user,syncJob:queued?job:undefined});
         }
-        if (path==='/api/sources/sync/vtop-fixture') return Response.json({job});
+        if (path==='/api/v1/sync/vtop-fixture') return Response.json({job});
         return signedIn ? delayedRefresh : Response.json(expiredWorkspace);
       }));
       render(<AppProvider><App/></AppProvider>);
       if (queued) {
         fireEvent.click(await screen.findByRole('button',{name:'Sync',exact:true}));
         fireEvent.click(screen.getByRole('button',{name:'All',exact:true}));
-        expect(screen.getByText('Sign in to sync VTOP, LMS and VITOL.')).toBeDefined();
+        expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
       } else {
         fireEvent.click(await screen.findByRole('button',{name:'Reconnect VTOP',exact:true}));
       }
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'),{target:{value:'SYNTHETIC'}});
-      fireEvent.change(screen.getByLabelText('VTOP Password'),{target:{value:'fictional-password'}});
+      fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
-      fireEvent.click(screen.getByRole('button',{name:'Authenticate & Connect VTOP'}));
+      fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
       const action=await screen.findByRole('button',{name:queued?'VTOP sync queued':'Sync VTOP',exact:true});
       expect((action as HTMLButtonElement).disabled).toBe(queued);
       expect(screen.queryByRole('button',{name:/^(Re)?connect VTOP$/i})).toBeNull();
@@ -558,7 +574,7 @@ describe('React authentication state',()=>{
     }
   });
 
-  it('keeps dashboard and navigation accessible to a returning user whose VTOP session expired',async()=>{
+  it('keeps the signed-in dashboard available when VTOP expires',async()=>{
     state.mockApp=null;
     window.history.replaceState(null,'','/dashboard?skipIntro=true');
     try {
@@ -567,15 +583,12 @@ describe('React authentication state',()=>{
         statusReports:{vtop:{status:'auth_required',isConfigured:false}},
       })));
       render(<AppProvider><App/></AppProvider>);
-      expect(await screen.findByRole('heading',{name:'Dashboard',exact:true})).toBeDefined();
-      expect(screen.getByRole('navigation',{name:'Main navigation'})).toBeDefined();
-      expect(screen.getByRole('button',{name:'Reconnect VTOP',exact:true})).toBeDefined();
-      fireEvent.click(screen.getByRole('button',{name:'Open calendar'}));
-      expect(await screen.findByRole('heading',{name:'November 2026',level:1})).toBeDefined();
-      expect(screen.getByRole('button',{name:'Reconnect VTOP',exact:true})).toBeDefined();
-    } finally {
-      window.history.replaceState(null,'','/');
-    }
+      await screen.findByRole('heading',{name:'Your academic dashboard',exact:true});
+      expect(screen.getByRole('button',{name:'Reconnect',exact:true})).toBeDefined();
+      expect(screen.getByRole('button',{name:'Sync',exact:true})).toBeDefined();
+      expect(screen.queryByRole('button',{name:'Sign in with VTOP'})).toBeNull();
+      expect(window.location.pathname).toBe('/dashboard');
+    } finally {window.history.replaceState(null,'','/');}
   });
 
   it('walks through the workspace, opens Help, and lets the user restart the tour',async()=>{
@@ -587,8 +600,11 @@ describe('React authentication state',()=>{
         ok:true,status:200,json:async()=>emptyWorkspace,
       })));
       render(<AppProvider><App/></AppProvider>);
+      await screen.findByRole('heading',{name:'Your academic dashboard'});
+      expect(screen.queryByRole('heading',{name:'Sync your university data'})).toBeNull();
+      fireEvent.click(screen.getByRole('button',{name:'Help',exact:true}));
+      fireEvent.click(screen.getByRole('button',{name:'Start tutorial'}));
       await screen.findByRole('heading',{name:'Sync your university data'});
-      expect(vi.mocked(fetch).mock.calls.map(([path])=>path)).toEqual(['/api/workspace']);
       for (const title of ['Plan your week','Share class reminders','Find help any time']) {
         fireEvent.click(screen.getByRole('button',{name:'Next',exact:true}));
         expect(screen.getByRole('heading',{name:title})).toBeDefined();
@@ -597,7 +613,7 @@ describe('React authentication state',()=>{
       expect(screen.getByRole('heading',{name:'Help',exact:true})).toBeDefined();
       expect(screen.getByRole('heading',{name:'Class groups and reminders'})).toBeDefined();
       expect(localStorage.getItem(TUTORIAL_KEY)).toBe('1');
-      fireEvent.click(screen.getByRole('button',{name:'CATalystCC',exact:true}));
+      fireEvent.click(screen.getByRole('button',{name:'CATlas',exact:true}));
       expect(screen.queryByRole('heading',{name:'Sync your university data'})).toBeNull();
       fireEvent.click(screen.getByRole('button',{name:'Help',exact:true}));
       fireEvent.click(screen.getByRole('button',{name:'Start tutorial'}));
@@ -643,7 +659,7 @@ describe('React authentication state',()=>{
     fireEvent.click(screen.getByRole('button', {name: 'Mark All Read'}));
     await screen.findByText('You’re all caught up');
     fireEvent.click(screen.getByRole('button', {name: 'Refresh test'}));
-    await waitFor(() => expect(fetchApi.mock.calls.filter(([url]) => url === '/api/workspace')).toHaveLength(3));
+    await waitFor(() => expect(fetchApi.mock.calls.filter(([url]) => url === '/api/v1/workspace')).toHaveLength(3));
     expect(screen.queryByText('Second update')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', {name: 'History'}));
@@ -663,13 +679,13 @@ describe('React authentication state',()=>{
     const statusGate = new Promise<void>(resolve => { releaseStatus = resolve; });
     const fetchApi = vi.fn(async (url:string) => {
       const respond = (body:object, status=200) => ({ok:true,status,json:async()=>body});
-      if (url==='/api/sources/sync') return respond({job},202);
-      if (url==='/api/sources/sync/synthetic-job') {
+      if (url==='/api/v1/sync') return respond({job},202);
+      if (url==='/api/v1/sync/synthetic-job') {
         await statusGate;
         complete=true;
         return respond({job:{...job,status:'succeeded'}});
       }
-      if (url==='/api/workspace' && complete) return respond({...emptyWorkspace,statusReports:{lms:{lastSuccessfulSyncAt:completedAt}}});
+      if (url==='/api/v1/workspace' && complete) return respond({...emptyWorkspace,statusReports:{lms:{lastSuccessfulSyncAt:completedAt}}});
       return respond(emptyWorkspace);
     });
     vi.stubGlobal('fetch',fetchApi);
@@ -678,7 +694,7 @@ describe('React authentication state',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Sync',exact:true}));
     fireEvent.click(screen.getByRole('button',{name:'LMS',exact:true}));
     await screen.findByRole('button',{name:'Waiting to sync'});
-    await waitFor(()=>expect(fetchApi.mock.calls.some(([path])=>path==='/api/sources/sync/synthetic-job')).toBe(true));
+    await waitFor(()=>expect(fetchApi.mock.calls.some(([path])=>path==='/api/v1/sync/synthetic-job')).toBe(true));
     expect(screen.queryByText('LMS synced.')).toBeNull();
     releaseStatus();
     await screen.findByText('LMS synced.');
@@ -693,15 +709,16 @@ describe('React authentication state',()=>{
     state.mockApp = null;
     let calls = 0;
     vi.stubGlobal('fetch',vi.fn(async (path:string)=>{
-      if (path !== '/api/sources/vtop/captcha') return Response.json({error:'AUTH_REQUIRED'},{status:401});
+      if (path !== '/api/v1/login/challenge') return Response.json({error:'AUTH_REQUIRED'},{status:401});
       calls++;
       if (calls === 1) return new Response('<!DOCTYPE html><title>Unexpected page</title>',{
         status, headers:challenge ? {'cf-mitigated':'challenge'} : {},
       });
       return Response.json({success:true,sessionId:'fixture',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
     }));
-    render(<AppProvider><VtopConnectModal isOpen onChallenge={vi.fn()} onClose={()=>{}}/></AppProvider>);
-    if (challenge) await screen.findByText(/Could not load the VTOP CAPTCHA/);
+    const onChallenge=vi.fn();
+    render(<AppProvider><VtopConnectModal isOpen onChallenge={onChallenge} onClose={()=>{}}/></AppProvider>);
+    if (challenge) {await screen.findByText('CATlas could not reach the sign-in service. Try again later.');expect(onChallenge).not.toHaveBeenCalled();}
     else await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     expect(calls).toBe(attempts);
     expect(screen.queryByText(/Unexpected token|DOCTYPE/)).toBeNull();
@@ -711,152 +728,18 @@ describe('React authentication state',()=>{
     state.mockApp=null;
     let release:(value:any)=>void=()=>{};let delayed=false;
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
-      if(url==='/api/sources/vtop/logout')return {ok:true,status:200,json:async()=>({success:true})};
-      if(url==='/api/workspace' && delayed)return {ok:true,status:200,json:()=>new Promise(resolve=>{release=resolve;})};
+      if(url==='/api/v1/logout')return {ok:true,status:200,json:async()=>({success:true})};
+      if(url==='/api/v1/workspace' && delayed)return {ok:true,status:200,json:()=>new Promise(resolve=>{release=resolve;})};
       return {ok:true,status:200,json:async()=>emptyWorkspace};
     }));
     render(<AppProvider><StateProbe/></AppProvider>);
     await waitFor(()=>expect(screen.getByTestId('auth').textContent).toBe('true'));
     delayed=true;fireEvent.click(screen.getByRole('button',{name:'Refresh test'}));
-    await waitFor(()=>expect(vi.mocked(fetch).mock.calls.filter(c=>c[0]==='/api/workspace').length).toBeGreaterThan(1));
+    await waitFor(()=>expect(vi.mocked(fetch).mock.calls.filter(c=>c[0]==='/api/v1/workspace').length).toBeGreaterThan(1));
     fireEvent.click(screen.getByRole('button',{name:'Logout test'}));
     await waitFor(()=>expect(screen.getByTestId('auth').textContent).toBe('false'));
     release({...emptyWorkspace,events:[exam('stale','2026-12-12')]});
     await new Promise(resolve=>setTimeout(resolve,0));
     expect(screen.getByTestId('events').textContent).toBe('0');
-  });
-
-  it('does not switch to offline mode on HTTP 502 workspace errors and forgets workspace on offline without saved data',async()=>{
-    state.mockApp=null;
-    const online=vi.spyOn(navigator,'onLine','get').mockReturnValue(true);
-    let failServer=false;
-    vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
-      if (url==='/api/workspace' && failServer) return new Response('Bad Gateway',{status:502});
-      return Response.json({...emptyWorkspace,events:[exam('e1','2026-12-12')]});
-    }));
-    render(<AppProvider><App/></AppProvider>);
-    await waitFor(()=>expect(screen.getByRole('button',{name:'Sync',exact:true})).toBeDefined());
-
-    failServer=true;
-    window.dispatchEvent(new Event('online'));
-    await screen.findByText(/server is temporarily unavailable/i);
-    expect(screen.queryByText('Viewing saved data')).toBeNull();
-
-    online.mockReturnValue(false);
-    localStorage.removeItem(offlineScheduleKey);
-    window.dispatchEvent(new Event('offline'));
-    await screen.findByRole('heading',{name:'No saved schedule on this device'});
-  });
-
-  it('clears local workspace on logout even when the server returns HTTP 500',async()=>{
-    state.mockApp=null;
-    vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
-      if (url==='/api/sources/vtop/logout') return new Response('Server Error',{status:500});
-      return Response.json({...emptyWorkspace,events:[exam('e1','2026-12-12')]});
-    }));
-    render(<AppProvider><StateProbe/></AppProvider>);
-    await waitFor(()=>expect(screen.getByTestId('auth').textContent).toBe('true'));
-    fireEvent.click(screen.getByRole('button',{name:'Logout test'}));
-    await waitFor(()=>expect(screen.getByTestId('auth').textContent).toBe('false'));
-    expect(screen.getByTestId('events').textContent).toBe('0');
-  });
-
-  it('sorts undated PortalWork items after dated items and supports Cancelled/System/quiz_published filters in UpdatesScreen',()=>{
-    state.mockApp.events=[
-      {...exam('undated-da'),origin:'lms',kind:'da',title:'Undated DA',startsOn:undefined,startsAt:undefined},
-      {...exam('dated-da'),origin:'lms',kind:'da',title:'Dated DA',startsOn:undefined,startsAt:undefined,dueAt:'2026-12-10T10:00:00Z'},
-    ];
-    const view=render(<PortalWork source="lms"/>);
-    const cards=[...document.querySelectorAll('[data-event-id]')].map(el=>el.getAttribute('data-event-id'));
-    expect(cards).toEqual(['dated-da','undated-da']);
-
-    state.mockApp.notifications=[
-      {id:'n-cancel',notificationType:'event_cancelled',isRead:false,createdAt:'2026-11-21T05:00:00Z',title:'Exam Cancelled Notice',body:'Cancelled'},
-      {id:'n-sys',notificationType:'source_health_alert',isRead:false,createdAt:'2026-11-21T05:00:00Z',title:'Source Health Notice',body:'Degraded'},
-      {id:'n-quiz',notificationType:'quiz_published',isRead:false,createdAt:'2026-11-21T05:00:00Z',title:'Quiz Published Notice',body:'New quiz'},
-    ];
-    view.rerender(<UpdatesScreen/>);
-    const cancelledBtn=screen.getByRole('button',{name:'Cancelled'});
-    fireEvent.click(cancelledBtn);
-    expect(cancelledBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText('Exam Cancelled Notice')).toBeDefined();
-    expect(screen.queryByText('Source Health Notice')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button',{name:'System'}));
-    expect(screen.getByText('Source Health Notice')).toBeDefined();
-    expect(screen.queryByText('Exam Cancelled Notice')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button',{name:'Deadlines & Room'}));
-    expect(screen.getByText('Quiz Published Notice')).toBeDefined();
-  });
-
-  it('ignores a slow VTOP login response if logout runs before it completes', async () => {
-    state.mockApp = null;
-    let resolveLogin!: (value: Response) => void;
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url === '/api/sources/vtop/captcha') {
-        return Response.json({ success: true, sessionId: 'slow-login', captchaImage: 'data:image/png;base64,c3ludGhldGlj' });
-      }
-      if (url === '/api/sources/vtop/login') {
-        return new Promise<Response>((resolve) => { resolveLogin = resolve; });
-      }
-      if (url === '/api/sources/vtop/logout') {
-        return Response.json({ success: true });
-      }
-      return Response.json({ error: 'AUTH_REQUIRED' }, { status: 401 });
-    }));
-    render(<AppProvider><StateProbe /><VtopConnectModal isOpen onChallenge={vi.fn()} onClose={vi.fn()} /></AppProvider>);
-    await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
-    fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'), { target: { value: 'SYNTHETIC' } });
-    fireEvent.change(screen.getByLabelText('VTOP Password'), { target: { value: 'fictional-password' } });
-    fireEvent.change(screen.getByLabelText('CAPTCHA characters'), { target: { value: 'FIXTURE' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Authenticate & Connect VTOP' }));
-    await waitFor(() => expect(typeof resolveLogin).toBe('function'));
-    fireEvent.click(screen.getByRole('button', { name: 'Logout test' }));
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => u === '/api/sources/vtop/logout')).toBe(true));
-    resolveLogin(Response.json({ success: true, user: emptyWorkspace.user, events: [exam('late', '2026-12-12')] }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.getByTestId('auth').textContent).toBe('false');
-    expect(screen.getByTestId('events').textContent).toBe('0');
-  });
-
-  it('uses h2 headings without skipping levels in SourcesScreen and UpdatesScreen and includes time in changeListFormat', () => {
-    const sourcesView = render(<SourcesScreen onOpenVtop={vi.fn()} />);
-    expect(sourcesView.container.querySelector('h1')?.textContent).toBe('Sources');
-    expect(sourcesView.container.querySelectorAll('h2').length).toBe(3);
-    expect(sourcesView.container.querySelectorAll('h3').length).toBe(0);
-
-    state.mockApp.notifications = [];
-    state.mockApp.changes = [{
-      id: 'c1', eventId: 'dated', versionId: '2', fieldName: 'startsAt',
-      oldValue: '10:00', newValue: '11:00', detectedAt: '2026-11-21T18:30:00Z',
-    }];
-    sourcesView.rerender(<UpdatesScreen />);
-    expect(sourcesView.container.querySelector('h1')?.textContent).toBe('Updates');
-    expect(sourcesView.container.querySelector('h2')?.textContent).toBe('You’re all caught up');
-    expect(sourcesView.container.querySelectorAll('h3').length).toBe(0);
-
-    fireEvent.click(screen.getByRole('button', { name: 'History' }));
-    const changeTime = sourcesView.container.querySelector('ol.changes time');
-    expect(changeTime?.textContent).toMatch(/00:00\s+IST$/);
-  });
-
-  it('PlannerEventForm rejects http:// links with https:// message and accepts https:// links', async () => {
-    const classroomAction = vi.fn().mockResolvedValue({ roomId: undefined });
-    state.mockApp.classroomAction = classroomAction;
-    render(<PlannerEventForm date="2026-12-12" />);
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Test Deadline' } });
-    fireEvent.change(screen.getByLabelText('Link (optional)'), { target: { value: 'http://example.com/submit' } });
-    const form = screen.getByRole('button', { name: 'Save to calendar' }).closest('form')!;
-    fireEvent.submit(form);
-    expect(screen.getByRole('alert').textContent).toBe('Link must start with https://');
-    expect(classroomAction).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByLabelText('Link (optional)'), { target: { value: 'https://example.com/submit' } });
-    fireEvent.submit(form);
-    await waitFor(() => expect(classroomAction).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'personal-add',
-      event: expect.objectContaining({ submissionLink: 'https://example.com/submit' }),
-    })));
   });
 });

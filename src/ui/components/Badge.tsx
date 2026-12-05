@@ -12,9 +12,10 @@ const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerC
 export interface ProvenanceBadgeProps {
   provenance: string;
   verified?: boolean;
+  size?: 'sm' | 'md' | 'lg' | string;
 }
 
-export function ProvenanceBadge({ provenance, verified = false }: ProvenanceBadgeProps) {
+export function ProvenanceBadge({ provenance, verified = false, size }: ProvenanceBadgeProps) {
   const name = provenance.toLowerCase() === 'vtop' ? 'VTOP' : titleCase(provenance);
   return (
     <span className={`vx-badge ${verified ? 'vx-tone-info' : 'vx-tone-neutral'}`}>
@@ -27,10 +28,8 @@ export function ProvenanceBadge({ provenance, verified = false }: ProvenanceBadg
 const STATUS_TONE: Record<string, string> = {
   scheduled: 'info',
   completed: 'ok',
-  'past exam': 'neutral',
   postponed: 'warn',
   rescheduled: 'warn',
-  'awaiting verification': 'warn',
   cancelled: 'bad',
 };
 

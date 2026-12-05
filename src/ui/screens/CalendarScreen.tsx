@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useApp } from '../context/AppContext.js';
-import { parseUtcDateKey, parseValidDate, safeFormatDate, safeHref } from '../format.js';
 import { getSourceColor } from '../components/ExamTicketCard.js';
 import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
@@ -24,7 +23,7 @@ const dayLabel = new Intl.DateTimeFormat('en-IN', {
 });
 const monthLabel = new Intl.DateTimeFormat('en-IN', {timeZone:'UTC', month:'long', year:'numeric'});
 const clockLabel = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit'});
-const asDate = (key: string) => parseUtcDateKey(key);
+const asDate = (key: string) => new Date(key + 'T00:00:00Z');
 const keyOf = (date: Date) => date.toISOString().slice(0,10);
 const classEventLabels = {reminder:'Class reminder', deadline:'Class deadline', project:'Class project', event:'Class event'};
 
@@ -34,7 +33,7 @@ type CalendarItem = {
 };
 
 export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
-  const { events, rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline } = useApp();
+  const { events, rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline, syncInProgress } = useApp();
   const examSync = sourceReports.vtop;
   const syncingExams = !isOffline && (syncJob?.source === 'vtop' || syncJob?.source === 'all');
   const needsReconnect = examSync?.status === 'auth_required';
@@ -62,13 +61,10 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     });
   };
 
-  const selectedDateObj = asDate(selected) ?? asDate(today)!;
-  const year = selectedDateObj.getUTCFullYear();
-  const month = selectedDateObj.getUTCMonth() + 1;
-  const day = selectedDateObj.getUTCDate();
+  const [year, month, day] = selected.split('-').map(Number) as [number, number, number];
   const dateForDay = (number: number) => new Date(Date.UTC(year, month - 1, number));
   const mondayOffset = (date: Date) => (date.getUTCDay() + 6) % 7;
-  const offset = view === 'Week' ? mondayOffset(selectedDateObj) : mondayOffset(dateForDay(1));
+  const offset = view === 'Week' ? mondayOffset(asDate(selected)) : mondayOffset(dateForDay(1));
   const start = (view === 'Week' ? day : 1) - offset;
   const monthLength = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const cells = Array.from({
@@ -79,28 +75,23 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   };
 
   const officialEvents: CalendarItem[] = events.filter(event => isVisibleOfficialExam(event)).flatMap(event => {
-    const validInstant = parseValidDate(event.dueAt);
-    const validStartDate = parseUtcDateKey(event.startsOn);
-    const date = (validStartDate && event.startsOn) || (validInstant && safeFormatDate(validInstant, istDate, ''));
+    const instant = event.dueAt && new Date(event.dueAt);
+    const validInstant = instant && Number.isFinite(instant.getTime()) ? instant : undefined;
+    const date = event.startsOn || (validInstant && istDate.format(validInstant));
     if (!date) return [];
     return [{
       id:event.id, title:event.title, origin:event.origin, date,
-      time:event.startsAt || (validInstant ? safeFormatDate(validInstant, clockLabel, '') || undefined : undefined),
+      time:event.startsAt || (validInstant && clockLabel.format(validInstant)),
       label:event.origin.toUpperCase() + (event.courseCode ? ' · ' + event.courseCode : ''),
-      link:event.origin === 'lms' || event.origin === 'vitol' ? safeHref(event.submissionUrl) : undefined,
+      link:event.origin === 'lms' || event.origin === 'vitol' ? event.submissionUrl : undefined,
       past:['past','completed'].includes(getExamTiming(event) || ''),
     }];
   });
-  const classEvents: CalendarItem[] = rooms.flatMap(room => room.deadlines.flatMap(event => {
-    if (!parseUtcDateKey(event.date)) return [];
-    return [{
-      ...event, origin:'room', label:room.name + ' · ' + classEventLabels[event.kind], link:safeHref(event.submissionLink),
-    }];
-  }));
-  const ownEvents: CalendarItem[] = personalEvents.flatMap(event => {
-    if (!parseUtcDateKey(event.date)) return [];
-    return [{...event, origin:'personal', label:'Personal', link:safeHref(event.submissionLink)}];
-  });
+  const classEvents: CalendarItem[] = rooms.flatMap(room => room.deadlines.map(event => ({
+    ...event, origin:'room', label:room.name + ' · ' + classEventLabels[event.kind], link:event.submissionLink,
+  })));
+  const ownEvents: CalendarItem[] = personalEvents.map(event => ({...event, origin:'personal',
+    label:'Personal', link:event.submissionLink}));
   const byDate = new Map<string, CalendarItem[]>();
   const calendarItems = [...classEvents, ...ownEvents, ...officialEvents];
   for (const item of calendarItems) {
@@ -111,29 +102,8 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   }
   const selectedEvents = byDate.get(selected) ?? [];
   const verifiedEmpty = sourceReports.vtop?.status === 'live_synced' && sourceReports.vtop.itemsDetected === 0;
-  const syncingSource = (key: 'lms' | 'vitol') => !isOffline && (syncJob?.source === key || syncJob?.source === 'all');
   let emptyMessage = view === 'Agenda' ? 'No events match this filter.' : 'No events on this date.';
-  if (source === 'vtop') {
-    if (syncingExams) emptyMessage = 'Exam updates will appear when sync finishes.';
-    else if (verifiedEmpty) emptyMessage = 'VTOP verified: no examinations published for the selected semester.';
-    else if (needsReconnect || needsConnection) emptyMessage = 'No saved VTOP exams on this calendar.';
-    else if (examSync?.status !== 'live_synced') emptyMessage = 'No verified exam schedule yet.';
-    else emptyMessage = view === 'Agenda' ? 'No VTOP exams match this view.' : 'No VTOP exams on this date.';
-  } else if (source === 'lms') {
-    if (syncingSource('lms')) emptyMessage = 'LMS assignment updates will appear when sync finishes.';
-    else if (sourceReports.lms?.status === 'live_synced' && sourceReports.lms.itemsDetected === 0) emptyMessage = 'LMS verified: no upcoming assignment deadlines found.';
-    else emptyMessage = view === 'Agenda' ? 'No LMS assignments on this calendar.' : 'No LMS assignments on this date.';
-  } else if (source === 'vitol') {
-    if (syncingSource('vitol')) emptyMessage = 'VITOL quiz updates will appear when sync finishes.';
-    else if (sourceReports.vitol?.status === 'live_synced' && sourceReports.vitol.itemsDetected === 0) emptyMessage = 'VITOL verified: no dated quizzes found.';
-    else emptyMessage = view === 'Agenda' ? 'No VITOL quizzes on this calendar.' : 'No VITOL quizzes on this date.';
-  } else if (source === 'room') {
-    emptyMessage = rooms.length === 0
-      ? 'Join or create a classroom to see shared reminders here.'
-      : view === 'Agenda' ? 'No classroom reminders on this calendar.' : 'No classroom reminders on this date.';
-  } else if (source === 'personal') {
-    emptyMessage = view === 'Agenda' ? 'No personal events yet. Use Add event to create one.' : 'No personal events on this date.';
-  } else if (byDate.size === 0) {
+  if (source === 'all' || source === 'vtop') {
     if (syncingExams) emptyMessage = 'Exam updates will appear when sync finishes.';
     else if (verifiedEmpty) emptyMessage = 'VTOP verified: no examinations published for the selected semester.';
     else if (needsReconnect || needsConnection) emptyMessage = 'No saved VTOP exams on this calendar.';
@@ -146,7 +116,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
         <li key={event.id} className="planner-event" data-event-id={event.id} data-past={event.past || undefined}>
           <i style={{background:getSourceColor(event.origin)}} aria-hidden="true"/>
           <div className="min-w-0">
-            <strong>{event.link && !isOffline ? <a className="workspace-text-link" href={event.link} target="_blank" rel="noopener noreferrer">{event.title}</a> : event.title}</strong>
+            <strong>{event.link && !isOffline ? <a className="workspace-text-link" href={event.link} target="_blank" rel="noreferrer">{event.title}</a> : event.title}</strong>
             <p className="calendar-event-meta">{event.label}{event.time ? ' · ' + event.time + ' IST' : ''}{event.past ? ' · Past exam' : ''}</p>
             {event.notes && <p className="calendar-event-note">{event.notes}</p>}
           </div>
@@ -159,7 +129,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
           {event.roomId && <button type="button" className="workspace-text-link"
             onClick={() => navigateTo('room-detail', {roomId:event.roomId})}>Open group</button>}
           {event.origin === 'personal' && !isOffline && <div className="calendar-personal-actions flex flex-wrap gap-2">
-            <button type="button" className="workspace-text-link" disabled={!!removing} aria-label={'Edit ' + event.title}
+            <button type="button" className="workspace-text-link" aria-label={'Edit ' + event.title}
               onClick={() => setEditing(personalEvents.find(item=>item.id===event.id) ?? null)}>Edit</button>
             <button type="button" className="workspace-text-link" disabled={!!removing}
             aria-label={'Remove ' + event.title} onClick={async () => {
@@ -183,7 +153,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
       <div className="calendar-toolbar">
         <div>
           <p className="workspace-kicker">Calendar</p>
-          <h1>{view === 'Agenda' ? 'Agenda' : safeFormatDate(selectedDateObj, monthLabel, selected)}</h1>
+          <h1>{view === 'Agenda' ? 'Agenda' : monthLabel.format(asDate(selected))}</h1>
         </div>
         <div className="calendar-actions">
           <Button className="classroom-primary calendar-add-event" disabled={isOffline} leftIcon={<Plus size={17} aria-hidden="true"/>} onClick={() => setAdding(true)}>Add event</Button>
@@ -216,7 +186,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
             {events.some(event=>event.origin === 'vtop') && ' Showing saved exams.'}
           </span>}
         </p>
-        {!isOffline && !syncJob && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
+        {!isOffline && !syncJob && !syncInProgress && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
           <button type="button" className="workspace-text-link"
             onClick={needsReconnect || needsConnection ? onReconnectVtop : ()=>void syncSource('vtop')}>
             {needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : 'Retry VTOP sync'}
@@ -237,7 +207,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
           {byDate.size === 0 && <p className="workspace-note">{emptyMessage}</p>}
           {[...byDate.keys()].sort().map(date => (
             <section key={date}>
-              <h2><time dateTime={date}>{safeFormatDate(asDate(date), dayLabel, date)}</time></h2>
+              <h2><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h2>
               {renderEvents(byDate.get(date)!)}
             </section>
           ))}
@@ -278,7 +248,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
           <section ref={dateDetails} id="calendar-date-details" className="calendar-selection" tabIndex={-1} aria-label="Selected date">
             <div className="calendar-selection-header">
               <CalendarDays size={18} aria-hidden="true"/>
-              <h2><time dateTime={selected}>{safeFormatDate(selectedDateObj, dayLabel, selected)}</time></h2>
+              <h2><time dateTime={selected}>{dayLabel.format(asDate(selected))}</time></h2>
               <span>{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</span>
             </div>
             {selectedEvents.length ? renderEvents(selectedEvents) : <p className="workspace-note">{emptyMessage}</p>}

@@ -13,14 +13,13 @@ interface SavedSchedule {
 export function readOfflineSchedule(): SavedSchedule | undefined {
   try {
     const saved = JSON.parse(localStorage.getItem(offlineScheduleKey) || 'null') as SavedSchedule | null;
-    if (saved?.user?.studentId && Number.isFinite(saved.expiresAt) && saved.expiresAt > Date.now() &&
+    if (saved?.user?.studentId && saved.expiresAt > Date.now() &&
         Array.isArray(saved.events) && saved.health && saved.statusReports) return saved;
     clearOfflineSchedule();
   } catch { /* Storage can be unavailable. */ }
 }
 
 export function saveOfflineSchedule({user, events, health, statusReports, expiresAt}: SavedSchedule) {
-  if (!user?.studentId || !Array.isArray(events) || !health || !statusReports) return;
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
   try {
     localStorage.setItem(offlineScheduleKey, JSON.stringify({user, events, health, statusReports, expiresAt}));

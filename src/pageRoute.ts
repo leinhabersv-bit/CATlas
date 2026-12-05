@@ -5,6 +5,7 @@ const pages = ['landing', 'onboarding', 'dashboard', 'exams', 'assignments', 'qu
 
 export function readPageRoute(pathname: string): {screen: ScreenId; eventId?: string; roomId?: string} {
   if (pathname === '/') return {screen: 'landing'};
+  if (/^\/teams\/?$/.test(pathname)) return {screen:'dashboard'}; // Retired bookmark.
   const match = /^\/([^/]+)(?:\/([^/]+))?\/?$/.exec(pathname);
   if (!match) return {screen: 'not-found'};
 

@@ -76,7 +76,7 @@ const installSteps = {
   android: [
     <>Open this page in <strong>Chrome</strong>.</>,
     <>Tap the browser menu <strong>⋮</strong>, then <strong>Install app</strong> or <strong>Add to Home screen</strong>.</>,
-    <>Confirm to add CATalystCC to your home screen.</>,
+    <>Confirm to add CATlas to your home screen.</>,
   ],
   computer: [
     <>In <strong>Chrome or Edge</strong>, choose the install icon in the address bar or the install option in the browser menu.</>,
@@ -86,7 +86,8 @@ const installSteps = {
 
 export function InstallAppInstructions({open, onClose}: {open: boolean; onClose: () => void}) {
   const [device, setDevice] = useState(currentDevice);
-  return <Modal isOpen={open} onClose={onClose} title="Install CATalystCC" className="install-sheet" mobileSheet>
+  return <Modal isOpen={open} onClose={onClose} title="Install CATlas" className="install-sheet" mobileSheet>
+    <div style={{display:"flex",alignItems:"center",gap:12,padding:"4px 0 12px"}}><img src="/icons/catlas.svg" width="52" height="52" alt="" style={{borderRadius:13}}/><div><strong>CATlas</strong><p style={{margin:"3px 0 0",fontSize:13,color:"var(--text-muted)"}}>Your semester, mapped.</p></div></div>
     <div className="install-device-picker" role="group" aria-label="Choose your device">
       {devices.map(option => (
         <button type="button" key={option.id} aria-pressed={device === option.id}

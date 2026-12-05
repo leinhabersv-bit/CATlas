@@ -1,17 +1,10 @@
+import type {CanonicalEvent} from '../../domain/types.js';
 import {EventNormalizer,RawAssignmentItem,RawQuizItem} from '../../adapters/normalizer.js';
-import {computeMaterialHash} from '../../domain/crypto.js';
 import type {ISourceConnector,SourceAuthSession,SourceStatusReport,SyncOptions,SourceConnectorResult,ConnectorErrorCode,MatchedPortalCourse} from '../types.js';
-import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession} from './moodleClient.js';
+import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession,CalendarCoverage} from './moodleClient.js';
 import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
 import {courseCandidates,matchCourses} from './matchCourses.js';
-
-const COURSE_CODE_RE = /\b([A-Z]{3,5}\d{3,4}[A-Z]?)\b/i;
-
-function isAllowedHostForSource(id: 'lms' | 'vitol', host: string): boolean {
-  return id === 'lms'
-    ? host === MOODLE_HOSTS.lms
-    : host === MOODLE_HOSTS.vitol || host === MOODLE_HOSTS.vitolcc1 || host === MOODLE_HOSTS.vitolcc2;
-}
+import {officialActivityUrl} from './assessmentHtml.js';
 
 export function parsePersonalCalendar(events:unknown[],source:'lms'|'vitol',host?:string) {
   const items:Array<RawAssignmentItem & RawQuizItem>=[];
@@ -25,15 +18,14 @@ export function parsePersonalCalendar(events:unknown[],source:'lms'|'vitol',host
     const date=new Date(ev.timestart*1000);
     if(!Number.isFinite(date.getTime()))throw new MoodleError('PARSER_ERROR','University returned an invalid assessment time.');
     const iso=date.toISOString();
-    const courseName=ev.course.fullname || ev.course.shortname;
-    const courseCode=(
-      String(ev.course.shortname || '').match(COURSE_CODE_RE)?.[1]
-      || String(ev.course.fullname || '').match(COURSE_CODE_RE)?.[1]
-      || 'UNKNOWN'
-    ).toUpperCase();
+    const courseName=[ev.course.fullname,ev.course.shortname].find(name=>typeof name==='string' && name.trim());
+    const courseCode=String(ev.course.shortname || ev.course.fullname || '').match(/\b[A-Z]{3,5}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || 'UNKNOWN';
     const common={source,sourceEventId:`${source}:moodle:event:${ev.id}`,courseCode,courseName,classId:`COURSE-${ev.course.id}`};
     const activity = source === 'lms' ? 'assign' : 'quiz';
     const submissionUrl = host ? activityLink(ev.action?.url, host, activity) ?? activityLink(ev.url, host, activity) : undefined;
+    const canonical = submissionUrl && host ? officialActivityUrl(submissionUrl,host,activity) : undefined;
+    if(canonical) common.sourceEventId=`${source}:${host}:activity:${activity}:${new URL(canonical).searchParams.get('id')}`;
+    else if(host) common.sourceEventId=`${source}:${host}:moodle:event:${ev.id}`;
     if(source==='lms'){
       if(ev.eventtype!=='due')continue;
       items.push({...common,assignmentName:ev.name,deadline:iso,submissionUrl});
@@ -42,7 +34,14 @@ export function parsePersonalCalendar(events:unknown[],source:'lms'|'vitol',host
       items.push({...common,quizTitle:ev.name,submissionUrl,...(ev.eventtype==='open'?{openDate:iso,opensAt:iso}:{dueDate:iso})});
     }
   }
-  return items;
+  const merged=new Map<string,RawAssignmentItem & RawQuizItem>();
+  for(const item of items) {
+    const key=item.sourceEventId!;
+    const previous=merged.get(key);
+    if(previous && previous.classId!==item.classId) throw new MoodleError('PARSER_ERROR','Assessment identity conflicted across courses.');
+    merged.set(key,{...previous,...item,opensAt:item.opensAt??previous?.opensAt,openDate:item.openDate??previous?.openDate,dueDate:item.dueDate??previous?.dueDate,deadline:item.deadline??previous?.deadline});
+  }
+  return [...merged.values()];
 }
 
 function activityLink(raw: unknown, host: string, activity: 'assign' | 'quiz'): string | undefined {
@@ -69,6 +68,8 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
   private lastSuccessfulSyncAt?:string;
   private lastErrorMessage?:string;
   private lastErrorCode?:ConnectorErrorCode;
+  private retryAfterAt?:number;
+  private calendarContinuation?:CalendarCoverage;
   private status:SourceStatusReport['status']='unconfigured';
   private itemsDetected=0;
   private busy=false;
@@ -77,117 +78,83 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
   private matchedCourses?: MatchedPortalCourse[];
   private verifiedAssignmentIds = new Set<string>();
   private syncedSemester?: string;
+  private courseAvailability?: SourceStatusReport['courseAvailability'];
+  private enrolledCourseCount?: number;
+  private courseCheckSemester?: string;
   host:string;
   constructor(readonly id:'lms'|'vitol'){
     this.host=MOODLE_HOSTS[id];this.displayName=id==='lms'?'Moodle LMS (Digital Assignments)':'VITOL (Online Quizzes)';
   }
-  async authenticate(username:string,password:string,site?:string){
+  private checkCooldown() {
+    if (this.retryAfterAt && this.retryAfterAt > Date.now()) {
+      throw new MoodleError('RATE_LIMITED','University portal is limiting requests. Wait before retrying.',undefined,this.retryAfterAt);
+    }
+  }
+
+  async authenticate(username:string,password:string,site?:string,timeout?:number){
+    this.checkCooldown();
     if(this.busy)throw new MoodleError('RATE_LIMITED','A source request is already running.');
     this.busy=true;
     const generation=this.generation;
     this.lastAttemptAt=new Date().toISOString();
     try{
       const host=this.id==='vitol' && site==='vitolcc1'?MOODLE_HOSTS.vitolcc1:this.id==='vitol' && site==='vitolcc2'?MOODLE_HOSTS.vitolcc2:MOODLE_HOSTS[this.id];
-      const session=await new MoodleClient(host).login(username,password);
+      const session=await new MoodleClient(host).login(username,password,timeout);
+      if(session.host!==host)throw new MoodleError('INVALID_CONFIG','University session does not belong to the selected portal.');
       if(generation!==this.generation)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during login.');
-      this.host=host;
-      this.session=session;
-      this.createdAt=new Date().toISOString();
-      this.status='connected';
-      this.lastErrorMessage=undefined;
-      this.lastErrorCode=undefined;
-      this.credentialsVerified=false;
-      this.matchedCourses=undefined;
-      this.syncedSemester=undefined;
-      this.verifiedAssignmentIds.clear();
-      this.itemsDetected=0;
-      this.lastSuccessfulSyncAt=undefined;
-    }catch(error){
-      if(generation===this.generation){
-        this.lastErrorMessage=error instanceof MoodleError?error.message:'University login failed.';
-        this.lastErrorCode=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';
-        this.status=this.lastErrorCode==='AUTH_EXPIRED'?'auth_required':'degraded';
+      // Commit host and cookies together, only after successful login. A failed switch must never send old cookies to a new host.
+      if(this.host!==host || (this.session && this.session.userId!==session.userId)){
+        this.matchedCourses=undefined;this.verifiedAssignmentIds.clear();this.syncedSemester=undefined;
+        this.itemsDetected=0;this.lastSuccessfulSyncAt=undefined;this.calendarContinuation=undefined;
       }
-      throw error;
-    }finally{this.busy=false;}
+      this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;this.credentialsVerified=false;
+      this.host=host;this.session=session;this.createdAt=new Date().toISOString();this.status='connected';this.lastErrorMessage=undefined;this.lastErrorCode=undefined;
+    }catch(error){if(generation!==this.generation || this.session)throw error;this.lastErrorMessage=error instanceof MoodleError?error.message:'University login failed.';this.lastErrorCode=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';this.status=this.lastErrorCode==='AUTH_EXPIRED'?'auth_required':'degraded';throw error;}
+    finally{this.busy=false;}
   }
-  async authenticatePublished(account:PortalAccount){
-    if(!isAllowedHostForSource(this.id,account.host))throw new MoodleError('INVALID_CONFIG','VTOP account host does not match this source.');
-    await this.authenticate(account.username,account.password,account.host.split('.')[0]);
+  async authenticatePublished(account:PortalAccount,timeout?:number){
+    const allowed=this.id==='lms'?account.host===MOODLE_HOSTS.lms:/^vitolcc[12]?\.vit\.ac\.in$/.test(account.host);
+    if(!allowed)throw new MoodleError('INVALID_CONFIG','VTOP account host does not match this source.');
+    await this.authenticate(account.username,account.password,account.host.split('.')[0],timeout);
     if(this.host!==account.host){this.clearSession();throw new MoodleError('INVALID_CONFIG','VTOP account host does not match this source.');}
     this.credentialsVerified=true;
   }
-  recordFailure(code:ConnectorErrorCode,message:string){this.lastErrorCode=code;this.lastErrorMessage=message;this.status=code==='AUTH_EXPIRED'?'auth_required':'degraded';}
+  recordFailure(code:ConnectorErrorCode,message:string,retryAfterAt?:number){this.retryAfterAt=retryAfterAt;this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;this.lastErrorCode=code;this.lastErrorMessage=message;this.status=code==='AUTH_EXPIRED'?'auth_required':'degraded';}
   // Internal session interface only; browser routes never accept university cookies or tokens.
   setSession(session:SourceAuthSession){
-    const cookies=session.cookies?session.cookies.split(';').map(s=>s.trim()).filter(Boolean):[];
-    const userId=Number(session.authorizedId);
-    if(!cookies.length || !session.csrfToken || !session.authorizedId || !Number.isFinite(userId) || !Number.isSafeInteger(userId) || userId<=0){
-      this.session=undefined;
-      this.status='unconfigured';
-      this.lastErrorCode='INVALID_CONFIG';
-      this.lastErrorMessage='Invalid Moodle session parameters.';
-      return;
+    if(session.cookies && session.csrfToken && session.authorizedId){
+      this.session={host:this.host,cookies:session.cookies.split(';').map(s=>s.trim()),sesskey:session.csrfToken,userId:Number(session.authorizedId)};
+      this.createdAt=session.createdAt;
     }
-    if(session.expiresAt!==undefined){
-      const expiresMs=Date.parse(session.expiresAt);
-      if(!Number.isFinite(expiresMs) || expiresMs<=Date.now()){
-        this.session=undefined;
-        this.status='auth_required';
-        this.lastErrorCode='AUTH_EXPIRED';
-        this.lastErrorMessage='University session expired. Sign in again.';
-        return;
-      }
-    }
-    this.session={
-      host:this.host,
-      cookies,
-      sesskey:session.csrfToken,
-      userId,
-      ...(session.expiresAt?{expiresAt:session.expiresAt}:{}),
-    };
-    this.createdAt=session.createdAt || new Date().toISOString();
-    this.status='connected';
-    this.lastErrorMessage=undefined;
-    this.lastErrorCode=undefined;
   }
-  clearSession(){this.generation++;this.session=undefined;this.status='unconfigured';this.createdAt=undefined;this.lastSuccessfulSyncAt=undefined;this.itemsDetected=0;this.lastErrorMessage=undefined;this.lastErrorCode=undefined;this.credentialsVerified=false;this.matchedCourses=undefined;this.syncedSemester=undefined;this.verifiedAssignmentIds.clear();}
+  clearSession(){this.generation++;this.session=undefined;this.calendarContinuation=undefined;this.status='unconfigured';this.createdAt=undefined;this.lastSuccessfulSyncAt=undefined;this.itemsDetected=0;this.lastErrorMessage=undefined;this.lastErrorCode=undefined;this.credentialsVerified=false;this.matchedCourses=undefined;this.syncedSemester=undefined;this.verifiedAssignmentIds.clear();this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;}
   hasVerifiedAssignment(sourceEventId: string, semesterId: string) {
     return this.syncedSemester === semesterId && this.verifiedAssignmentIds.has(sourceEventId);
   }
-  getSession():SourceAuthSession|undefined{return this.session?{source:this.id,cookies:this.session.cookies.join('; '),csrfToken:this.session.sesskey,authorizedId:String(this.session.userId),createdAt:this.createdAt!,...(this.session.expiresAt?{expiresAt:this.session.expiresAt}:{})}:undefined;}
-  getStatusReport():SourceStatusReport{return {source:this.id,displayName:this.displayName,host:this.host,credentialsVerified:this.credentialsVerified,connectionMethod:this.session?'attended_session':'unconfigured',status:this.status,isConfigured:!!this.session,lastAttemptAt:this.lastAttemptAt,lastSuccessfulSyncAt:this.lastSuccessfulSyncAt,lastErrorMessage:this.lastErrorMessage,itemsDetected:this.itemsDetected,matchedCourses:this.matchedCourses,semesterId:this.syncedSemester};}
+  getSession():SourceAuthSession|undefined{return this.session?{source:this.id,cookies:this.session.cookies.join('; '),csrfToken:this.session.sesskey,authorizedId:String(this.session.userId),createdAt:this.createdAt!}:undefined;}
+  getStatusReport():SourceStatusReport{return {source:this.id,displayName:this.displayName,host:this.host,credentialsVerified:this.credentialsVerified,connectionMethod:this.session?'attended_session':'unconfigured',status:this.status,isConfigured:!!this.session,lastAttemptAt:this.lastAttemptAt,lastSuccessfulSyncAt:this.lastSuccessfulSyncAt,lastErrorMessage:this.lastErrorMessage,lastErrorCode:this.lastErrorCode,retryAfterAt:this.retryAfterAt,itemsDetected:this.itemsDetected,matchedCourses:this.matchedCourses,semesterId:this.syncedSemester,courseAvailability:this.courseAvailability,enrolledCourseCount:this.enrolledCourseCount,courseCheckSemester:this.courseCheckSemester};}
   exportState() {
     return {session:this.getSession(),report:this.getStatusReport(),
-      verifiedAssignmentIds:[...this.verifiedAssignmentIds],lastErrorCode:this.lastErrorCode};
+      verifiedAssignmentIds:[...this.verifiedAssignmentIds],lastErrorCode:this.lastErrorCode,calendarContinuation:this.calendarContinuation};
   }
   restoreState(state: ReturnType<MoodleConnector['exportState']>) {
     const report = state.report;
-    if (!isAllowedHostForSource(this.id, report.host)) {
-      throw new MoodleError('INVALID_CONFIG', 'Unsupported university portal host in saved state.');
-    }
     this.host = report.host;
-    if (state.session) {
-      this.setSession(state.session);
-    } else {
-      this.session = undefined;
-      this.status = report.status === 'auth_required' || report.status === 'degraded' ? report.status : 'unconfigured';
-    }
-    const sessionRejected = this.status === 'auth_required' || this.status === 'unconfigured';
-    if (!sessionRejected) {
-      this.status = report.status;
-      this.lastErrorMessage = report.lastErrorMessage;
-      this.lastErrorCode = state.lastErrorCode;
-    } else if (!state.session) {
-      this.lastErrorMessage = report.lastErrorMessage;
-      this.lastErrorCode = state.lastErrorCode;
-    }
+    if (state.session) this.setSession(state.session);
+    this.status = report.status;
     this.credentialsVerified = !!report.credentialsVerified;
     this.syncedSemester = report.semesterId;
+    this.courseAvailability=report.courseAvailability;
+    this.enrolledCourseCount=report.enrolledCourseCount;
+    this.courseCheckSemester=report.courseCheckSemester;
     this.matchedCourses = report.matchedCourses;
     this.itemsDetected = report.itemsDetected;
     this.lastAttemptAt = report.lastAttemptAt;
     this.lastSuccessfulSyncAt = report.lastSuccessfulSyncAt;
+    this.lastErrorMessage = report.lastErrorMessage;
+    this.lastErrorCode = state.lastErrorCode;
+    this.retryAfterAt = report.retryAfterAt;
+    this.calendarContinuation = state.calendarContinuation;
     this.verifiedAssignmentIds = new Set(state.verifiedAssignmentIds);
   }
   async sync(options:SyncOptions):Promise<SourceConnectorResult<RawAssignmentItem & RawQuizItem>>{
@@ -197,104 +164,137 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:code,errorMessage:message,sourceStatus:this.status,connectionMethod:this.session?'attended_session':'unconfigured',fetchedAt};
     };
     if(!this.session)return failure(this.lastErrorCode || 'AUTH_EXPIRED',this.lastErrorMessage || 'Source not connected');
-    if(this.busy)return failure('RATE_LIMITED','A source request is already running.');
-    const session=this.session;
-    if(session.expiresAt && Date.parse(session.expiresAt)<=Date.now()){
-      this.session=undefined;
-      return failure('AUTH_EXPIRED','University session expired. Sign in again.');
-    }
-    this.busy=true;
+    if(this.session.host!==this.host){this.session=undefined;return failure('AUTH_EXPIRED','University session does not match this portal. Reconnect this source.');}
+    if(this.busy)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'RATE_LIMITED',errorMessage:'A source request is already running.',sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
+    this.busy=true;const session=this.session;
+    this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;
     try{
+      this.checkCooldown();
       const client = new MoodleClient(this.host);
-      const timetable = options.timetable;
-      let matched: ReturnType<typeof matchCourses> | undefined;
-      let enrolledCount = 0;
+      const timetable = !options.semesterId || options.semesterId === options.timetable?.semesterId ? options.timetable : undefined;
+      const activity=this.id==='lms'?'assign':'quiz';
+      const budget=Math.min(options.deadlineAt ?? Infinity,Date.now()+95_000);
+      const timeout=()=>Math.max(1,Math.min(options.timeoutMs??8000,8000,budget-Date.now()));
+      let partial=false, fallback=false, unmatched=0, detailFailures=0;
+      const checkBudget=()=>{if(Date.now()>=budget)throw new MoodleError('NETWORK_TIMEOUT','Source synchronization exceeded its time budget.');};
+      checkBudget();
+      let nextCalendarPage=this.calendarContinuation;
+      let items:Array<RawAssignmentItem & RawQuizItem>=[];
+      let links:string[]=[];
+      try {
+        const coverage = {...this.calendarContinuation,partial:!!this.calendarContinuation?.afterEventId};
+        const events = await client.calendar(session,timeout(),undefined,coverage);
+        items = parsePersonalCalendar(events,this.id,this.host);
+        partial ||= coverage.partial;
+        nextCalendarPage=coverage.afterEventId ? coverage : undefined;
+      } catch(error) {
+        if (!(error instanceof MoodleError) || !['PARSER_ERROR','ENDPOINT_UNAVAILABLE'].includes(error.code)) throw error;
+        fallback=true;partial=true;
+        checkBudget();links=await client.htmlCalendar(session,activity,timeout());
+      }
+      let enrolled: Awaited<ReturnType<MoodleClient['enrolledCourses']>> | undefined;
+      // The personal calendar can be verified independently of enrolment and VTOP mapping.
       if (timetable) {
-        const enrolled = await client.enrolledCourses(session, options.timeoutMs);
-        enrolledCount = enrolled.length;
-        const candidates = enrolled.filter(course => courseCandidates(course, timetable.registrations).length);
-        if (candidates.length > 25) throw new MoodleError('PARSER_ERROR','Too many enrolled course matches to verify in one sync.');
-        const batchSize = 3;
-        for (let start = 0; start < candidates.length; start += batchSize) {
-          if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
-          const batch = candidates.slice(start, start + batchSize);
-          // Finish active requests before releasing the session or starting another batch.
-          const results = await Promise.allSettled(batch.map(async course => {
-            try {
-              course.teachers = await client.courseTeachers(session, course.id, options.timeoutMs);
-            } catch (error) {
-              if (error instanceof MoodleError && (error.httpStatus === 403 || error.httpStatus === 404)) {
-                course.teachers = undefined;
-                return;
-              }
-              throw error;
-            }
-          }));
-          const failed = results.find(result => result.status === 'rejected');
-          if (failed) throw failed.reason;
-        }
-        matched = matchCourses(candidates, timetable.registrations, this.id === 'lms');
-        if (timetable.registrations.length > 0 && enrolledCount > 0 && matched.size === 0) {
-          throw new MoodleError('PARSER_ERROR', 'None of your enrolled portal courses matched your verified VTOP timetable.');
+        try {
+          enrolled = await client.enrolledCourses(session,timeout());
+          this.enrolledCourseCount = enrolled.length;
+          this.courseCheckSemester = timetable.semesterId;
+        } catch (error) {
+          if (error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED','ACCESS_DENIED'].includes(error.code)) throw error;
+          partial = true;
         }
       }
-      const events = matched?.size === 0 ? [] : await client.calendar(session, options.timeoutMs);
-      const matchedEvents = matched ? events.filter(event => matched.has((event as {course?:{id:number}} | null)?.course?.id ?? 0)) : events;
-      const items=parsePersonalCalendar(matchedEvents,this.id,this.host)
-        .map(item=>this.id==='vitol'?{...item,sourceEventId:item.sourceEventId!.replace('vitol:',`vitol:${this.host}:`)}:item);
-      if(this.session!==session)return failure('AUTH_EXPIRED','Source was disconnected during synchronization.');
-      const normalizedEvents=items.map(raw=>{
-        const registration = matched?.get(Number(raw.classId?.slice('COURSE-'.length)));
-        const rawForNorm = registration && raw.courseCode === 'UNKNOWN'
-          ? {...raw, courseCode: registration.courseCode}
-          : raw;
-        const event = this.id==='lms'?EventNormalizer.normalizeAssignment(rawForNorm,options.studentId,fetchedAt):EventNormalizer.normalizeQuiz(rawForNorm,options.studentId,fetchedAt);
-        if (!registration) return event;
-        let title = event.title;
-        const prevCode = raw.courseCode || event.courseCode;
-        if (prevCode !== registration.courseCode) {
-          if (title === `${prevCode} Assignment`) title = `${registration.courseCode} Assignment`;
-          else if (title === `${prevCode} Quiz`) title = `${registration.courseCode} Quiz`;
-          else if (prevCode !== 'UNKNOWN') {
-            const escaped = prevCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            title = title.replace(new RegExp(`^${escaped}\\b`, 'i'), registration.courseCode);
-          }
+      if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
+      const registrations = timetable?.registrations ?? [];
+      const relevant = (enrolled ?? []).filter(course=>courseCandidates(course,registrations).length);
+      for (const course of relevant) {
+        if(Date.now()>=budget){partial=true;break;}
+        try {
+          course.teachers = await client.courseTeachers(session,course.id,timeout());
+        } catch (error) {
+          if (error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code)) throw error;
+          partial = true;
         }
-        const updated = {...event, ...registration, title, semesterId:timetable?.semesterId};
-        return {
-          ...updated,
-          materialHash: computeMaterialHash({
-            title: updated.title,
-            startsOn: updated.startsOn,
-            startsAt: updated.startsAt,
-            endsAt: updated.endsAt,
-            reportingAt: updated.reportingAt,
-            dueAt: updated.dueAt,
-            venue: updated.venue,
-            seatLocation: updated.seatLocation,
-            seatNo: updated.seatNo,
-            slot: updated.slot,
-            faculty: updated.faculty,
-            submissionUrl: updated.submissionUrl,
-            cancellationReason: updated.cancellationReason,
-            status: updated.status,
-          }),
-        };
+        if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
+      }
+      const matched=matchCourses(relevant,registrations,true);
+      if (enrolled) this.courseAvailability = matched.size ? 'matched' : enrolled.length ? 'unmatched' : 'empty';
+      if (relevant.some(course=>!matched.has(course.id))) partial=true;
+      // Inspect individual activity pages to obtain official published times and completion.
+      // A failed detail request does not erase a valid calendar record.
+      const candidates:Array<RawAssignmentItem & RawQuizItem>= fallback ? links.map(submissionUrl=>({submissionUrl})) : items;
+      const enriched:Array<RawAssignmentItem & RawQuizItem>=[];
+      const moduleMatches = new Map<string, NonNullable<typeof timetable>['registrations'][number]>();
+      for(const candidate of candidates.slice(0,60)) {
+        if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
+        if(Date.now()>=budget){partial=true;detailFailures++;if(!fallback)enriched.push(candidate);continue;}
+        const url=candidate.submissionUrl && officialActivityUrl(candidate.submissionUrl,this.host,activity);
+        if(!url){if(!fallback)enriched.push(candidate);partial=true;continue;}
+        try {
+          const details=await client.activity(session,url,activity,timeout());
+          if (candidate.classId && candidate.classId!==`COURSE-${details.courseId}`) {
+            partial=true;detailFailures++;
+            if (!fallback) enriched.push(candidate);
+            continue;
+          }
+          const courseCode=details.courseName.match(/\b[A-Z]{3,5}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || candidate.courseCode || 'UNKNOWN';
+          const moduleId = new URL(url).searchParams.get('id')!;
+          const item={...candidate,source:this.id,sourceEventId:`${this.id}:${this.host}:activity:${activity}:${moduleId}`,courseCode,courseName:details.courseName,classId:`COURSE-${details.courseId}`,submissionUrl:candidate.submissionUrl,isCompleted:details.isCompleted,
+            ...(this.id==='lms'?{assignmentName:details.title,deadline:details.deadline??candidate.deadline}:{quizTitle:details.title,opensAt:details.opensAt??candidate.opensAt,dueDate:details.deadline??candidate.dueDate})};
+          if(this.id==='lms'?!item.deadline:!item.opensAt&&!item.dueDate){partial=true;detailFailures++;continue;}
+          enriched.push(item);
+          const enrolledCourse = relevant.find(course=>course.id===details.courseId);
+          if (enrolledCourse && !matched.has(details.courseId) && this.id === 'lms') {
+            const teachers = await client.activityTeacher(session,details.courseId,moduleId,timeout()).catch(error=>{
+              if (error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code)) throw error;
+              return undefined;
+            });
+            if (teachers) {
+              const registration = matchCourses([{...enrolledCourse,teachers}],registrations,true).get(details.courseId);
+              if (registration) moduleMatches.set(item.sourceEventId,registration);
+            }
+          }
+        } catch(error) {
+          if (error instanceof MoodleError && error.code === 'AUTH_EXPIRED') throw error;
+          if (error instanceof MoodleError && error.code === 'RATE_LIMITED') {
+            partial=true;
+            this.retryAfterAt=error.retryAfterAt;
+            detailFailures += candidates.length - enriched.length;
+            if (!fallback) enriched.push(...candidates.slice(candidates.indexOf(candidate)));
+            break;
+          }
+          partial=true;detailFailures++;
+          if(!fallback)enriched.push(candidate);
+        }
+      }
+      if(candidates.length>60 && enriched.length < candidates.length){partial=true;if(!fallback)enriched.push(...candidates.slice(60));}
+      if(fallback&&links.length&&!enriched.length)throw new MoodleError('PARSER_ERROR','Calendar links were found but no assessment could be verified.');
+      const unique = new Map(enriched.map(item=>[item.sourceEventId,item]));
+      items=[...unique.values()];
+      if(this.session!==session)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source was disconnected during synchronization.',sourceStatus:this.status,connectionMethod:'unconfigured',fetchedAt};
+      const normalizedEvents=items.map((raw): CanonicalEvent=>{
+        const event=this.id==='lms'?EventNormalizer.normalizeAssignment(raw,options.studentId,fetchedAt):EventNormalizer.normalizeQuiz(raw,options.studentId,fetchedAt);
+        const registration=moduleMatches.get(raw.sourceEventId!) ?? matched.get(Number(raw.classId?.slice('COURSE-'.length)));
+        if(!registration){unmatched++;return {...event,semesterVerification:'unverified'};}
+        return {...event,...registration,semesterId:timetable?.semesterId,semesterVerification:'verified'};
       });
-      this.matchedCourses = matched && [...matched].map(([id, registration]) => ({
-        ...registration, url:`https://${this.host}/course/view.php?id=${id}`,
-      }));
-      this.syncedSemester = timetable?.semesterId;
-      if (this.id === 'lms' && matched) this.verifiedAssignmentIds = new Set(normalizedEvents.map(event=>event.sourceEventId));
-      this.lastSuccessfulSyncAt=new Date().toISOString();this.lastErrorMessage=undefined;this.lastErrorCode=undefined;this.status='live_synced';this.itemsDetected=items.length;
-      return {source:this.id,success:true,items,normalizedEvents,isPartial:false,sourceStatus:'live_synced',connectionMethod:'attended_session',fetchedAt};
+      if(unmatched>0)partial=true;
+      if(matched.size)this.matchedCourses=[...matched].map(([id,registration])=>({...registration,url:`https://${this.host}/course/view.php?id=${id}`}));
+      this.calendarContinuation=nextCalendarPage;
+      this.syncedSemester=timetable?.semesterId ?? this.syncedSemester;
+      for(const event of normalizedEvents)this.verifiedAssignmentIds.add(event.sourceEventId);
+      if(!partial)this.lastSuccessfulSyncAt=new Date().toISOString();
+      this.lastErrorMessage=partial?[fallback?'Using the current and next month of the portal calendar.':'',unmatched?`${unmatched} personal assessments have no confirmed VTOP semester match.`:'',detailFailures?`${detailFailures} assessment details could not be refreshed.`:'',!timetable?'VTOP timetable unavailable; semester not confirmed.':'',nextCalendarPage?'Sync again to continue reading the calendar.':'',!fallback&&!unmatched&&!detailFailures&&timetable&&!nextCalendarPage?'Some course or calendar details could not be verified.':''].filter(Boolean).join(' '):undefined;
+      this.lastErrorCode=unmatched ? 'SEMESTER_UNVERIFIED' : undefined;
+      this.status=partial?'degraded':'live_synced';this.itemsDetected=normalizedEvents.length;
+      return {source:this.id,success:true,items,normalizedEvents,isPartial:partial,sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
     }catch(error){
+      if(this.session!==session)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source was disconnected during synchronization.',sourceStatus:this.status,connectionMethod:'unconfigured',fetchedAt};
+      this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;
       const code=error instanceof MoodleError?error.code as ConnectorErrorCode:'PARSER_ERROR';
       const message=error instanceof MoodleError?error.message:'University assessment response could not be verified.';
-      if(this.session!==session){
-        return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source session changed during synchronization.',sourceStatus:this.status,connectionMethod:this.session?'attended_session':'unconfigured',fetchedAt};
-      }
-      if(code==='AUTH_EXPIRED' && this.session===session)this.session=undefined;
+      if(error instanceof MoodleError && error.retryAfterAt) this.retryAfterAt=error.retryAfterAt;
+      if(code==='AUTH_EXPIRED')this.session=undefined;
       const result=failure(code,message);if(code==='AUTH_EXPIRED'){this.status='auth_required';result.sourceStatus='auth_required';}return result;
     }finally{this.busy=false;}
   }

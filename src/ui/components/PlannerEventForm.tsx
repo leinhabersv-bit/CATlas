@@ -9,41 +9,18 @@ export function PlannerEventForm({date, roomId, onSaved, quick = false, existing
   const {rooms, classroomAction} = useApp();
   const [scope, setScope] = useState(roomId ?? '');
   const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState('');
   const typeId = useId();
-  const calendarId = useId();
   const room = rooms.find(item => item.id === scope);
   const suggesting = room?.userRole === 'member';
 
   async function submit(form: React.FormEvent<HTMLFormElement>) {
     form.preventDefault();
-    setFormError('');
     const element = form.currentTarget;
     const values = new FormData(element);
     const field = (key: string) => String(values.get(key) ?? '');
-    const title = field('title').trim();
-    if (!title) {
-      setFormError('Enter a title.');
-      return;
-    }
-    const rawLink = field('link').trim();
-    let submissionLink: string | undefined;
-    if (rawLink) {
-      let parsed: URL | undefined;
-      try {
-        parsed = new URL(rawLink);
-      } catch {
-        parsed = undefined;
-      }
-      if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-        setFormError('Link must start with https://');
-        return;
-      }
-      submissionLink = parsed.href;
-    }
     const event = {
-      title, date:field('date'), time:field('time') || undefined,
-      kind:field('kind') as PlannerKind, notes:field('notes').trim(), submissionLink,
+      title:field('title'), date:field('date'), time:field('time') || undefined,
+      kind:field('kind') as PlannerKind, notes:field('notes'), submissionLink:field('link') || undefined,
     };
     setSaving(true);
     try {
@@ -79,8 +56,8 @@ export function PlannerEventForm({date, roomId, onSaved, quick = false, existing
   </>;
 
   return <form className="space-y-3" onSubmit={event => void submit(event)}>
-    {!roomId && !existing && <div className="planner-field"><label htmlFor={calendarId}>Calendar</label>
-      <select id={calendarId} value={scope} onChange={event => setScope(event.target.value)}>
+    {!roomId && !existing && <div className="planner-field"><label htmlFor="planner-calendar">Calendar</label>
+      <select id="planner-calendar" value={scope} onChange={event => setScope(event.target.value)}>
         <option value="">Personal calendar</option>
         {rooms.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>
@@ -96,7 +73,6 @@ export function PlannerEventForm({date, roomId, onSaved, quick = false, existing
       <summary>More options</summary>
       <div className="space-y-3">{extraFields}</div>
     </details> : extraFields}
-    {formError && <p role="alert" className="text-sm font-medium text-[var(--bad)]">{formError}</p>}
     <Button type="submit" isLoading={saving} className={quick ? 'classroom-primary' : undefined}>
       {existing ? 'Save changes' : suggesting ? 'Submit suggestion' : quick ? 'Publish reminder' : 'Save to calendar'}
     </Button>

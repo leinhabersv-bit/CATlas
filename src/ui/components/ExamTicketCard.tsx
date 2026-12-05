@@ -1,6 +1,5 @@
 import React from 'react';
 import {getExamTiming,publishedExamSession} from '../../domain/examVisibility.js';
-import {formatIstTime,formatIstTimeValue,parseValidDate,safeFormatDate,safeHref} from '../format.js';
 
 export interface ExamTicketCardProps {
   event: {
@@ -35,10 +34,6 @@ export interface ExamTicketCardProps {
   density?: 'calendar' | 'dashboard';
 }
 
-const stubDayFormat = new Intl.DateTimeFormat('en-IN', { day: '2-digit', timeZone:'Asia/Kolkata' });
-const stubMonFormat = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone:'Asia/Kolkata' });
-const stubWkFormat = new Intl.DateTimeFormat('en-IN', { weekday: 'long', timeZone:'Asia/Kolkata' });
-
 export function dateParts(e: { startsOn?: string; dueAt?: string }): {
   raw: string;
   day: string;
@@ -46,15 +41,15 @@ export function dateParts(e: { startsOn?: string; dueAt?: string }): {
   wk: string;
 } {
   const src = e.startsOn || e.dueAt;
-  const d = parseValidDate(src);
-  if (!d) {
+  const d = src ? new Date(src) : null;
+  if (!d || isNaN(d.getTime())) {
     return { raw: src || 'Date TBD', day: '', mon: '', wk: '' };
   }
   return {
     raw: '',
-    day: safeFormatDate(d, stubDayFormat, ''),
-    mon: safeFormatDate(d, stubMonFormat, ''),
-    wk: safeFormatDate(d, stubWkFormat, ''),
+    day: d.toLocaleDateString('en-IN', { day: '2-digit', timeZone:'Asia/Kolkata' }),
+    mon: d.toLocaleDateString('en-IN', { month: 'short', timeZone:'Asia/Kolkata' }),
+    wk: d.toLocaleDateString('en-IN', { weekday: 'long', timeZone:'Asia/Kolkata' }),
   };
 }
 
@@ -83,7 +78,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
   const isRescheduled = event.status === 'moved';
   const isMissing = event.status === 'unconfirmed_missing';
   const timing=getExamTiming(event);
-  const isPast=timing==='past' || timing==='completed';
+  const isPast=timing==='past' || timing==='completed' || (isPortalWork && (event.status==='completed' || (!!event.dueAt && Date.parse(event.dueAt)<Date.now())));
 
   let statusClass = 'status-scheduled';
   let cardClass = '';
@@ -95,7 +90,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
     statusText = `Cancelled: ${event.cancellationReason || 'Upstream notice'}`;
   } else if (isPast) {
     statusClass='status-past';cardClass='is-past';
-    statusText=timing==='completed' ? 'Completed' : 'Past exam';
+    statusText=event.status==='completed' || timing==='completed' ? 'Completed' : isPortalWork ? 'Past deadline' : 'Past exam';
   } else if (timing==='active') {
     statusText='Active now';
   } else if (timing==='today') {
@@ -110,7 +105,6 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
     statusText = 'Missing upstream, unconfirmed';
   }
 
-  const formattedDue = formatIstTimeValue(event.dueAt);
   const timeStr = event.startsAt ? (
     <>
       {event.startsAt}
@@ -122,9 +116,9 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
         <span className="sub">Reporting time not published</span>
       )}
     </>
-  ) : formattedDue ? (
+  ) : event.dueAt ? (
     <>
-      {formattedDue}
+      {new Date(event.dueAt).toLocaleTimeString('en-IN', { timeZone:'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false })}
       <span className="sub">IST</span>
     </>
   ) : (
@@ -140,8 +134,9 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
     <span className="sub">No seat assigned</span>
   );
 
-  const lastVerifiedTime = formatIstTime(event.lastVerifiedAt, 'Verified Sync');
-  const safeSubmissionUrl = safeHref(event.submissionUrl);
+  const lastVerifiedTime = event.lastVerifiedAt
+    ? `${new Date(event.lastVerifiedAt).toLocaleTimeString('en-IN', { timeZone:'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false })} IST`
+    : 'Verified Sync';
 
   return (
     <article
@@ -152,14 +147,6 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
       className={`event-card rise ${cardClass} ${className}`}
       style={{ ['--i' as string]: index + 1 }}
       onClick={onSelect}
-      role={onSelect ? 'button' : undefined}
-      tabIndex={onSelect ? 0 : undefined}
-      onKeyDown={onSelect ? (e) => {
-        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          onSelect();
-        }
-      } : undefined}
     >
       {/* Left Stub */}
       <div className="stub">
@@ -191,8 +178,8 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
               {event.slot && <span className="chip plain">Slot {event.slot}</span>}
             </div>
             <h2 className="event-title">
-              {isPortalWork && safeSubmissionUrl
-                ? <a href={safeSubmissionUrl} target="_blank" rel="noopener noreferrer" className="underline" onClick={e=>e.stopPropagation()}>{event.title}</a>
+              {isPortalWork && event.submissionUrl
+                ? <a href={event.submissionUrl} target="_blank" rel="noreferrer" className="underline" onClick={e=>e.stopPropagation()}>{event.title}</a>
                 : event.title}
             </h2>
           </div>
@@ -206,12 +193,6 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
             <span className="meta-label">{timeLabel}</span>
             <span className="meta-val">{timeStr}</span>
           </div>
-          {isPortalWork && event.startsAt && formattedDue && (
-            <div className="meta-item">
-              <span className="meta-label">Due</span>
-              <span className="meta-val">{formattedDue}<span className="sub">IST</span></span>
-            </div>
-          )}
           {!isPortalWork && (!density || event.venue) && <div className="meta-item">
             <span className="meta-label">Venue</span>
             <span className="meta-val">{event.venue || 'No venue yet'}</span>

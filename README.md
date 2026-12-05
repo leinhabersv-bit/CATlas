@@ -1,61 +1,82 @@
-# CATlas — Your academic deadlines, in one place
+# CATlas — Academic deadline tracker & independent API
 
-**A notification-first academic tracker for VIT Chennai.**
-
-CATlas brings CAT/FAT exams, seating information, assignments, quizzes and academic changes into one mobile-first workspace. It is an independent student-built project, not an official university service.
-
-## Product scope
-
-| Capability | Scope |
-| --- | --- |
-| Academic calendar | Unified view of exams and coursework deadlines |
-| Source synchronization | VTOP, LMS and VITOL connectors with source-specific status |
-| Change detection | Preserve the last verified snapshot when an upstream request fails |
-| Shared deadlines | Class-room workflows with permissions and personal notification controls |
-| Persistence | Local development storage and optional PostgreSQL-backed shared deployment |
-
-**Development status:** The repository includes an implemented React/Express application, superseding the original planning-only README. Live integration reliability, institutional permission and end-to-end deployment acceptance remain release gates. Do not interpret a successful login or an existing connector as proof of successful synchronization.
-
-## Architecture
-
-React · TypeScript · Vite · Express · PostgreSQL (optional) · Vitest · PWA
-
-- `src/ui/` — application interface.
-- `src/connectors/`, `src/adapters/` — source integrations and normalization.
-- `src/domain/`, `src/engine/` — academic event model and processing.
-- `src/persistence/` — storage.
-- `src/server.ts` — Express server.
-- `tests/` — regression tests.
+CATlas is an exam, assignment and quiz tracker for VIT Chennai. Its own Express API communicates directly with VTOP, LMS and VITOL using user-authorized sessions. It does not send credentials or sessions to AmazeCC or UniCC. Mandatory personal VTOP timetable matching is enforced for new official imports. No attendance, grades or unrelated features are exposed by the new API.
 
 ## Run locally
 
+Node.js 22 or later, then:
+
 ```bash
 npm ci
+npm run typecheck
+npm run test:connectors
+npm test
+npm run build
 npm run dev
 ```
 
-Validate the checkout:
+Run only the API (with optional `.env` loaded):
 
 ```bash
-npm run typecheck
-npm test
-npm run build
+npm run api:build
+npm run api:start
 ```
 
-For optional shared storage and scheduled synchronization, follow [deployment and storage guidance](docs/29_SHARED_STORAGE_AND_SYNC.md). Never commit university credentials, session cookies or encryption keys.
+Default address: `http://localhost:3000/api/v1/status`. The Vite dev frontend normally uses port 5173 and proxies `/api` to the local API. Existing clients can still use the legacy route paths.
 
-## Engineering principles
+Local default uses a local academic repository and in-memory sessions. For shared deployment configure `DATABASE_URL` and `CATALYST_SESSION_KEY` securely; see `docs/29_SHARED_STORAGE_AND_SYNC.md`. Do not use real credentials in development fixtures. No third-party connector server is needed. Queue-backed sync requires its configured worker.
 
-- Keep official and class-created deadlines distinct.
-- Do not erase verified records because a source times out or returns an incomplete response.
-- Require student-authorized access; respect university policies and attended authentication.
-- Treat unattended sync as conditional on institutional permission and session validity.
+See `docs/31_INDEPENDENT_API.md` for the endpoint contract, security model, tests, known limitations, and live acceptance gate. See `docs/30_CONNECTOR_RECOVERY.md` for the preceding connector repair.
 
-## Documentation
+---
 
-- [Product vision](docs/00_PRODUCT_VISION.md)
-- [Stage 1 completion](docs/17_STAGE1_COMPLETION_REPORT.md)
-- [Source verification and limitations](docs/28_SINGLE_LOGIN_SOURCE_VERIFICATION.md)
-- [Shared storage and background sync](docs/29_SHARED_STORAGE_AND_SYNC.md)
+## Historical planning README (superseded)
 
-Part of [Rithik SV's selected work](https://github.com/leinhabersv-bit).
+The text below is historical; its Stage 0 freeze has been superseded by the owner's explicit implementation authorization.
+
+# Exam Tracker — Antigravity Stage 0 Workspace
+
+**Status:** Stage 0 / research and architecture only. **No application implementation is authorized yet.**
+
+This is an import-ready workspace for an original VIT Chennai exam/deadline tracker. It contains the user's reference archives and the initial, grounded planning constraints. It intentionally contains no application code, dependencies, API keys or production credentials.
+
+## Begin in Antigravity
+
+1. Extract this ZIP outside a public Git repository, then open its `ExamTracker_Antigravity_Stage0` directory in Antigravity.
+2. Select Planning mode (if offered by your installed version).
+3. Open `docs/START_HERE_ANTIGRAVITY_PROMPT.md` and paste the prompt into the Antigravity agent.
+4. Have the agent **read** `AGENTS.md`, all seed docs, and both reference ZIPs (or safely extract them under a temporary folder, outside app source). Inspect the eight .ts files too.
+5. Review the generated architecture, feasibility and Stage 0 acceptance checklist. **Do not authorize implementation until the Stage 0 gate is satisfied.**
+
+The `/references/` directory is ignored by Git. Don't publish or deploy those archives; they are third-party code whose reuse permissions and security posture must be assessed. The smaller TypeScript uploads duplicate files in UniCC; they are not newer implementations.
+
+## Product in one sentence
+
+An installable, notification-first calendar that checks VTOP, VITOL and LMS for exams, seating, CAT/FAT changes, quizzes and DA/project deadlines, and lets students share optional class-created deadlines through moderated rooms.
+
+## Rules of truth and trust
+
+- A source parser existing is **not** proof that live VTOP, LMS or VITOL works today. No real sign-in or external provider access has been tested here.
+- Background sync is a **design goal**, conditional on permission and reliable unattended source authentication. Respect university access policies. The UniCC-derived optional image field prefill runs only during a student-initiated sign-in; interactive challenges and OTP remain official-portal-only. Verify that university policy permits prefill before production rollout.
+- Distinguish last verified data from new data, and never turn an upstream fetch failure into a false cancellation.
+- No real student credentials, session cookies, personal seat details or PII in prompts, code, fixtures, logs, screenshots or public repositories.
+- Existing repositories contain patterns that require redesign; do not transplant their auth/security approach.
+
+## Contents
+
+- `AGENTS.md` — project-scoped instructions (does not change Antigravity's global skills/rules).
+- `docs/00...07...` — seed product, source, event, permissions and planning documents.
+- `docs/START_HERE_ANTIGRAVITY_PROMPT.md` — first task for the agent.
+- `references/` — the supplied full ZIP archives, eight original .ts uploads and prior technical reviews. Treat as untrusted input.
+
+## Stage 0 deliverable
+
+A reviewable plan, complete reference audit, per-source authentication feasibility matrix, secure architecture, normalized event/database schemas, room permissions, notification/sync design, UI flows, roadmap, test strategy and explicit unresolved blockers. Stage 1 begins only after explicit approval.
+
+
+## Recovery branch
+See `RECOVERY_REPORT.md` for UniCC integration, UI/session fixes, validation limits and remaining release gates.
+
+## Retired integration
+
+Microsoft Teams is not an active CATlas source. Historical implementation remains in the repository for reference; no Microsoft OAuth routes are registered.

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import type {
@@ -18,20 +18,13 @@ export class ClassroomError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const MAX_MODERATION_QUEUE = 50;
-const MAX_ROOM_DEADLINES = 200;
 
-function boundedText(value: unknown, max: number, label = 'Text') {
-  if (typeof value !== 'string') return '';
-  const trimmed = value.trim();
-  if (trimmed.length > max) {
-    throw new ClassroomError(400, `${label} must be at most ${max} characters.`);
-  }
-  return trimmed;
+function boundedText(value: unknown, max: number) {
+  return typeof value === 'string' && value.trim().length <= max ? value.trim() : '';
 }
 
 function eventInput(value: PlannerEventInput | undefined): PlannerEventInput {
-  const title = boundedText(value?.title, 120, 'Title');
+  const title = boundedText(value?.title, 120);
   const date = value?.date;
   const time = value?.time || undefined;
   const kind = value?.kind;
@@ -41,18 +34,15 @@ function eventInput(value: PlannerEventInput | undefined): PlannerEventInput {
       !kind || !['reminder', 'deadline', 'project', 'event'].includes(kind)) {
     throw new ClassroomError(400, 'Enter a title and valid calendar date and time.');
   }
-  const notes = boundedText(value?.notes, 1000, 'Notes') || undefined;
+  const notes = boundedText(value?.notes, 1000) || undefined;
   let submissionLink: string | undefined;
   if (value?.submissionLink) {
-    const rawLink = boundedText(value.submissionLink, 1000, 'Submission link');
-    if (rawLink) {
-      try {
-        const url = new URL(rawLink);
-        if (url.protocol !== 'https:' || url.username || url.password) throw new Error();
-        submissionLink = url.href;
-      } catch {
-        throw new ClassroomError(400, 'Enter a valid HTTPS link.');
-      }
+    try {
+      const url = new URL(boundedText(value.submissionLink, 1000));
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error();
+      submissionLink = url.href;
+    } catch {
+      throw new ClassroomError(400, 'Enter a valid HTTPS link.');
     }
   }
   return { title, date, time, kind, notes, submissionLink };
@@ -83,17 +73,9 @@ export class ClassroomStorage {
   private local: { rooms: Room[]; personal: Record<string, PersonalEvent[]> };
 
   constructor(private readonly pool?: Pick<Pool, 'query' | 'connect'>, private readonly localPath?: string) {
-    this.local = { rooms: [], personal: {} };
-    if (localPath && existsSync(localPath)) {
-      try {
-        const parsed = JSON.parse(readFileSync(localPath, 'utf8'));
-        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.rooms) && parsed.personal && typeof parsed.personal === 'object') {
-          this.local = parsed;
-        }
-      } catch (error) {
-        console.error('Stored classroom records could not be loaded:', error instanceof Error ? error.message : 'Invalid JSON');
-      }
-    }
+    this.local = localPath && existsSync(localPath)
+      ? JSON.parse(readFileSync(localPath, 'utf8'))
+      : { rooms: [], personal: {} };
   }
 
   private async ready() {
@@ -116,48 +98,25 @@ export class ClassroomStorage {
 
   private async transaction<T>(operation: (client: PoolClient) => Promise<T>) {
     const client = await this.pool!.connect();
-    let failure: Error | boolean | undefined;
     try {
       await client.query('BEGIN');
       const result = await operation(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      failure = error instanceof Error ? error : true;
-      try {
-        await client.query('ROLLBACK');
-      } catch {
-        // Original error takes precedence; release(failure) discards broken client.
-      }
+      await client.query('ROLLBACK');
       throw error;
     } finally {
-      client.release(failure);
+      client.release();
     }
   }
 
   private saveLocal(next: typeof this.local) {
     if (this.localPath) {
       mkdirSync(dirname(this.localPath), { recursive: true });
-      const temporary = `${this.localPath}.${process.pid}.${randomUUID()}.tmp`;
-      const serialized = JSON.stringify(next);
-      try {
-        for (let attempt = 0; ; attempt++) {
-          try {
-            writeFileSync(temporary, serialized, { mode: 0o600 });
-            renameSync(temporary, this.localPath);
-            break;
-          } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
-            if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code || '') || attempt >= 4) {
-              throw error;
-            }
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (attempt + 1));
-          }
-        }
-      } catch (error) {
-        try { if (existsSync(temporary)) unlinkSync(temporary); } catch { /* ignore cleanup error */ }
-        throw error;
-      }
+      const temporary = this.localPath + '.tmp';
+      writeFileSync(temporary, JSON.stringify(next), { mode: 0o600 });
+      renameSync(temporary, this.localPath);
     }
     this.local = next;
   }
@@ -183,11 +142,11 @@ export class ClassroomStorage {
     await this.ready();
     if (!action || typeof action !== 'object') throw new ClassroomError(400, 'Invalid calendar action.');
     if (action.type === 'create') {
-      const name = boundedText(action.name, 80, 'Class group name');
+      const name = boundedText(action.name, 80);
       if (!name) throw new ClassroomError(400, 'Enter a class group name.');
       const room: Room = {
         id: randomUUID(), inviteToken: randomBytes(24).toString('base64url'), name,
-        courseCode: boundedText(action.courseCode, 20, 'Course code'), deadlines: [],
+        courseCode: boundedText(action.courseCode, 20), deadlines: [],
         members: [{ id: randomUUID(), studentId: user.studentId, name: user.name, role: 'cr' }],
       };
       if (this.pool) await this.pool.query('INSERT INTO catalyst_classrooms VALUES ($1,$2,$3)',
@@ -234,7 +193,7 @@ export class ClassroomStorage {
         'SELECT document FROM catalyst_classrooms WHERE ' + (joining ? 'invite_token=$1' : 'id=$1') + ' FOR UPDATE', [lookup]);
       const {room, deleted} = update(found.rows[0]?.document);
       if (deleted) await client.query('DELETE FROM catalyst_classrooms WHERE id=$1', [room.id]);
-      else await client.query('UPDATE catalyst_classrooms SET invite_token=$2, document=$3 WHERE id=$1', [room.id, room.inviteToken, JSON.stringify(room)]);
+      else await client.query('UPDATE catalyst_classrooms SET document=$2 WHERE id=$1', [room.id, JSON.stringify(room)]);
       return room.id;
     });
     const current = this.local.rooms.find(room => (joining ? room.inviteToken : room.id) === lookup);
@@ -257,11 +216,6 @@ export class ClassroomStorage {
       if (action.name !== room.name) throw new ClassroomError(400, 'Enter the exact class group name to confirm.');
       return true;
     }
-    if (action.type === 'rotate-invite') {
-      if (actor.role !== 'cr') throw new ClassroomError(403, 'Only the class leader can rotate the invite link.');
-      room.inviteToken = randomBytes(24).toString('base64url');
-      return;
-    }
     if (action.type === 'role') {
       if (actor.role !== 'cr') throw new ClassroomError(403, 'Only the class leader can assign helpers.');
       const member = room.members.find(member => member.id === action.memberId && member.role !== 'cr');
@@ -271,12 +225,6 @@ export class ClassroomStorage {
     }
     const canPublish = actor.role !== 'member';
     if (action.type === 'add') {
-      if (room.deadlines.length >= MAX_ROOM_DEADLINES) {
-        throw new ClassroomError(400, 'This class group has reached the maximum number of reminders.');
-      }
-      if (!canPublish && room.deadlines.filter(item => !item.isApproved).length >= MAX_MODERATION_QUEUE) {
-        throw new ClassroomError(400, 'This class group has too many reminders awaiting approval.');
-      }
       room.deadlines.push({
         ...eventInput(action.event), id: randomUUID(), roomId: room.id, courseCode: room.courseCode,
         postedBy: actor.name, authorId: user.studentId, isApproved: canPublish, completedBy: [],
@@ -286,9 +234,13 @@ export class ClassroomStorage {
     const event = room.deadlines.find(item => item.id === action.eventId);
     if (!event) throw new ClassroomError(404, 'Class reminder could not be found.');
     if (action.type === 'complete') {
-      if (!event.isApproved) throw new ClassroomError(400, 'Only published reminders can be marked done.');
-      event.completedBy = event.completedBy.includes(user.studentId)
-        ? event.completedBy.filter(id => id !== user.studentId) : [...event.completedBy, user.studentId];
+      if (!event.isApproved) throw new ClassroomError(403, 'Only published reminders can be completed.');
+      if (typeof action.completed !== 'boolean') throw new ClassroomError(400, 'Specify the desired completion state.');
+      if (action.completed) {
+        if (!event.completedBy.includes(user.studentId)) event.completedBy.push(user.studentId);
+      } else {
+        event.completedBy = event.completedBy.filter(id => id !== user.studentId);
+      }
       return;
     }
     if (!canPublish) throw new ClassroomError(403, 'Only class leaders and helpers can manage shared reminders.');

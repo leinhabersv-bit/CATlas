@@ -10,16 +10,15 @@ import {
   SourceStatusReport,
   ScreenId, 
   ClassRoom, 
+  UserPreferences,
   AppUser
 } from '../types.js';
 
 import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../domain/classrooms.js';
 
-const maskSeatingKey = 'catalyst-mask-seating-v1';
-class WorkspaceResponseError extends Error {}
-
-type SyncJobView = {id:string; source:string; status:string; message?:string};
+type SyncJobView = {id:string; source:string; status:string; message?:string; results?:import('../../connectors/syncResult.js').SourceSyncResults};
 type DailySyncPreference = {available:boolean; enabled:boolean};
+type VtopChallengeResult = {success:boolean;sessionId?:string;captchaImage?:string;error?:string;interactiveChallenge?:boolean};
 type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean};
 
 interface AppContextType {
@@ -51,6 +50,7 @@ interface AppContextType {
   refreshData: () => Promise<void>;
   syncSource: (source?: 'vtop' | 'lms' | 'vitol' | 'all', semesterId?: string) => Promise<void>;
   syncJob: SyncJobView | null;
+  syncInProgress: boolean;
   dailySync: DailySyncPreference;
   setDailySync: (enabled:boolean)=>Promise<void>;
   markNotificationRead: (id: string) => void;
@@ -63,8 +63,6 @@ interface AppContextType {
   // Theme & Preferences
   theme: 'dark' | 'light';
   toggleTheme: () => void;
-  lockScreenMasking: boolean;
-  setLockScreenMasking: (enabled: boolean) => void;
   
   // Collaborative Rooms State
   rooms: ClassRoom[];
@@ -79,6 +77,7 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const authEpoch = useRef(0);
+  const pendingLoginPreparation=useRef<Promise<VtopChallengeResult>|null>(null);
   const workspaceRead = useRef(0);
   const finishedJob = useRef<string>(undefined);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
@@ -98,6 +97,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [plannerAlertsEnabled, setPlannerAlertsEnabled] = useState(false);
   
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const syncLock = useRef(false);
+  const [syncInProgress,setSyncInProgress]=useState(false);
   const [syncJob, setSyncJob] = useState<SyncJobView | null>(null);
   const [dailySync, setDailySyncPreference] = useState<DailySyncPreference>({available:false,enabled:false});
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'warning' | 'error' | 'info' } | null>(null);
@@ -107,12 +108,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const p = new URLSearchParams(window.location.search);
       if (p.get('theme') === 'light') return 'light';
       if (p.get('theme') === 'dark') return 'dark';
-      try { if (localStorage.getItem('catalyst-theme') === 'light') return 'light'; } catch {}
+      try { const saved = localStorage.getItem('catalyst-theme'); if (saved === 'light' || saved === 'dark') return saved; } catch {}
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
     return 'dark';
-  });
-  const [lockScreenMasking, setLockScreenMaskingState] = useState<boolean>(() => {
-    try { return localStorage.getItem(maskSeatingKey) === '1'; } catch { return false; }
   });
   const [rooms, setRooms] = useState<ClassRoom[]>(initialRooms);
   const [personalEvents, setPersonalEvents] = useState<PersonalEvent[]>([]);
@@ -170,6 +169,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setEvents([]); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
+    syncLock.current=false; setSyncInProgress(false);
     setSyncJob(null);
     setPlannerAlertsEnabled(false);
     setDailySyncPreference({available:false,enabled:false});
@@ -181,20 +181,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isCurrent = () => epoch === authEpoch.current && request === workspaceRead.current;
     try {
       setIsLoading(true);
-      if (!navigator.onLine) throw new TypeError('Offline');
-      const response = await fetch('/api/workspace');
+      if (!navigator.onLine) throw new Error('Offline');
+      const response = await fetch('/api/v1/workspace',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(20000)});
       if (!isCurrent()) return;
       if (response.status === 401) {
+        const body=await response.json().catch(()=>null);
+        if (!isCurrent()) return;
+        // Only the application's explicit auth rejection may end its session.
+        if (body?.error !== 'AUTH_REQUIRED') throw new Error('Unexpected authentication response');
         setIsOffline(false);
         forgetWorkspace();
         return;
       }
-      if (!response.ok) throw new WorkspaceResponseError('Workspace unavailable');
-      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error('Workspace unavailable');
+      const data = await response.json();
       if (!isCurrent()) return;
-      if (!data || !data.user || !Array.isArray(data.events) || !Array.isArray(data.changes) ||
+      if (!data.user || !Array.isArray(data.events) || !Array.isArray(data.changes) ||
           !Array.isArray(data.notifications) || !data.health || !data.statusReports || !data.dailySync) {
-        throw new WorkspaceResponseError('Workspace response incomplete');
+        throw new Error('Workspace response incomplete');
       }
       setCurrentUser(data.user);
       setIsAuthenticated(true);
@@ -209,23 +213,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSourceReports(data.statusReports);
       if (data.syncJob && data.syncJob.id !== finishedJob.current) setSyncJob(data.syncJob);
       setDailySyncPreference(data.dailySync);
-    } catch (err) {
+    } catch {
       if (!isCurrent()) return;
-      const isNetworkFailure = !navigator.onLine || (err instanceof TypeError && !(err instanceof WorkspaceResponseError));
-      if (!isNetworkFailure) {
-        setIsOffline(false);
-        setFeedbackMessage({
-          text: 'CATalystCC server is temporarily unavailable. Please try again.',
-          type: 'error',
-        });
-        return;
-      }
       setIsOffline(true);
+      if (navigator.onLine) setFeedbackMessage({text:'CATlas is temporarily unavailable. Your last verified data is kept.',type:'warning'});
       const saved = readOfflineSchedule();
-      if (!saved) {
-        forgetWorkspace();
-        return;
-      }
+      if (!saved) return;
       setWorkspaceExpiry(saved.expiresAt);
       setCurrentUser(saved.user);
       setIsAuthenticated(true);
@@ -237,22 +230,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [forgetWorkspace]);
 
+  // Expiry is enforced by the server. A local clock/timer must not log users out.
   useEffect(() => {
-    if (!isOffline || workspaceExpiry === undefined) return;
-    let timer: number | undefined;
-    const checkExpiry = () => {
-      window.clearTimeout(timer);
-      const remaining = workspaceExpiry - Date.now();
-      if (remaining <= 0) forgetWorkspace();
-      else timer = window.setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
-    };
-    checkExpiry();
+    if (workspaceExpiry === undefined) return;
+    const checkExpiry = () => { if (Date.now() >= workspaceExpiry) { if (navigator.onLine) void refreshData(); else forgetWorkspace(); } };
+    const timer=window.setTimeout(checkExpiry,Math.min(Math.max(workspaceExpiry-Date.now(),0),2_147_483_647));
     window.addEventListener('focus',checkExpiry);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('focus',checkExpiry);
-    };
-  }, [forgetWorkspace,isOffline,workspaceExpiry]);
+    return () => {window.clearTimeout(timer);window.removeEventListener('focus',checkExpiry);};
+  }, [workspaceExpiry,refreshData,forgetWorkspace]);
 
   const watchedJob = syncJob?.id;
   useEffect(() => {
@@ -269,7 +254,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (checking || document.hidden || controller.signal.aborted || epoch !== authEpoch.current) return;
       checking = true;
       try {
-        const response = await fetch('/api/sources/sync/' + encodeURIComponent(watchedJob),{signal:controller.signal});
+        const response = await fetch('/api/v1/sync/' + encodeURIComponent(watchedJob),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),cache:'no-store'});
         if (controller.signal.aborted || epoch !== authEpoch.current) return;
         if (response.status === 401 || response.status === 404) {
           finishedJob.current = watchedJob;
@@ -290,10 +275,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         finishedJob.current = watchedJob;
         setSyncJob(null);
         setFeedbackMessage({
-          text:job.status === 'succeeded'
-            ? job.source === 'all' ? 'All sources synced.' : `${job.source.toUpperCase()} synced.`
-            : job.message || 'Sync could not be completed.',
-          type:job.status === 'succeeded' ? 'success' : 'warning',
+          text:job.message || (job.status === 'succeeded' ? job.source === 'all' ? 'All sources synced.' : `${job.source.toUpperCase()} synced.` : 'Sync could not be completed.'),
+          type:job.status === 'succeeded' && !Object.values(job.results ?? {}).some(result=>result.state!=='synchronized' && result.state!=='verified_empty') ? 'success' : 'warning',
         });
         void refreshData();
       } catch {
@@ -331,133 +314,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string) => {
-    if (isOffline || !navigator.onLine) return;
+    if (!navigator.onLine || syncLock.current || syncJob) return;
+    syncLock.current=true; setSyncInProgress(true);
     const epoch=authEpoch.current;
     try {
       setIsLoading(true);
-      const res = await fetch('/api/sources/sync', {
+      const res = await fetch('/api/v1/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source, semesterId }),
+        signal:AbortSignal.timeout(25000),
       });
-      if (epoch !== authEpoch.current) return;
-      if (res.status === 401) { await refreshData(); return; }
-      const data = await res.json().catch(() => null);
-      if (epoch !== authEpoch.current) return;
-      if (!res.ok) {
-        if (data?.statusReports) setSourceReports(data.statusReports);
-        if (data?.health) setHealth(data.health);
-        const reasons = data?.failures
-          ? Object.entries(data.failures).map(([key, code]) => `${key.toUpperCase()}: ${data.statusReports?.[key]?.lastErrorMessage || code}`)
-          : [];
-        setFeedbackMessage({
-          text: data?.message || data?.error || (reasons.length ? reasons.join(' • ') : `Source sync failed (HTTP ${res.status}). Please try again.`),
-          type: 'error',
-        });
-        await refreshData();
-        return;
-      }
-      if (!data) {
-        setFeedbackMessage({
-          text: 'Unexpected response during source sync. Please try again.',
-          type: 'error',
-        });
-        await refreshData();
-        return;
-      }
+      const data = await res.json();
+      if(epoch!==authEpoch.current)return;
       if (data.statusReports) setSourceReports(data.statusReports);
       if (data.health) setHealth(data.health);
-      if (res.status === 202 && data.job) {
+      if (res.status === 401) { await refreshData(); return; }
+      if ((res.status === 202 || res.status === 409) && data.job) {
         setSyncJob(data.job);
-        setFeedbackMessage(null);
+        setFeedbackMessage(res.status===409?{text:data.message||'Another academic sync is already running.',type:'warning'}:null);
         return;
       }
       if (data.success) {
         setFeedbackMessage({
-          text: source === 'all' ? 'All sources synced.' : `${source.toUpperCase()} synced.`,
+          text: data.message || (source === 'all' ? 'All sources synced.' : `${source.toUpperCase()} synced.`),
           type: 'success',
         });
+        if (data.statusReports) setSourceReports(data.statusReports);
+        if (data.health) setHealth(data.health);
         await refreshData();
       } else {
         const reasons=Object.entries(data.failures || {}).map(([key,code])=>`${key.toUpperCase()}: ${data.statusReports?.[key]?.lastErrorMessage || code}`);
         setFeedbackMessage({
           text: data.message || data.error || `${Object.keys(data.outcomes || {}).length?'Some sources synced. ':''}${reasons.join(' • ') || 'Source synchronization could not be verified.'}`,
-          type: 'error',
+          type: data.partial ? 'warning' : 'error',
         });
         await refreshData();
       }
-    } catch {
-      if (epoch !== authEpoch.current) return;
+    } catch (err) {
+      if (epoch!==authEpoch.current) return;
       setFeedbackMessage({
-        text: 'Could not reach CATalystCC during source sync. Please check your connection and try again.',
+        text: `Could not sync right now. Your saved data is unchanged.`,
         type: 'error',
       });
     } finally {
-      if (epoch === authEpoch.current) setIsLoading(false);
+      if (epoch===authEpoch.current) {syncLock.current=false;setSyncInProgress(false);setIsLoading(false);}
     }
   };
 
-  const disconnectSource = async (source: 'vtop' | 'lms' | 'vitol') => {
-    if (isOffline || !navigator.onLine) {
-      setFeedbackMessage({ text: 'Connect to the internet to disconnect a source.', type: 'warning' });
-      return;
-    }
-    const epoch = authEpoch.current;
-    try {
-      const res = await fetch('/api/sources/disconnect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source }),
-      });
-      if (epoch !== authEpoch.current) return;
-      if (res.status === 401) {
-        await refreshData();
-        return;
-      }
-      const data = await res.json().catch(() => null);
-      if (epoch !== authEpoch.current) return;
-      if (!res.ok) {
-        setFeedbackMessage({
-          text: typeof data?.message === 'string' ? data.message : `Could not disconnect ${source.toUpperCase()}. Please try again.`,
-          type: 'error',
-        });
-        return;
-      }
-      setFeedbackMessage({ text: `${source.toUpperCase()} disconnected.`, type: 'info' });
-      await refreshData();
-    } catch {
-      if (epoch !== authEpoch.current) return;
-      setFeedbackMessage({
-        text: `Could not reach CATalystCC to disconnect ${source.toUpperCase()}.`,
-        type: 'error',
-      });
-    }
+  const disconnectSource=async(source:'vtop'|'lms'|'vitol')=>{
+    const res=await fetch('/api/sources/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source})});
+    if(res.ok)await refreshData();
+    else{const data=await res.json().catch(()=>null);setFeedbackMessage({text:data?.message||'Could not disconnect this source. Try again.',type:'warning'});}
   };
 
   useEffect(() => {
     const onConnectionChange = () => void refreshData();
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== offlineScheduleKey) return;
-      if (event.newValue === null) {
-        forgetWorkspace();
+      if (event.key === offlineScheduleKey && event.newValue === null) {
         if (navigator.onLine) void refreshData();
-        return;
-      }
-      if (navigator.onLine) {
-        void refreshData();
-      } else {
-        const saved = readOfflineSchedule();
-        if (!saved) {
-          forgetWorkspace();
-          return;
-        }
-        authEpoch.current++;
-        setWorkspaceExpiry(saved.expiresAt);
-        setCurrentUser(saved.user);
-        setIsAuthenticated(true);
-        setEvents(saved.events);
-        setHealth(saved.health);
-        setSourceReports(saved.statusReports);
+        else forgetWorkspace();
       }
     };
     void refreshData();
@@ -486,28 +402,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = async () => {
     try {
       setIsLoading(true);
-      const subscription = await currentExamSubscription().catch(() => undefined);
-      const response = await fetch('/api/sources/vtop/logout', subscription
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pushEndpoint: subscription.endpoint }) }
-        : { method: 'POST' });
+      const subscription=await currentExamSubscription().catch(()=>undefined);
+      const response = await fetch('/api/v1/logout', subscription
+        ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pushEndpoint:subscription.endpoint})}
+        : {method:'POST'});
       if (!response.ok) throw new Error('Server did not confirm logout');
-      if (subscription) await subscription.unsubscribe().catch(() => false);
-      setFeedbackMessage({ text: 'Signed out. Sign in to VTOP again to reconnect.', type: 'info' });
-    } catch {
-      setFeedbackMessage({ text: 'Signed out on this device. Reconnect online to confirm with the server if needed.', type: 'warning' });
-    } finally {
+      if (subscription) await subscription.unsubscribe().catch(()=>false);
       forgetWorkspace();
-      setIsLoading(false);
+      setFeedbackMessage({ text: 'Signed out. Sign in to VTOP again to reconnect.', type: 'info' });
       navigateTo('landing');
+    } catch (err: any) {
+      setFeedbackMessage({ text: `Logout error: ${err?.message || err}`, type: 'warning' });
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  const fetchVtopCaptcha = async () => {
-    const failure = 'Could not load the VTOP CAPTCHA. Select Refresh CAPTCHA to try again.';
+  const requestVtopChallenge = async ():Promise<VtopChallengeResult> => {
+    const failure = 'Could not load the VTOP CAPTCHA. Try again.';
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const res = await fetch('/api/sources/vtop/captcha', {
-          cache: 'no-store', headers: {Accept: 'application/json'},
+        const res = await fetch('/api/v1/login/challenge', {
+          cache: 'no-store', headers: {Accept: 'application/json'}, signal:AbortSignal.timeout(30_000),
         });
         const data = await res.json().catch(() => null);
         if (res.ok && data?.success === true && typeof data.sessionId === 'string' &&
@@ -521,7 +437,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           success: false,
           interactiveChallenge: data?.error === 'VTOP_INTERACTIVE_CHALLENGE',
-          error: typeof data?.message === 'string' ? data.message : failure,
+          error: res.headers?.get('cf-mitigated') === 'challenge' ? 'CATlas could not reach the sign-in service. Try again later.' : typeof data?.message === 'string' ? data.message : failure,
         };
       }
     } catch {
@@ -530,28 +446,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return {success: false, error: failure};
   };
 
+  // React StrictMode and overlapping modal renders must not issue concurrent
+  // challenge requests, which replace the browser's login challenge cookie.
+  const fetchVtopCaptcha=():Promise<VtopChallengeResult>=>{
+    if(pendingLoginPreparation.current)return pendingLoginPreparation.current;
+    const pending=requestVtopChallenge().finally(()=>{
+      if(pendingLoginPreparation.current===pending)pendingLoginPreparation.current=null;
+    });
+    pendingLoginPreparation.current=pending;
+    return pending;
+  };
+
   const loginVtop = async (params: VtopLoginFields) => {
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
-    const epoch = ++authEpoch.current;
-    let pendingRefresh: Promise<void> | undefined;
-    let postLoginEpoch: number | undefined;
     try {
+      const epoch = ++authEpoch.current;
       setIsLoading(true);
       setFeedbackMessage(null);
-      const res = await fetch('/api/sources/vtop/login', {
+      const res = await fetch('/api/v1/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(params),
-        signal: controller.signal,
+        body: JSON.stringify({...params, deferSync:true}),
+        signal:AbortSignal.timeout(55_000),
       });
-      if (epoch !== authEpoch.current) {
-        return { success: false, message: 'VTOP sign-in was cancelled.' };
-      }
       const data = await res.json().catch(() => null);
-      if (epoch !== authEpoch.current) {
-        return { success: false, message: 'VTOP sign-in was cancelled.' };
-      }
+      if (epoch !== authEpoch.current) return {success:false,error:'SESSION_CHANGED',message:'Your CATlas session changed. Start sign-in again.'};
       if (res.ok && data?.success === true && typeof data.user?.studentId === 'string') {
         const authedId = data.user.studentId;
         const saved = readOfflineSchedule();
@@ -566,63 +484,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const studentUser: AppUser = {
           id: `user_${authedId.toLowerCase()}`,
           studentId: authedId,
-          name: data.studentName || 'VTOP Student',
+          name: data.user.name || data.studentName || 'VTOP Student',
           vtopConnected: data.report ? data.report.isConfigured : true,
         };
-        setRooms([]);
-        setPersonalEvents([]);
-        setClassroomsLoading(true);
+        const sameAccount=currentUser?.studentId===authedId;
+        if (!sameAccount) {setRooms([]);setPersonalEvents([]);setClassroomsLoading(true);}
         setCurrentUser(studentUser);
         setIsAuthenticated(true);
+        syncLock.current=false;setSyncInProgress(false);
         setSyncJob(data.syncJob ?? null);
-        setEvents(data.events ?? verifiedCopy?.events ?? []);
-        setChanges([]);
-        setNotifications([]);
-        setPlannerAlertsEnabled(false);
-        const previousReports = {...verifiedCopy?.statusReports};
+        setIsOffline(false);
+        if (data.events) setEvents(data.events);
+        else if (!sameAccount) setEvents(verifiedCopy?.events ?? []);
+        if (!sameAccount) {setChanges([]);setNotifications([]);setPlannerAlertsEnabled(false);}
+        const previousReports = {...(sameAccount ? sourceReports : verifiedCopy?.statusReports)};
         delete previousReports.vtop;
         setSourceReports(data.statusReports ?? (data.report ? {...previousReports,vtop:data.report} : previousReports));
-        setHealth(data.health ? {vtop:data.health} : verifiedCopy?.health ?? {});
+        setHealth(data.health ? (data.health.vtop ? data.health : {...(sameAccount?health:verifiedCopy?.health),vtop:data.health}) : sameAccount ? health : verifiedCopy?.health ?? {});
         authEpoch.current++;
-        postLoginEpoch = authEpoch.current;
         const route=readPageRoute(window.location.pathname).screen;
-        const reconnectingFromHome=!!params.syncAll && (route==='landing' || route==='dashboard');
-        if (!joiningClass && route!=='calendar' && (!isAuthenticated || reconnectingFromHome)) navigateTo('calendar');
-        pendingRefresh = refreshData();
+        if (!joiningClass && !isAuthenticated && route!=='calendar') navigateTo('dashboard');
+        if (data.syncDeferred) void syncSource(params.syncAll ? 'all' : 'vtop');
+        else void refreshData();
         return { success: true, syncSuccess: data.syncSuccess, message: data.message, eventCount: data.events?.length };
       } else {
-        const msg = typeof data?.message === 'string' ? data.message : 'Could not complete VTOP sign-in. Refresh the CAPTCHA and try again.';
+        const msg = typeof data?.message === 'string' ? data.message : 'Could not complete VTOP sign-in. Try again.';
         return { success: false, message: msg, error: typeof data?.error === 'string' ? data.error : undefined };
       }
     } catch {
-      if (epoch !== authEpoch.current) {
-        return { success: false, message: 'VTOP sign-in was cancelled.' };
-      }
-      const msg = controller.signal.aborted
-        ? 'VTOP sign-in timed out. Please try again.'
-        : 'Could not reach CATalystCC for VTOP sign-in. Please try again.';
+      const msg = 'Could not reach CATlas for VTOP sign-in. Please try again.';
       return { success: false, message: msg };
     } finally {
-      window.clearTimeout(timeoutId);
-      if (pendingRefresh) {
-        void pendingRefresh.finally(() => {
-          if (postLoginEpoch === authEpoch.current) setIsLoading(false);
-        });
-      } else if (epoch === authEpoch.current) {
-        setIsLoading(false);
-      }
+      setIsLoading(false);
     }
   };
 
   const markNotificationRead = (id: string) => {
-    const epoch = authEpoch.current;
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     void fetch(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }).then((res) => {
-      if (epoch !== authEpoch.current) return;
       if (!res.ok) void refreshData();
-    }).catch(() => {
-      if (epoch === authEpoch.current) void refreshData();
-    });
+    }).catch(() => void refreshData());
   };
 
   const markAllNotificationsRead = async () => {
@@ -664,11 +565,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  const setLockScreenMasking = useCallback((enabled: boolean) => {
-    setLockScreenMaskingState(enabled);
-    try { localStorage.setItem(maskSeatingKey, enabled ? '1' : '0'); } catch {}
-  }, []);
-
   const applyClassrooms = useCallback((snapshot: ClassroomSnapshot) => {
     setRooms(snapshot.rooms);
     setPersonalEvents(snapshot.personalEvents);
@@ -680,10 +576,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setFeedbackMessage({type:'warning',text:'Connect to the internet to change calendar or classroom data.'});
       return null;
     }
-    if (classroomPending.current) {
-      setFeedbackMessage({type:'info',text:'Another calendar change is still saving. Please try again in a moment.'});
-      return null;
-    }
+    if (classroomPending.current) return null;
     classroomPending.current = true;
     const epoch = authEpoch.current;
     classroomRead.current++;
@@ -693,14 +586,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(action),
       });
+      const data: ClassroomSnapshot & { roomId?: string; message?: string } = await response.json();
       if (epoch !== authEpoch.current) return null;
-      if (response.status === 401) {
-        await refreshData();
-        return null;
-      }
-      const data = await response.json().catch(() => null) as (ClassroomSnapshot & { roomId?: string; message?: string }) | null;
-      if (epoch !== authEpoch.current) return null;
-      if (!response.ok || !data) throw new Error(data?.message || 'Could not save your calendar change.');
+      if (!response.ok) throw new Error(data.message || 'Could not save your calendar change.');
       applyClassrooms(data);
       if (action.type === 'add') {
         const group = data.rooms.find(room => room.id === action.roomId);
@@ -723,7 +611,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       classroomPending.current = false;
     }
-  }, [applyClassrooms, isOffline, refreshData]);
+  }, [applyClassrooms,isOffline]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -732,33 +620,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setClassroomsLoading(true);
       return;
     }
-    if (isOffline) {
-      setClassroomsLoading(false);
-      return;
-    }
-    if (!['calendar', 'rooms', 'room-detail', 'new-deadline', 'invite'].includes(activeScreen)) return;
+    if (isOffline || !['calendar', 'rooms', 'room-detail', 'new-deadline', 'invite'].includes(activeScreen)) return;
     const epoch = authEpoch.current;
     const controller = new AbortController();
     const refreshClassrooms = async () => {
-      if (classroomPending.current || document.visibilityState === 'hidden') {
-        setClassroomsLoading(false);
-        return;
-      }
+      if (classroomPending.current || document.visibilityState === 'hidden') return;
       const request = ++classroomRead.current;
       try {
         const response = await fetch('/api/classrooms', {signal: controller.signal});
-        if (controller.signal.aborted || epoch !== authEpoch.current) return;
-        if (response.status === 401) {
-          setClassroomsLoading(false);
-          await refreshData();
-          return;
-        }
         if (!response.ok) throw new Error();
-        const data = await response.json().catch(() => null) as ClassroomSnapshot | null;
-        if (!controller.signal.aborted && epoch === authEpoch.current && request === classroomRead.current) {
-          if (data && Array.isArray(data.rooms) && Array.isArray(data.personalEvents)) applyClassrooms(data);
-          else setClassroomsLoading(false);
-        }
+        const data = await response.json() as ClassroomSnapshot;
+        if (!controller.signal.aborted && epoch === authEpoch.current && request === classroomRead.current &&
+          Array.isArray(data.rooms) && Array.isArray(data.personalEvents)) applyClassrooms(data);
       } catch {
         if (!controller.signal.aborted && epoch === authEpoch.current && request === classroomRead.current) {
           setClassroomsLoading(false);
@@ -774,7 +647,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', refreshClassrooms);
       controller.abort();
     };
-  }, [activeScreen, applyClassrooms, isAuthenticated, isOffline, currentUser?.studentId, refreshData]);
+  }, [activeScreen, applyClassrooms, isAuthenticated, isOffline, currentUser?.studentId]);
 
   useEffect(() => {
     if (!isAuthenticated || isOffline || !invite.current) return;
@@ -811,6 +684,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         feedbackMessage,
         refreshData,
         syncSource,
+        syncInProgress,
         syncJob,
         dailySync,
         setDailySync,
@@ -822,8 +696,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearFeedback,
         theme,
         toggleTheme,
-        lockScreenMasking,
-        setLockScreenMasking,
         rooms,
         personalEvents,
         classroomsLoading,

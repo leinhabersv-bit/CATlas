@@ -7,16 +7,16 @@ import {Modal} from './Modal.js';
 import {LastSuccessfulSync} from './LastSuccessfulSync.js';
 
 const options = [
+  {id:'all', label:'All', description:'VTOP, LMS and VITOL', Icon:RefreshCw},
   {id:'vtop', label:'VTOP', description:'Exams and seating', Icon:CalendarDays},
   {id:'lms', label:'LMS', description:'Digital assignments', Icon:BookOpen},
   {id:'vitol', label:'VITOL', description:'Online quizzes', Icon:GraduationCap},
-  {id:'all', label:'All', description:'VTOP, LMS and VITOL', Icon:RefreshCw},
 ] as const;
 
 type SyncSource = typeof options[number]['id'];
 
 export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)=>void}){
-  const {syncSource,syncJob,sourceReports,currentUser,isOffline}=useApp();
+  const {syncSource,syncJob,sourceReports,currentUser,isOffline,syncInProgress}=useApp();
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState<SyncSource|null>(null);
   const activeLabel = syncJob?.status === 'running' ? 'Syncing…' : 'Waiting to sync';
   const vtop = sourceReports.vtop;
@@ -24,31 +24,33 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
   const needsConnection = vtop?.status === 'unconfigured' || !(vtop?.isConfigured ?? currentUser?.vtopConnected);
   const needsSignIn = needsReconnect || needsConnection;
   const sync=async(source:SyncSource)=>{
-    if(busy || syncJob || isOffline)return;
+    if(busy || syncJob || isOffline || syncInProgress)return;
     setBusy(source);
     try{await syncSource(source);}finally{setBusy(null);setOpen(false);}
   };
   return <>
-    <Button size="sm" variant="primary" className="workspace-sync-button" disabled={isOffline} leftIcon={<RefreshCw className={syncJob?.status === 'running' ? 'w-4 h-4 motion-safe:animate-spin' : 'w-4 h-4'} aria-hidden="true"/>} onClick={()=>setOpen(true)}>
+    <Button size="sm" variant="primary" className="workspace-sync-button" disabled={isOffline || syncInProgress || !!syncJob} leftIcon={<RefreshCw className={syncJob?.status === 'running' ? 'w-4 h-4 motion-safe:animate-spin' : 'w-4 h-4'} aria-hidden="true"/>} onClick={()=>setOpen(true)}>
       <span aria-live="polite">
-        <span className={syncJob && !isOffline ? 'workspace-sync-full-label' : undefined}>{isOffline ? 'Offline' : syncJob ? activeLabel : 'Sync'}</span>
+        <span className={syncJob && !isOffline ? 'workspace-sync-full-label' : undefined}>{isOffline ? 'Offline' : syncInProgress ? 'Syncing…' : syncJob ? activeLabel : 'Sync'}</span>
         {syncJob && !isOffline && <span className="workspace-sync-short-label" aria-hidden="true">Sync…</span>}
       </span>
     </Button>
-    {open && createPortal(<Modal isOpen={open} onClose={()=>{if(!busy)setOpen(false);}} closeDisabled={busy !== null} title="What would you like to sync?" maxWidth="sm" className="sync-picker">
+    {open && createPortal(<Modal isOpen={open} onClose={()=>{if(!busy)setOpen(false);}} title="What would you like to sync?" maxWidth="sm" className="sync-picker">
       <div className="sync-options" aria-busy={busy !== null}>
         <p className="sync-intro">{isOffline
           ? 'Reconnect to sync. Your saved schedule is still available.'
-          : 'Get the latest from VIT. The last synced schedule stays available offline.'}</p>
+          : 'Refresh your academic sources. Your last synced schedule stays available offline.'}</p>
         {options.map(({id,label,description,Icon}) => {
+          const independent=(id==='all' ? !!(sourceReports.lms?.isConfigured||sourceReports.vitol?.isConfigured) : id!=='vtop' && !!sourceReports[id]?.isConfigured && sourceReports[id]?.status!=='auth_required');
+          const requiresLogin=needsSignIn && !independent;
           const actionLabel = id !== 'vtop' ? label : needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : label;
           return (
           <button key={id} type="button" className="sync-option" data-source={id}
             aria-label={actionLabel} aria-describedby={`sync-description-${id}`}
-            disabled={isOffline || busy !== null || !!syncJob} onClick={()=>{
-              if (needsSignIn) {
+            disabled={isOffline || busy !== null || !!syncJob || syncInProgress} onClick={()=>{
+              if (requiresLogin) {
                 setOpen(false);
-                onReconnectVtop(id === 'all');
+                onReconnectVtop(id !== 'vtop');
               } else {
                 void sync(id);
               }
@@ -56,11 +58,11 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
             <span className="sync-option-icon"><Icon size={19} aria-hidden="true"/></span>
             <span className="sync-option-copy">
               <strong>{id === 'all' ? 'Sync all sources' : actionLabel}</strong>
-              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : needsSignIn ? 'VTOP sign-in required' : description}</span>
+              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : requiresLogin ? 'VTOP sign-in required' : description}</span>
               {id !== 'all' && <LastSuccessfulSync at={sourceReports[id]?.lastSuccessfulSyncAt}/>}
             </span>
             {busy === id
-              ? <Loader2 size={17} className="motion-safe:animate-spin sync-option-arrow" aria-hidden="true"/>
+              ? <Loader2 size={17} className="animate-spin sync-option-arrow" aria-hidden="true"/>
               : <ArrowRight size={17} className="sync-option-arrow" aria-hidden="true"/>}
           </button>
           );

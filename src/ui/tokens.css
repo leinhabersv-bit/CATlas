@@ -1,17 +1,17 @@
 @import "tailwindcss";
 
 :root, html.light {
-  --bg: #eeefe7;
-  --glow-a: #e1e7d9;
-  --glow-b: #f0ead7;
-  --surface: #fbfcf7;
-  --surface-2: #edf0e6;
-  --ink: #1a2820;
-  --ink-2: #45594b;
-  --ink-3: #556b5b;
-  --line: #d5ded0;
-  --brand: #246c47;
-  --brand-soft: #dbeadc;
+  --bg: #f5f6fa;
+  --glow-a: #f5f6fa;
+  --glow-b: #e8eaff;
+  --surface: #ffffff;
+  --surface-2: #f0f2f7;
+  --ink: #192135;
+  --ink-2: #49566d;
+  --ink-3: #65728a;
+  --line: #dfe3ed;
+  --brand: #5145cd;
+  --brand-soft: #efedff;
   --ok: #0e8a63;
   --ok-soft: #d9f5e9;
   --warn: #b25a07;
@@ -23,12 +23,12 @@
   --vtop: #25778c;
   --lms: #e08a2e;
   --vitol: #8a4fd6;
-  --hero-bg: #1a2820;
+  --hero-bg: #192135;
   --hero-ink: #f3f5ff;
   --hero-dim: #9aa5cf;
   --shadow: 0 1px 2px rgba(15,22,51,.05), 0 18px 40px -22px rgba(15,22,51,.28);
-  --display: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif;
-  --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --display: "Inter", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   /* Tailwind semantic compatibility mappings */
   --card-bg: var(--surface);
@@ -39,7 +39,7 @@
   --text-muted: var(--ink-2);
   --text-subtle: var(--ink-3);
   --primary: var(--brand);
-  --primary-hover: #1a5438;
+  --primary-hover: #4135b5;
   --accent: var(--pur);
   --success: var(--ok);
   --warning: var(--warn);
@@ -57,17 +57,17 @@
 }
 
 html.dark {
-  --bg: #101914;
-  --glow-a: #172b22;
-  --glow-b: #253322;
-  --surface: #18261e;
-  --surface-2: #213329;
-  --ink: #f2f7ee;
-  --ink-2: #becfc0;
-  --ink-3: #9aaf9e;
-  --line: #32483a;
-  --brand: #c3eaa0;
-  --brand-soft: #2e4a36;
+  --bg: #10131e;
+  --glow-a: #10131e;
+  --glow-b: #21233e;
+  --surface: #191e2c;
+  --surface-2: #232938;
+  --ink: #f1f3fa;
+  --ink-2: #c0c8dc;
+  --ink-3: #a1abc0;
+  --line: #343c50;
+  --brand: #b9b4ff;
+  --brand-soft: #312c56;
   --ok: #4fd8a6;
   --ok-soft: #10382d;
   --warn: #f3bb62;
@@ -76,7 +76,7 @@ html.dark {
   --bad-soft: #451a1c;
   --pur: #bb96ff;
   --pur-soft: #2f2158;
-  --hero-bg: #203629;
+  --hero-bg: #27224f;
   --hero-ink: #f3f5ff;
   --hero-dim: #a3aedb;
   --shadow: 0 1px 2px rgba(0,0,0,.35), 0 20px 44px -22px rgba(0,0,0,.7);
@@ -90,7 +90,7 @@ html.dark {
   --text-muted: var(--ink-2);
   --text-subtle: var(--ink-3);
   --primary: var(--brand);
-  --primary-hover: #d6f7b0;
+  --primary-hover: #d1ceff;
   --accent: var(--pur);
   --success: var(--ok);
   --warning: var(--warn);
@@ -109,17 +109,17 @@ html.dark {
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
-    --bg: #101914;
-    --glow-a: #172b22;
-    --glow-b: #253322;
-    --surface: #18261e;
-    --surface-2: #213329;
-    --ink: #f2f7ee;
-    --ink-2: #becfc0;
-    --ink-3: #9aaf9e;
-    --line: #32483a;
-    --brand: #c3eaa0;
-    --brand-soft: #2e4a36;
+    --bg: #10131e;
+    --glow-a: #10131e;
+    --glow-b: #21233e;
+    --surface: #191e2c;
+    --surface-2: #232938;
+    --ink: #f1f3fa;
+    --ink-2: #c0c8dc;
+    --ink-3: #a1abc0;
+    --line: #343c50;
+    --brand: #b9b4ff;
+    --brand-soft: #312c56;
     --ok: #4fd8a6;
     --ok-soft: #10382d;
     --warn: #f3bb62;
@@ -128,7 +128,7 @@ html.dark {
     --bad-soft: #451a1c;
     --pur: #bb96ff;
     --pur-soft: #2f2158;
-    --hero-bg: #203629;
+    --hero-bg: #27224f;
     --hero-ink: #f3f5ff;
     --hero-dim: #a3aedb;
     --shadow: 0 1px 2px rgba(0,0,0,.35), 0 20px 44px -22px rgba(0,0,0,.7);
@@ -141,7 +141,7 @@ html.dark {
     --text-muted: var(--ink-2);
     --text-subtle: var(--ink-3);
     --primary: var(--brand);
-    --primary-hover: #d6f7b0;
+    --primary-hover: #d1ceff;
     --accent: var(--pur);
     --success: var(--ok);
     --warning: var(--warn);
@@ -241,19 +241,17 @@ a:focus-visible {
 
 .dot-yellow {
   background: var(--warn);
-  --dot-ring: var(--warn-soft);
   animation: pulse 1.8s ease-out infinite;
 }
 
 .dot-red {
   background: var(--bad);
-  --dot-ring: var(--bad-soft);
   animation: pulse 1.8s ease-out infinite;
 }
 
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 0 0 var(--dot-ring, var(--warn-soft));
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 0%, transparent), 0 0 0 0 var(--warn-soft);
   }
   100% {
     box-shadow: 0 0 0 7px transparent;
@@ -440,7 +438,7 @@ a:focus-visible {
 }
 
 .status-past {
-  background: var(--surface-2);
+  background: var(--muted-soft);
   color: var(--ink-3);
 }
 
@@ -871,8 +869,10 @@ a:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *, *::before {
     animation: none !important;
     transition: none !important;
   }
 }
+
+html.light {color-scheme:light;} html.dark {color-scheme:dark;}

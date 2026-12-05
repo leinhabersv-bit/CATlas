@@ -1,11 +1,11 @@
 import React, {useState} from 'react';
-import {Bell, EyeOff, LogOut, Moon, Settings, Sun} from 'lucide-react';
+import {Bell, LogOut, Moon, Settings, Sun} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {Button} from '../components/Button.js';
 import {ExamPushSettings} from '../components/ExamPushSettings.js';
 
 export function SettingsScreen() {
-  const {theme, toggleTheme, lockScreenMasking, setLockScreenMasking, logout, plannerAlertsEnabled, setPlannerAlerts} = useApp();
+  const {theme, toggleTheme, logout, plannerAlertsEnabled, setPlannerAlerts} = useApp();
   const [signingOut, setSigningOut] = useState(false);
   const [savingAlerts, setSavingAlerts] = useState(false);
 
@@ -23,14 +23,6 @@ export function SettingsScreen() {
         leftIcon={theme === 'dark' ? <Sun size={17} aria-hidden="true"/> : <Moon size={17} aria-hidden="true"/>}>
         Switch to {theme === 'dark' ? 'light' : 'dark'} mode
       </Button>
-    </section>
-    <section className="workspace-panel" aria-labelledby="settings-privacy">
-      <div className="classroom-panel-heading"><EyeOff size={20} aria-hidden="true"/><h2 id="settings-privacy">Privacy</h2></div>
-      <label className="flex items-center gap-2">
-        <input type="checkbox" checked={Boolean(lockScreenMasking)} onChange={event=>setLockScreenMasking(event.target.checked)}/>
-        <span>Mask exam venue and seat by default</span>
-      </label>
-      <p className="workspace-note">Hide room and seat details on exam detail views until you tap Reveal.</p>
     </section>
     <section className="workspace-panel" aria-labelledby="settings-alerts">
       <div className="classroom-panel-heading"><Bell size={20} aria-hidden="true"/><h2 id="settings-alerts">Alerts</h2></div>

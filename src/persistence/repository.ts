@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -21,7 +20,7 @@ export interface PersistedRepositoryState {
 }
 
 /**
- * In-Memory & Persistent Repository for CATalyst Academic Events.
+ * In-Memory & Persistent Repository for CATlas Academic Events.
  * Preserves events, versions, field-level changes, notifications, and source health
  * across server restarts via atomic disk persistence, falling back to memory.
  */
@@ -37,12 +36,7 @@ export class AcademicEventRepository {
     if (snapshot) {
       this.restoreSnapshot(snapshot);
     } else if (this.persistenceFilePath && fs.existsSync(this.persistenceFilePath)) {
-      try {
-        this.loadFromFile(this.persistenceFilePath);
-      } catch (error) {
-        console.error(error instanceof Error ? error.message : 'Stored academic records could not be loaded.');
-        this.initDefaultHealth();
-      }
+      this.loadFromFile(this.persistenceFilePath);
     } else {
       this.resetHealth();
     }
@@ -59,10 +53,6 @@ export class AcademicEventRepository {
 
   private restoreSnapshot(data: PersistedRepositoryState) {
     this.events.clear();
-    if (!data || typeof data !== 'object') {
-      this.initDefaultHealth();
-      return;
-    }
     for (const ev of Array.isArray(data.events) ? data.events : []) {
       const key = ev.ownerUserId ? `${ev.ownerUserId}:${ev.sourceEventId}` : ev.sourceEventId;
       this.events.set(key, ev);
@@ -70,8 +60,8 @@ export class AcademicEventRepository {
     this.versions = Array.isArray(data.versions) ? data.versions : [];
     this.fieldChanges = Array.isArray(data.fieldChanges) ? data.fieldChanges : [];
     this.notifications = Array.isArray(data.notifications) ? data.notifications : [];
-    this.plannerAlerts = new Map(Array.isArray(data.plannerAlerts) ? data.plannerAlerts : []);
-    if (data.sourceHealth && typeof data.sourceHealth === 'object') {
+    this.plannerAlerts = new Map(data.plannerAlerts ?? []);
+    if (data.sourceHealth) {
       this.sourceHealthMap = new Map(Object.entries(data.sourceHealth) as [EventOrigin, SourceHealth][]);
     }
   }
@@ -82,13 +72,13 @@ export class AcademicEventRepository {
 
   public saveToFile(): void {
     if (!this.persistenceFilePath) return;
-    const temporaryPath = `${this.persistenceFilePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
     try {
       const dir = path.dirname(this.persistenceFilePath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
       const data = this.snapshot();
+      const temporaryPath = `${this.persistenceFilePath}.tmp`;
       const serialized = JSON.stringify(data, null, 2);
       for (let attempt=0; ; attempt++) {
         try {
@@ -104,7 +94,6 @@ export class AcademicEventRepository {
         }
       }
     } catch (err) {
-      try { if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath); } catch { /* ignore cleanup error */ }
       const code = (err as NodeJS.ErrnoException).code || 'UNKNOWN';
       throw new Error(`Academic records could not be persisted (${code}).`);
     }
@@ -115,19 +104,16 @@ export class AcademicEventRepository {
       if (fs.existsSync(filePath)) {
         const content = fs.readFileSync(filePath, 'utf-8');
         const data = JSON.parse(content) as PersistedRepositoryState;
-        if (!data || typeof data !== 'object' || Array.isArray(data)) {
-          throw new Error('Invalid repository snapshot format');
-        }
         this.restoreSnapshot(data);
         return true;
       }
-    } catch {
+    } catch (err) {
       throw new Error('Stored academic records could not be loaded. Existing data was not overwritten.');
     }
     return false;
   }
 
-  private initDefaultHealth(): void {
+  public resetHealth(): void {
     const origins: EventOrigin[] = ['vtop', 'lms', 'vitol', 'room'];
     for (const o of origins) {
       this.sourceHealthMap.set(o, {
@@ -139,10 +125,6 @@ export class AcademicEventRepository {
         itemsUnaltered: 0,
       });
     }
-  }
-
-  public resetHealth(): void {
-    this.initDefaultHealth();
     this.saveToFile();
   }
 
@@ -152,7 +134,7 @@ export class AcademicEventRepository {
     this.fieldChanges = [];
     this.notifications = [];
     this.plannerAlerts.clear();
-    this.initDefaultHealth();
+    this.resetHealth();
     this.saveToFile();
   }
 
@@ -160,16 +142,14 @@ export class AcademicEventRepository {
   public getBySourceEventId(sourceEventId: string, ownerUserId?: string): CanonicalEvent | undefined {
     if (ownerUserId) {
       const key = `${ownerUserId}:${sourceEventId}`;
-      const match = this.events.get(key);
-      if (match) return { ...match };
+      if (this.events.has(key)) return this.events.get(key);
     }
     if (!ownerUserId && this.events.has(sourceEventId)) {
-      const match = this.events.get(sourceEventId);
-      return match ? { ...match } : undefined;
+      return this.events.get(sourceEventId);
     }
     for (const ev of this.events.values()) {
       if (ev.sourceEventId === sourceEventId && (!ownerUserId || ev.ownerUserId === ownerUserId)) {
-        return { ...ev };
+        return ev;
       }
     }
     return undefined;
@@ -177,13 +157,13 @@ export class AcademicEventRepository {
 
   public getById(id: string): CanonicalEvent | undefined {
     for (const ev of this.events.values()) {
-      if (ev.id === id) return { ...ev };
+      if (ev.id === id) return ev;
     }
     return undefined;
   }
 
   public getAllEvents(ownerUserId?: string): CanonicalEvent[] {
-    const list = Array.from(this.events.values(), (ev) => ({ ...ev }));
+    const list = Array.from(this.events.values());
     const filtered = ownerUserId ? list.filter((e) => e.ownerUserId === ownerUserId) : list;
     return filtered.sort((a, b) => {
       const dateA = a.startsOn || a.dueAt || '';
@@ -194,16 +174,8 @@ export class AcademicEventRepository {
 
   public saveEvent(event: CanonicalEvent): void {
     const key = event.ownerUserId ? `${event.ownerUserId}:${event.sourceEventId}` : event.sourceEventId;
-    const hadPrevious = this.events.has(key);
-    const previous = this.events.get(key);
     this.events.set(key, { ...event });
-    try {
-      this.saveToFile();
-    } catch (error) {
-      if (hadPrevious && previous) this.events.set(key, previous);
-      else this.events.delete(key);
-      throw error;
-    }
+    this.saveToFile();
   }
 
   // --- Versions & Changes ---
@@ -261,21 +233,6 @@ export class AcademicEventRepository {
     let changed = false;
     for (const item of this.notifications) {
       if (item.userId !== userId || (item.eventId && !visibleIds.has(item.eventId))) continue;
-      confirmed.push(item.id);
-      if (!item.isRead) {
-        item.isRead = true;
-        changed = true;
-      }
-    }
-    if (changed) this.saveToFile();
-    return confirmed;
-  }
-
-  public markAllNotificationsRead(userId: string): string[] {
-    const confirmed: string[] = [];
-    let changed = false;
-    for (const item of this.notifications) {
-      if (item.userId !== userId) continue;
       confirmed.push(item.id);
       if (!item.isRead) {
         item.isRead = true;

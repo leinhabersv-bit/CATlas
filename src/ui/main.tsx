@@ -5,10 +5,7 @@ import { App } from './App.js';
 import { AppProvider } from './context/AppContext.js';
 import './tokens.css';
 import './workspace.css';
-
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('/sw.js').catch(() => {});
-}
+import './catlas.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

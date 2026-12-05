@@ -369,7 +369,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   useEffect(() => {
-    const onConnectionChange = () => void refreshData();
+    let lastRefreshAt = Date.now();
+    const onConnectionChange = () => {
+      lastRefreshAt = Date.now();
+      void refreshData();
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden && navigator.onLine && Date.now() - lastRefreshAt >= 5 * 60 * 1000) {
+        lastRefreshAt = Date.now();
+        void refreshData();
+      }
+    };
     const onStorage = (event: StorageEvent) => {
       if (event.key === offlineScheduleKey && event.newValue === null) {
         if (navigator.onLine) void refreshData();
@@ -380,10 +390,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('online',onConnectionChange);
     window.addEventListener('offline',onConnectionChange);
     window.addEventListener('storage',onStorage);
+    document.addEventListener('visibilitychange',onVisibilityChange);
     return () => {
       window.removeEventListener('online',onConnectionChange);
       window.removeEventListener('offline',onConnectionChange);
       window.removeEventListener('storage',onStorage);
+      document.removeEventListener('visibilitychange',onVisibilityChange);
     };
   }, [forgetWorkspace,refreshData]);
 

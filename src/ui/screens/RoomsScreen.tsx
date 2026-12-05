@@ -17,7 +17,13 @@ export function RoomsScreen() {
     setBusy(true);
     try {
       const code = String(values.get('invite') ?? '').trim();
-      const token = URL.canParse(code) ? new URL(code).searchParams.get('join') ?? '' : code;
+      let token = code;
+      try {
+        const parsed = new URL(code);
+        token = parsed.searchParams.get('join') ?? code;
+      } catch {
+        // Raw invite token (not a full URL).
+      }
       const result = await classroomAction(type === 'join' ? {type, token} : {
         type, name: String(values.get('name') ?? ''), courseCode: String(values.get('courseCode') ?? ''),
       });

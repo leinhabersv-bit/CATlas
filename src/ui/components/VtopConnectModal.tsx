@@ -40,6 +40,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const [isChoosingPassword, setIsChoosingPassword] = useState(false);
   const [passwordManagerMessage, setPasswordManagerMessage] = useState('');
   const signInForm = useRef<HTMLFormElement>(null);
+  const captchaInputRef = useRef<HTMLInputElement>(null);
   const [captchaStr, setCaptchaStr] = useState('');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isPreparingSignIn, setIsPreparingSignIn] = useState(false);
@@ -105,6 +106,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         passwordInput.value = saved.password;
         setUsername(saved.id);
         setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
+        captchaInputRef.current?.focus();
       } else {
         setPasswordManagerMessage('Enter your VTOP sign-in details or choose a saved password.');
       }
@@ -236,7 +238,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full" />
                 <label className="planner-field">
                   CAPTCHA characters
-                  <input value={captchaStr} onChange={event => setCaptchaStr(event.target.value)}
+                  <input ref={captchaInputRef} value={captchaStr} onChange={event => setCaptchaStr(event.target.value)}
                     autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={isSyncing} required />
                 </label>
               </div>}

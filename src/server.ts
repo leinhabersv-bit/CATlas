@@ -89,6 +89,7 @@ export interface AppSession {
 export const appSessions = new Map<string, AppSession>();
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_RENEW_WINDOW_MS = 25 * 24 * 60 * 60 * 1000;
 setInterval(() => {
   for (const [token, session] of appSessions) {
     if (Date.now() - session.createdAt >= SESSION_TTL_MS) {
@@ -350,8 +351,8 @@ app.get(['/api/workspace','/api/v1/workspace'], handleAsync(async (req: Request,
   if (!session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
 
   let expiresAt=saved?.expiresAt ?? session.createdAt+SESSION_TTL_MS;
-  // Refresh active CATlas sessions near expiration. Deployments do not rotate tokens.
-  if(expiresAt-Date.now()<7*24*60*60*1000){
+  // Refresh active CATlas sessions on a rolling 30-day window (renew when <25 days remain).
+  if(expiresAt-Date.now()<SESSION_RENEW_WINDOW_MS){
     const renewed=store && token
       ? await store.renewSession(sessionKey(token),Date.now()+SESSION_TTL_MS)
       : (session.createdAt=Date.now())+SESSION_TTL_MS;

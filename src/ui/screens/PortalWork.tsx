@@ -1,5 +1,4 @@
 import React from 'react';
-import anyaImage from '../assets/anya-no-deadlines.webp';
 import {ArrowUpRight, BookOpen, GraduationCap} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {ExamTicketCard} from '../components/ExamTicketCard.js';
@@ -40,10 +39,10 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
     {report?.status==='live_synced' && report.courseAvailability==='empty' && <p className="workspace-note" role="status">No courses are currently enrolled in {isLms?'LMS':'VITOL'}.</p>}
     {assessments.some(event=>event.semesterVerification==='unverified') && <p className="workspace-note">Some records are from your personal portal calendar and still need semester verification.</p>}
     {statusMessage && <p className="workspace-note" role="status">{statusMessage}</p>}
-    {peacefulAssignments && <figure className="workspace-panel flex flex-col items-center gap-3 text-center">
-      <img src={anyaImage} alt="Anya with a mischievous smile" width={320} height={180} loading="lazy" decoding="async" style={{width:'100%',maxWidth:280,height:'auto',borderRadius:12}}/>
-      <figcaption><h2 className="font-semibold">No pending assignments. Suspiciously peaceful.</h2><p className="text-sm text-[var(--text-muted)] mt-1">Enjoy the calm while it lasts.</p></figcaption>
-    </figure>}
+    {peacefulAssignments && <div className="workspace-panel flex flex-col items-center gap-1 text-center">
+      <h2 className="font-semibold">No pending assignments.</h2>
+      <p className="text-sm text-[var(--text-muted)]">Enjoy the calm while it lasts.</p>
+    </div>}
     {visible.length ? <div className="space-y-3">
       {compact ? visible.map(event=><ExamTicketCard key={event.id} event={event} density="dashboard"/>) :
         ([['Upcoming / pending',upcoming],['Overdue / past',overdue],['Completed / cancelled',finished]] as const).map(([label,items])=>items.length>0&&<section key={label} className="workspace-panel space-y-3"><h2 className="font-semibold">{label} · {items.length}</h2>{items.map(event=><ExamTicketCard key={event.id} event={event}/>)}</section>)}

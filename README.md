@@ -1,4 +1,4 @@
-# CATlas — Independent Exam API
+# CATlas — Academic deadline tracker & independent API
 
 CATlas is an exam, assignment and quiz tracker for VIT Chennai. Its own Express API communicates directly with VTOP, LMS and VITOL using user-authorized sessions. It does not send credentials or sessions to AmazeCC or UniCC. Mandatory personal VTOP timetable matching is enforced for new official imports. No attendance, grades or unrelated features are exposed by the new API.
 
@@ -30,7 +30,7 @@ See `docs/31_INDEPENDENT_API.md` for the endpoint contract, security model, test
 
 ---
 
-## Historical planning README
+## Historical planning README (superseded)
 
 The text below is historical; its Stage 0 freeze has been superseded by the owner's explicit implementation authorization.
 

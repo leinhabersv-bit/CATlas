@@ -1,4 +1,5 @@
 import type { ConnectorErrorCode } from '../types.js';
+import { extractBalancedTables } from './vtopParser.js';
 
 export class PortalCredentialError extends Error {
   constructor(public code: ConnectorErrorCode, message: string) {
@@ -42,9 +43,9 @@ function extractCalendarYear(label: string, termHint?: string): string | undefin
 export function parsePortalAccount(html: string, source: 'lms' | 'vitol', semesterLabel?: string): PortalAccount {
   const candidates: Array<PortalAccount & { label: string }> = [];
   let recognized = false;
-  for (const table of html.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi) || []) {
-    const rows = [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((r) =>
-      [...r[1]!.matchAll(/<t([dh])\b[^>]*>([\s\S]*?)<\/t\1>/gi)].map((c) => c[2]!)
+  for (const table of extractBalancedTables(html)) {
+    const rows = [...table.directHtml.matchAll(/<tr\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/tr\s*>/gi)].map((r) =>
+      [...r[2]!.matchAll(/<t([dh])\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/t\1\s*>/gi)].map((c) => c[3]!)
     );
     const header = rows.findIndex((row) =>
       ['account', 'username', 'defaultcredentials', 'url'].every((label) =>

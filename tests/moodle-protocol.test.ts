@@ -5,6 +5,7 @@ import {MoodleClient} from '../src/connectors/moodle/moodleClient.js';
 import {parsePersonalCalendar} from '../src/connectors/moodle/moodleConnector.js';
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
 import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
+import {computeMaterialHash} from '../src/domain/crypto.js';
 
 const login='<form action="https://lms.vit.ac.in/login/index.php"><input name="logintoken" value="synthetic-token"><input name="username"><input name="password"></form>';
 const protectedPage='<script>M.cfg={"sesskey":"syntheticKey","userId":42};</script>';
@@ -176,5 +177,90 @@ describe('Moodle attended protocol with fictional data',()=>{
     const connector=new LmsConnector();const pending=connector.authenticate('SYNTHETIC','password');connector.clearSession();
     release({host:'lms.vit.ac.in',cookies:['MoodleSession=private'],sesskey:'privateKey',userId:42});
     await expect(pending).rejects.toMatchObject({code:'AUTH_EXPIRED'});expect(connector.getSession()).toBeUndefined();
+  });
+
+  it('does not overwrite auth_required or unconfigured status when restoring expired or missing sessions', () => {
+    const connector = new LmsConnector();
+    connector.setSession({
+      source: 'lms',
+      cookies: 'MoodleSession=synthetic',
+      csrfToken: 'testKey',
+      authorizedId: '42',
+      createdAt: new Date().toISOString(),
+    });
+    const exported = connector.exportState();
+
+    const expiredConnector = new LmsConnector();
+    expiredConnector.restoreState({
+      ...exported,
+      session: { ...exported.session!, expiresAt: new Date(Date.now() - 60_000).toISOString() },
+      report: { ...exported.report, status: 'live_synced' },
+    });
+    expect(expiredConnector.getStatusReport().status).toBe('auth_required');
+    expect(expiredConnector.getSession()).toBeUndefined();
+
+    const missingSessionConnector = new LmsConnector();
+    missingSessionConnector.restoreState({
+      ...exported,
+      session: undefined,
+      report: { ...exported.report, status: 'live_synced' },
+    });
+    expect(missingSessionConnector.getStatusReport().status).toBe('unconfigured');
+    expect(missingSessionConnector.getSession()).toBeUndefined();
+  });
+
+  it('recomputes materialHash after updating title and faculty on matched courses', async () => {
+    const connector = new LmsConnector();
+    connector.setSession({
+      source: 'lms',
+      cookies: 'MoodleSession=synthetic',
+      csrfToken: 'testKey',
+      authorizedId: '42',
+      createdAt: new Date().toISOString(),
+    });
+    vi.spyOn(MoodleClient.prototype, 'enrolledCourses').mockResolvedValue([
+      { id: 7, shortname: 'CS101', fullname: 'Systems' },
+    ]);
+    vi.spyOn(MoodleClient.prototype, 'courseTeachers').mockResolvedValue('Teacher: Iris Example');
+    vi.spyOn(MoodleClient.prototype, 'calendar').mockResolvedValue([
+      {
+        id: 101,
+        name: 'UNKNOWN Assignment',
+        component: 'mod_assign',
+        eventtype: 'due',
+        timestart: Math.floor(Date.now() / 1000) + 86400,
+        course: { id: 7, shortname: 'Systems', fullname: 'Systems' },
+      },
+    ]);
+
+    const result = await connector.sync({
+      studentId: 'SYNTHETIC',
+      timetable: {
+        semesterId: 'CH202600001',
+        registrations: [{ courseCode: 'CS101', classId: 'CH0001', faculty: 'Iris Example' }],
+      },
+    });
+    expect(result.success).toBe(true);
+    const saved = result.normalizedEvents[0]!;
+    expect(saved.faculty).toBe('Iris Example');
+    expect(saved.title).toBe('CS101 Assignment');
+    expect(saved.materialHash).toBe(
+      computeMaterialHash({
+        title: saved.title,
+        startsOn: saved.startsOn,
+        startsAt: saved.startsAt,
+        endsAt: saved.endsAt,
+        reportingAt: saved.reportingAt,
+        dueAt: saved.dueAt,
+        venue: saved.venue,
+        seatLocation: saved.seatLocation,
+        seatNo: saved.seatNo,
+        slot: saved.slot,
+        faculty: saved.faculty,
+        submissionUrl: saved.submissionUrl,
+        cancellationReason: saved.cancellationReason,
+        status: saved.status,
+      })
+    );
   });
 });

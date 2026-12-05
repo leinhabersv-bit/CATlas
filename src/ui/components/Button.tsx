@@ -43,7 +43,7 @@ export const Button: React.FC<ButtonProps> = ({
       {...props}
     >
       {isLoading ? (
-        <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
+        <Loader2 className="w-4 h-4 mr-2 motion-safe:animate-spin" aria-hidden="true" />
       ) : leftIcon ? (
         <span className="mr-2 inline-flex items-center">{leftIcon}</span>
       ) : null}

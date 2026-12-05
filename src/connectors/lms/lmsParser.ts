@@ -1,4 +1,5 @@
 import { RawAssignmentItem } from '../../adapters/normalizer.js';
+import { parseValidDate } from '../moodle/dateParser.js';
 import { MoodleAssignResponse, MoodleCalendarEvent, LmsParserResult } from './lmsTypes.js';
 
 const COURSE_CODE_RE = /\b([A-Z]{3,5}\d{3,4}[A-Z]?)\b/i;
@@ -24,42 +25,6 @@ function decodeHtmlText(html: string): string {
     })
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function parseValidDate(raw: string): Date | undefined {
-  const text = raw.trim();
-  if (!text || /^\d+$/.test(text) || !/\b(?:19|20)\d{2}\b/.test(text)) return undefined;
-
-  // Handle DD/MM/YYYY or DD-MM-YYYY with optional time explicitly in Asia/Kolkata (+05:30).
-  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-]((?:19|20)\d{2})(?:[\s,T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?$/i.exec(text);
-  if (dmy) {
-    const day = Number(dmy[1]);
-    const month = Number(dmy[2]);
-    const year = Number(dmy[3]);
-    let hour = dmy[4] ? Number(dmy[4]) : 0;
-    const minute = dmy[5] ? Number(dmy[5]) : 0;
-    const second = dmy[6] ? Number(dmy[6]) : 0;
-    const period = dmy[7]?.toUpperCase();
-    if (period) {
-      if (hour < 1 || hour > 12) return undefined;
-      hour = (hour % 12) + (period === 'PM' ? 12 : 0);
-    }
-    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return undefined;
-    const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}+05:30`;
-    const d = new Date(iso);
-    return Number.isFinite(d.getTime()) ? d : undefined;
-  }
-
-  const hasIso = /^\d{4}-\d{2}-\d{2}(?:[T\s]|$)/.test(text);
-  const hasMonthName = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(text);
-  if (!hasIso && !hasMonthName) return undefined;
-
-  const ts = Date.parse(text);
-  if (!Number.isFinite(ts)) return undefined;
-  const date = new Date(ts);
-  const year = date.getUTCFullYear();
-  if (year < 2000 || year > 2100) return undefined;
-  return date;
 }
 
 export class LmsParser {

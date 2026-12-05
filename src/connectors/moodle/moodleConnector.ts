@@ -1,4 +1,5 @@
 import {EventNormalizer,RawAssignmentItem,RawQuizItem} from '../../adapters/normalizer.js';
+import {computeMaterialHash} from '../../domain/crypto.js';
 import type {ISourceConnector,SourceAuthSession,SourceStatusReport,SyncOptions,SourceConnectorResult,ConnectorErrorCode,MatchedPortalCourse} from '../types.js';
 import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession} from './moodleClient.js';
 import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
@@ -166,16 +167,27 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       throw new MoodleError('INVALID_CONFIG', 'Unsupported university portal host in saved state.');
     }
     this.host = report.host;
-    if (state.session) this.setSession(state.session);
-    this.status = report.status;
+    if (state.session) {
+      this.setSession(state.session);
+    } else {
+      this.session = undefined;
+      this.status = report.status === 'auth_required' || report.status === 'degraded' ? report.status : 'unconfigured';
+    }
+    const sessionRejected = this.status === 'auth_required' || this.status === 'unconfigured';
+    if (!sessionRejected) {
+      this.status = report.status;
+      this.lastErrorMessage = report.lastErrorMessage;
+      this.lastErrorCode = state.lastErrorCode;
+    } else if (!state.session) {
+      this.lastErrorMessage = report.lastErrorMessage;
+      this.lastErrorCode = state.lastErrorCode;
+    }
     this.credentialsVerified = !!report.credentialsVerified;
     this.syncedSemester = report.semesterId;
     this.matchedCourses = report.matchedCourses;
     this.itemsDetected = report.itemsDetected;
     this.lastAttemptAt = report.lastAttemptAt;
     this.lastSuccessfulSyncAt = report.lastSuccessfulSyncAt;
-    this.lastErrorMessage = report.lastErrorMessage;
-    this.lastErrorCode = state.lastErrorCode;
     this.verifiedAssignmentIds = new Set(state.verifiedAssignmentIds);
   }
   async sync(options:SyncOptions):Promise<SourceConnectorResult<RawAssignmentItem & RawQuizItem>>{
@@ -248,7 +260,26 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
             title = title.replace(new RegExp(`^${escaped}\\b`, 'i'), registration.courseCode);
           }
         }
-        return {...event, ...registration, title, semesterId:timetable?.semesterId};
+        const updated = {...event, ...registration, title, semesterId:timetable?.semesterId};
+        return {
+          ...updated,
+          materialHash: computeMaterialHash({
+            title: updated.title,
+            startsOn: updated.startsOn,
+            startsAt: updated.startsAt,
+            endsAt: updated.endsAt,
+            reportingAt: updated.reportingAt,
+            dueAt: updated.dueAt,
+            venue: updated.venue,
+            seatLocation: updated.seatLocation,
+            seatNo: updated.seatNo,
+            slot: updated.slot,
+            faculty: updated.faculty,
+            submissionUrl: updated.submissionUrl,
+            cancellationReason: updated.cancellationReason,
+            status: updated.status,
+          }),
+        };
       });
       this.matchedCourses = matched && [...matched].map(([id, registration]) => ({
         ...registration, url:`https://${this.host}/course/view.php?id=${id}`,

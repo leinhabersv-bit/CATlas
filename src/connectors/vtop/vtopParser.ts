@@ -45,7 +45,7 @@ function parseSpanAttr(attrs: string, name: 'colspan' | 'rowspan'): number {
   return Number.isFinite(value) && value >= 1 ? Math.min(50, value) : 1;
 }
 
-function extractBalancedTables(html: string): Array<{ start: number; end: number; html: string; directHtml: string }> {
+export function extractBalancedTables(html: string): Array<{ start: number; end: number; html: string; directHtml: string }> {
   const tokenRe = /<table\b(?:"[^"]*"|'[^']*'|[^>"'])*>|<\/table\s*>/gi;
   const stack: Array<{ start: number; openEnd: number }> = [];
   const spans: Array<{ start: number; openEnd: number; closeStart: number; end: number }> = [];
@@ -414,12 +414,19 @@ export class VtopParser {
       recognized = true;
 
       const betweenHtml = html.slice(prevTableEnd, table.start);
-      const headings = [...betweenHtml.matchAll(/<h[1-6]\b(?:"[^"]*"|'[^']*'|[^>"'])*>([\s\S]*?)<\/h[1-6]\s*>/gi)].map((h) =>
-        this.text(h[1]!)
-      );
+      const headings = [
+        ...betweenHtml.matchAll(/<(h[1-6]|div|p|strong|b|th|caption|legend)\b(?:"[^"]*"|'[^']*'|[^>"'])*>([\s\S]*?)<\/\1\s*>/gi),
+      ]
+        .map((h) => this.text(h[2]!))
+        .filter(Boolean);
+      const betweenText = this.text(betweenHtml);
       if (headings.length > 0) {
         const matchingHeading = [...headings].reverse().find((h) => SECTION_HEADING_RE.test(h));
         currentHeadingSection = matchingHeading || '';
+      } else if (betweenText) {
+        currentHeadingSection = SECTION_HEADING_RE.test(betweenText) ? betweenText : '';
+      } else if (prevTableEnd > 0) {
+        currentHeadingSection = '';
       }
       prevTableEnd = table.end;
 
@@ -441,8 +448,17 @@ export class VtopParser {
         ];
       const index = (test: RegExp) => columns.findIndex((c) => test.test(c));
       let section = currentHeadingSection;
+      if (headerIdx > 0) {
+        for (const preRow of rows.slice(0, headerIdx)) {
+          if (preRow.isSingleRawCell) {
+            const cellText = preRow.cells[0]!.text;
+            if (SECTION_HEADING_RE.test(cellText)) section = cellText;
+          }
+        }
+      }
 
-      for (const row of rows) {
+      const dataRows = headerIdx >= 0 ? rows.slice(headerIdx + 1) : rows;
+      for (const row of dataRows) {
         if (row.isSingleRawCell) {
           const cellText = row.cells[0]!.text;
           if (SECTION_HEADING_RE.test(cellText)) {

@@ -467,6 +467,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if (!options.some(o => o.id === activeSemester)) {
       this.semesterId = activeSemester;
       this.registrations = registrations;
+      this.verifiedSession = false;
+      this.lastItemsDetected = 0;
+      this.seatingCount = 0;
       if (semesterId) this.preferredSemesterId = semesterId;
       throw new Error('EXAM_SEMESTER_UNAVAILABLE');
     }

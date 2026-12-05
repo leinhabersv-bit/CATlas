@@ -86,10 +86,11 @@ export class NotificationGenerator {
     // Cancelled -> Scheduled Revert
     if (previous.status === 'cancelled' && updated.status === 'scheduled' && !dateChange && !timeChange && !venueChange) {
       const title = `REINSTATED: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
+      const dueMs = updated.dueAt ? Date.parse(updated.dueAt) : NaN;
       const schedule = updated.startsOn
         ? `${updated.startsOn}${updated.startsAt ? ' ' + updated.startsAt : ''}`
-        : updated.dueAt
-          ? new Date(updated.dueAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        : Number.isFinite(dueMs)
+          ? new Date(dueMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
           : 'TBD';
       const body = `${updated.title} is scheduled again for ${schedule}. Venue: ${updated.venue || 'TBD'}`;
       count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'schedule_changed', title, body, {
@@ -118,7 +119,7 @@ export class NotificationGenerator {
     } else if (venueChange && !dateChange && !timeChange) {
       // Venue Shift Only
       const title = `Venue Changed: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
-      const body = `Venue updated from ${previous.venue || 'TBD'} to ${updated.venue}`;
+      const body = `Venue updated from ${previous.venue || 'TBD'} to ${updated.venue || 'TBA'}`;
       count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'schedule_changed', title, body, {
         oldVenue: previous.venue,
         newVenue: updated.venue,
@@ -128,9 +129,11 @@ export class NotificationGenerator {
     // Assignment Deadline Shift
     if (dueChange) {
       const title = `Deadline Moved: ${updated.courseCode}`;
-      const body = `Deadline shifted to ${new Date(updated.dueAt!).toLocaleString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-      })}`;
+      const dueMs = updated.dueAt ? Date.parse(updated.dueAt) : NaN;
+      const dueText = Number.isFinite(dueMs)
+        ? new Date(dueMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        : 'unscheduled';
+      const body = `Deadline shifted to ${dueText}`;
       count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'deadline_moved', title, body, {
         oldDueAt: previous.dueAt,
         newDueAt: updated.dueAt,

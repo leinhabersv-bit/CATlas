@@ -107,13 +107,13 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-sky-950/80 border border-sky-800/40 flex items-center justify-center text-sky-400">
-              <Building2 className="w-5 h-5" />
+              <Building2 className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--text)]">
+                <h2 className="text-base font-bold text-[var(--text)]">
                   VTOP (Student Academic Portal)
-                </h3>
+                </h2>
                 {renderStatusBadge('vtop')}
               </div>
               <span className="text-xs text-[var(--text-muted)] font-mono">
@@ -194,13 +194,13 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-amber-950/80 border border-amber-800/40 flex items-center justify-center text-amber-400">
-              <BookOpen className="w-5 h-5" />
+              <BookOpen className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--text)]">
+                <h2 className="text-base font-bold text-[var(--text)]">
                   Moodle LMS (Digital Assignments)
-                </h3>
+                </h2>
                 {renderStatusBadge('lms')}
               </div>
               <span className="text-xs text-[var(--text-muted)] font-mono">
@@ -250,13 +250,13 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-purple-950/80 border border-purple-800/40 flex items-center justify-center text-purple-400">
-              <Laptop className="w-5 h-5" />
+              <Laptop className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--text)]">
+                <h2 className="text-base font-bold text-[var(--text)]">
                   VITOL (Online Quizzes)
-                </h3>
+                </h2>
                 {renderStatusBadge('vitol')}
               </div>
               <span className="text-xs text-[var(--text-muted)] font-mono">

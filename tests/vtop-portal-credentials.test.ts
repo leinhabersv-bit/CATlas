@@ -33,4 +33,14 @@ describe('Private VTOP-published account selection, fictional credentials only',
     expect(parsePortalAccount(html,'lms').host).toBe('lms.vit.ac.in');
     expect(parsePortalAccount(page(row('LMS','lms.vit.ac.in')),'lms').host).toBe('lms.vit.ac.in');
   });
+  it('handles outer wrapper tables and nested tables inside credential cells without truncation', () => {
+    const nested = `<table class="layout"><tr><td>${page(
+      `<tr class="tableContent"><td><table><tr><td>LMS</td></tr></table></td><td>SYNTHETIC</td><td>nested-pass</td><td>https://lms.vit.ac.in</td><td colspan="2"></td></tr>`
+    )}</td></tr></table>`;
+    expect(parsePortalAccount(nested, 'lms')).toEqual({
+      username: 'SYNTHETIC',
+      password: 'nested-pass',
+      host: 'lms.vit.ac.in',
+    });
+  });
 });

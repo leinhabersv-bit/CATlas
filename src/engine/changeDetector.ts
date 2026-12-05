@@ -270,19 +270,21 @@ export class ChangeDetector {
     if (!isPartial) {
       const targetStudentIds = new Set(incomingEvents.map((e) => e.ownerUserId));
       if (scope?.ownerUserId) targetStudentIds.add(scope.ownerUserId);
-      const allEvents = this.repository.getAllEvents();
-      for (const ev of allEvents) {
-        if (ev.origin !== origin || ev.status !== 'scheduled') continue;
-        if (seenSourceIds.has(`${ev.ownerUserId}:${ev.sourceEventId}`)) continue;
-        if (targetStudentIds.size > 0 && !targetStudentIds.has(ev.ownerUserId)) continue;
-        const semesterMatch = scope?.semesterId !== undefined
-          ? ev.semesterId === scope.semesterId
-          : incomingEvents.length === 0 ||
-            incomingEvents.some(
-              (incoming) => incoming.ownerUserId === ev.ownerUserId && incoming.semesterId === ev.semesterId
-            );
-        if (semesterMatch) {
-          this.repository.saveEvent({ ...ev, status: 'unconfirmed_missing' });
+      if (targetStudentIds.size > 0) {
+        const allEvents = this.repository.getAllEvents();
+        for (const ev of allEvents) {
+          if (ev.origin !== origin || ev.status !== 'scheduled') continue;
+          if (seenSourceIds.has(`${ev.ownerUserId}:${ev.sourceEventId}`)) continue;
+          if (!targetStudentIds.has(ev.ownerUserId)) continue;
+          const semesterMatch = scope?.semesterId !== undefined
+            ? ev.semesterId === scope.semesterId
+            : incomingEvents.length === 0 ||
+              incomingEvents.some(
+                (incoming) => incoming.ownerUserId === ev.ownerUserId && incoming.semesterId === ev.semesterId
+              );
+          if (semesterMatch) {
+            this.repository.saveEvent({ ...ev, status: 'unconfirmed_missing' });
+          }
         }
       }
     }

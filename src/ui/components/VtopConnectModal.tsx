@@ -66,6 +66,22 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const [syncVideo, setSyncVideo] = useState<string>();
   const [videoPlaying, setVideoPlaying] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const syncStatusRef = useRef<HTMLDivElement>(null);
+  const captchaInputRef = useRef<HTMLInputElement>(null);
+  const wasSyncing = useRef(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      wasSyncing.current = false;
+      return;
+    }
+    if (isSyncing && !wasSyncing.current) {
+      syncStatusRef.current?.focus({ preventScroll: true });
+    } else if (!isSyncing && wasSyncing.current) {
+      captchaInputRef.current?.focus({ preventScroll: true });
+    }
+    wasSyncing.current = isSyncing;
+  }, [isOpen, isSyncing]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -205,6 +221,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     });
 
     if (requestId !== captchaRequest.current) return;
+    const passwordInput = signInForm.current?.elements.namedItem('password');
+    if (passwordInput instanceof HTMLInputElement) passwordInput.value = '';
     setCaptchaStr('');
     setIsSyncing(false);
     if (timedOut) {
@@ -248,16 +266,24 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       ) : undefined}
     >
       <div className="space-y-4 text-[var(--text)]">
-        {isSyncing ? (
-          <div className="text-center py-8 space-y-4" role="status">
+        {isSyncing && (
+          <div ref={syncStatusRef} tabIndex={-1} className="text-center py-8 space-y-4 outline-none" role="status">
             <div className="w-16 h-16 rounded-full bg-[var(--brand-soft)] border border-[var(--line)] flex items-center justify-center text-[var(--brand)] mx-auto">
               <Loader2 className="w-8 h-8 motion-safe:animate-spin" aria-hidden="true"/>
             </div>
             <p className="text-base sm:text-lg font-bold">Signing in to VTOP…</p>
           </div>
-        ) : (
-          <>
-            <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3.5">
+        )}
+        <form
+          ref={signInForm}
+          autoComplete="on"
+          onSubmit={handleSubmit}
+          hidden={isSyncing}
+          inert={isSyncing}
+          aria-hidden={isSyncing}
+          className="space-y-3.5"
+        >
+          <fieldset disabled={isSyncing} className="space-y-3.5 min-w-0">
               {syncAll && <p className="workspace-note">Sign in to sync VTOP, LMS and VITOL.</p>}
               <div>
                 <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
@@ -315,7 +341,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                   <div className="w-full sm:w-48 h-12 rounded bg-white/95 flex items-center justify-center border border-zinc-700 overflow-hidden relative shadow-inner">
                     {isLoadingCaptcha ? (
                       <div className="flex items-center gap-2 text-xs font-mono text-zinc-700">
-                        <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
+                        <Loader2 className="w-4 h-4 motion-safe:animate-spin text-sky-600" aria-hidden="true" />
                         <span>Loading...</span>
                       </div>
                     ) : captchaImage ? (
@@ -331,6 +357,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
 
                   <div className="w-full flex-1">
                     <input
+                      ref={captchaInputRef}
                       type="text"
                       value={captchaStr}
                       onChange={(e) => setCaptchaStr(e.target.value.trim())}
@@ -367,10 +394,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                   Authenticate & Connect VTOP
                 </Button>
               </div>
-            </form>
-
-          </>
-        )}
+          </fieldset>
+        </form>
       </div>
     </Modal>
   );

@@ -60,7 +60,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
               {id !== 'all' && <LastSuccessfulSync at={sourceReports[id]?.lastSuccessfulSyncAt}/>}
             </span>
             {busy === id
-              ? <Loader2 size={17} className="animate-spin sync-option-arrow" aria-hidden="true"/>
+              ? <Loader2 size={17} className="motion-safe:animate-spin sync-option-arrow" aria-hidden="true"/>
               : <ArrowRight size={17} className="sync-option-arrow" aria-hidden="true"/>}
           </button>
           );

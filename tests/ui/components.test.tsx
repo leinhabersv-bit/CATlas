@@ -7,7 +7,7 @@ import { SourceHealthPill } from '../../src/ui/components/SourceHealthPill.js';
 import { ProvenanceBadge, StatusBadge } from '../../src/ui/components/Badge.js';
 import { DiffViewer } from '../../src/ui/components/DiffViewer.js';
 import { ExamTicketCard } from '../../src/ui/components/ExamTicketCard.js';
-import { safeHref } from '../../src/ui/format.js';
+import { formatIstTime, safeHref } from '../../src/ui/format.js';
 
 describe('UI Components Unit Tests', () => {
   beforeEach(() => {
@@ -216,6 +216,11 @@ describe('UI Components Unit Tests', () => {
       const card = screen.getByRole('button', { name: /Unsafe Quiz/i });
       fireEvent.keyDown(card, { key: 'Enter' });
       expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it('formats midnight IST with 00:xx via h23 hourCycle', () => {
+      expect(formatIstTime('2026-12-12T18:30:00Z')).toBe('00:00 IST');
+      expect(formatIstTime('2026-12-12T19:05:00Z')).toBe('00:35 IST');
     });
   });
 });

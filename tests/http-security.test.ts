@@ -186,6 +186,59 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     const response=await request('/api/sources/sync','token-a',{method:'POST',headers:{Origin:'https://foreign.example','Content-Type':'application/json'},body:'{"source":"vtop"}'});
     expect(response.status).toBe(403);expect(sync).not.toHaveBeenCalled();
   });
+  it('allows same-host HTTPS origin behind a TLS-terminating proxy unless TRUST_PROXY=0, while still enforcing host check', async () => {
+    loginSession('token-a', 'STUDENT_A');
+    const host = new URL(base).host;
+    const ok = await request('/api/notifications/read-all', 'token-a', {
+      method: 'POST',
+      headers: {
+        Origin: `https://${host}`,
+        'X-Forwarded-Proto': 'https',
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    expect(ok.status).toBe(200);
+
+    const wrongHost = await request('/api/notifications/read-all', 'token-a', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://foreign.example',
+        'X-Forwarded-Proto': 'https',
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    expect(wrongHost.status).toBe(403);
+
+    const noForwardedProto = await request('/api/notifications/read-all', 'token-a', {
+      method: 'POST',
+      headers: {
+        Origin: `https://${host}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    expect(noForwardedProto.status).toBe(403);
+
+    const prevTrust = process.env.TRUST_PROXY;
+    process.env.TRUST_PROXY = '0';
+    try {
+      const disabled = await request('/api/notifications/read-all', 'token-a', {
+        method: 'POST',
+        headers: {
+          Origin: `https://${host}`,
+          'X-Forwarded-Proto': 'https',
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      expect(disabled.status).toBe(403);
+    } finally {
+      if (prevTrust === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = prevTrust;
+    }
+  });
   it('rejects stolen CAPTCHA attempt IDs from a different browser',async()=>{
     const authenticate=vi.spyOn(vtopAuth,'authenticateVtop');
     const response=await request('/api/sources/vtop/login',undefined,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:'another-browser',username:'SYNTHETIC',password:'synthetic',captchaStr:'MANUAL'})});

@@ -14,13 +14,13 @@ function ExamGroups({upcoming,past,compact=false,onOpenVtop}:{upcoming:Canonical
   const vtop=sourceReports.vtop;
   const needsSignIn=vtop?.status==='auth_required' || vtop?.status==='unconfigured';
   const cards=(list:CanonicalEvent[])=>list.map(event=><ExamTicketCard key={event.id} event={event} density={compact ? 'dashboard' : undefined}>
-    <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exam-detail',{eventId:event.id})}>Exam details and seating <ArrowRight size={15}/></button>
+    <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exam-detail',{eventId:event.id})}>Exam details and seating <ArrowRight size={15} aria-hidden="true"/></button>
   </ExamTicketCard>);
   return <>
     <section aria-label="Upcoming exams" className="workspace-panel workspace-exam-panel">
       <div className="workspace-section-heading">
         <div><p className="workspace-kicker">VTOP</p><h2>Upcoming exams</h2></div>
-        {compact && <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exams')}>All exams <ArrowRight size={15}/></button>}
+        {compact && <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exams')}>All exams <ArrowRight size={15} aria-hidden="true"/></button>}
       </div>
       {upcoming.length ? <div className="space-y-3">{cards(compact?upcoming.slice(0,2):upcoming)}</div>
         : needsSignIn ? <div className="workspace-note flex flex-wrap items-center justify-between gap-2">

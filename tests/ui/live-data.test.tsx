@@ -9,6 +9,7 @@ import {PortalWork} from '../../src/ui/screens/PortalWork.js';
 import {RoomsScreen} from '../../src/ui/screens/RoomsScreen.js';
 import {SourcesScreen} from '../../src/ui/screens/SourcesScreen.js';
 import {ExamTicketCard} from '../../src/ui/components/ExamTicketCard.js';
+import {PlannerEventForm} from '../../src/ui/components/PlannerEventForm.js';
 import {VtopConnectModal} from '../../src/ui/components/VtopConnectModal.js';
 import {PasswordInput} from '../../src/ui/components/PasswordInput.js';
 import {SyncButton} from '../../src/ui/components/SyncButton.js';
@@ -787,5 +788,75 @@ describe('React authentication state',()=>{
 
     fireEvent.click(screen.getByRole('button',{name:'Deadlines & Room'}));
     expect(screen.getByText('Quiz Published Notice')).toBeDefined();
+  });
+
+  it('ignores a slow VTOP login response if logout runs before it completes', async () => {
+    state.mockApp = null;
+    let resolveLogin!: (value: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/sources/vtop/captcha') {
+        return Response.json({ success: true, sessionId: 'slow-login', captchaImage: 'data:image/png;base64,c3ludGhldGlj' });
+      }
+      if (url === '/api/sources/vtop/login') {
+        return new Promise<Response>((resolve) => { resolveLogin = resolve; });
+      }
+      if (url === '/api/sources/vtop/logout') {
+        return Response.json({ success: true });
+      }
+      return Response.json({ error: 'AUTH_REQUIRED' }, { status: 401 });
+    }));
+    render(<AppProvider><StateProbe /><VtopConnectModal isOpen onChallenge={vi.fn()} onClose={vi.fn()} /></AppProvider>);
+    await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
+    fireEvent.change(screen.getByLabelText('VTOP Registration Number / Username'), { target: { value: 'SYNTHETIC' } });
+    fireEvent.change(screen.getByLabelText('VTOP Password'), { target: { value: 'fictional-password' } });
+    fireEvent.change(screen.getByLabelText('CAPTCHA characters'), { target: { value: 'FIXTURE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authenticate & Connect VTOP' }));
+    await waitFor(() => expect(typeof resolveLogin).toBe('function'));
+    fireEvent.click(screen.getByRole('button', { name: 'Logout test' }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => u === '/api/sources/vtop/logout')).toBe(true));
+    resolveLogin(Response.json({ success: true, user: emptyWorkspace.user, events: [exam('late', '2026-12-12')] }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByTestId('auth').textContent).toBe('false');
+    expect(screen.getByTestId('events').textContent).toBe('0');
+  });
+
+  it('uses h2 headings without skipping levels in SourcesScreen and UpdatesScreen and includes time in changeListFormat', () => {
+    const sourcesView = render(<SourcesScreen onOpenVtop={vi.fn()} />);
+    expect(sourcesView.container.querySelector('h1')?.textContent).toBe('Sources');
+    expect(sourcesView.container.querySelectorAll('h2').length).toBe(3);
+    expect(sourcesView.container.querySelectorAll('h3').length).toBe(0);
+
+    state.mockApp.notifications = [];
+    state.mockApp.changes = [{
+      id: 'c1', eventId: 'dated', versionId: '2', fieldName: 'startsAt',
+      oldValue: '10:00', newValue: '11:00', detectedAt: '2026-11-21T18:30:00Z',
+    }];
+    sourcesView.rerender(<UpdatesScreen />);
+    expect(sourcesView.container.querySelector('h1')?.textContent).toBe('Updates');
+    expect(sourcesView.container.querySelector('h2')?.textContent).toBe('You’re all caught up');
+    expect(sourcesView.container.querySelectorAll('h3').length).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    const changeTime = sourcesView.container.querySelector('ol.changes time');
+    expect(changeTime?.textContent).toMatch(/00:00\s+IST$/);
+  });
+
+  it('PlannerEventForm rejects http:// links with https:// message and accepts https:// links', async () => {
+    const classroomAction = vi.fn().mockResolvedValue({ roomId: undefined });
+    state.mockApp.classroomAction = classroomAction;
+    render(<PlannerEventForm date="2026-12-12" />);
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Test Deadline' } });
+    fireEvent.change(screen.getByLabelText('Link (optional)'), { target: { value: 'http://example.com/submit' } });
+    const form = screen.getByRole('button', { name: 'Save to calendar' }).closest('form')!;
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toBe('Link must start with https://');
+    expect(classroomAction).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Link (optional)'), { target: { value: 'https://example.com/submit' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(classroomAction).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'personal-add',
+      event: expect.objectContaining({ submissionLink: 'https://example.com/submit' }),
+    })));
   });
 });

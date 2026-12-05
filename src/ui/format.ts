@@ -55,6 +55,7 @@ const istTimeFormat = new Intl.DateTimeFormat('en-IN', {
   hour: '2-digit',
   minute: '2-digit',
   hour12: false,
+  hourCycle: 'h23',
 });
 
 const istDateTimeFormat = new Intl.DateTimeFormat('en-IN', {

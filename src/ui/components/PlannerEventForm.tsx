@@ -1,7 +1,6 @@
 import React, {useId, useState} from 'react';
 import type {ClassroomAction, PersonalEvent, PlannerKind} from '../../domain/classrooms.js';
 import {useApp} from '../context/AppContext.js';
-import {safeHref} from '../format.js';
 import {Button} from './Button.js';
 
 export function PlannerEventForm({date, roomId, onSaved, quick = false, existing}: {
@@ -28,10 +27,19 @@ export function PlannerEventForm({date, roomId, onSaved, quick = false, existing
       return;
     }
     const rawLink = field('link').trim();
-    const submissionLink = rawLink ? safeHref(rawLink) : undefined;
-    if (rawLink && !submissionLink) {
-      setFormError('Enter a valid link starting with http:// or https://.');
-      return;
+    let submissionLink: string | undefined;
+    if (rawLink) {
+      let parsed: URL | undefined;
+      try {
+        parsed = new URL(rawLink);
+      } catch {
+        parsed = undefined;
+      }
+      if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+        setFormError('Link must start with https://');
+        return;
+      }
+      submissionLink = parsed.href;
     }
     const event = {
       title, date:field('date'), time:field('time') || undefined,

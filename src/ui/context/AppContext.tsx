@@ -533,10 +533,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const loginVtop = async (params: VtopLoginFields) => {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
+    const epoch = ++authEpoch.current;
     let pendingRefresh: Promise<void> | undefined;
     let postLoginEpoch: number | undefined;
     try {
-      authEpoch.current++;
       setIsLoading(true);
       setFeedbackMessage(null);
       const res = await fetch('/api/sources/vtop/login', {
@@ -545,7 +545,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         body: JSON.stringify(params),
         signal: controller.signal,
       });
+      if (epoch !== authEpoch.current) {
+        return { success: false, message: 'VTOP sign-in was cancelled.' };
+      }
       const data = await res.json().catch(() => null);
+      if (epoch !== authEpoch.current) {
+        return { success: false, message: 'VTOP sign-in was cancelled.' };
+      }
       if (res.ok && data?.success === true && typeof data.user?.studentId === 'string') {
         const authedId = data.user.studentId;
         const saved = readOfflineSchedule();
@@ -589,6 +595,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, message: msg, error: typeof data?.error === 'string' ? data.error : undefined };
       }
     } catch {
+      if (epoch !== authEpoch.current) {
+        return { success: false, message: 'VTOP sign-in was cancelled.' };
+      }
       const msg = controller.signal.aborted
         ? 'VTOP sign-in timed out. Please try again.'
         : 'Could not reach CATalystCC for VTOP sign-in. Please try again.';
@@ -599,7 +608,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void pendingRefresh.finally(() => {
           if (postLoginEpoch === authEpoch.current) setIsLoading(false);
         });
-      } else {
+      } else if (epoch === authEpoch.current) {
         setIsLoading(false);
       }
     }

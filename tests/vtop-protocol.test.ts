@@ -234,6 +234,35 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(result.success).toBe(false);expect(requests).toHaveLength(2);
     expect(connector.getStatusReport().semesters).toHaveLength(2);
   });
+
+  it('clears stale exam sync counts and verifiedSession when switching to a semester without exam schedule', async () => {
+    upstream([
+      { body: '<select id="semesterSubId"><option value="CH20262701">Fall</option></select>' },
+      { body: '<select id="semesterSubId"><option value="CH20262701">Fall</option></select>' },
+      { body: '<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic</td><td>CH0001</td></tr></table>' },
+      { body: '<table class="customTable"><tr><th>Course Code</th><th>Course Title</th><th>Class ID</th><th>Exam Date</th><th>Exam Time</th><th>Seat No</th><th>Notice</th></tr><tr><td>TEST1001</td><td>Synthetic</td><td>CH0001</td><td>12-Dec-2026</td><td>02:00 PM - 05:00 PM</td><td>A12</td><td></td></tr></table>' },
+    ]);
+    const connector = new VtopConnector();
+    connector.setSession({ source: 'vtop', authorizedId: 'server-id', csrfToken: 'csrf', cookies: 'JSESSIONID=old', createdAt: new Date().toISOString() });
+    const first = await connector.sync({ studentId: 'SYNTHETIC' });
+    expect(first.success).toBe(true);
+    expect(connector.getStatusReport()).toMatchObject({ semesterId: 'CH20262701', itemsDetected: 1, seatingCount: 1, registrationVerified: true });
+
+    upstream([
+      { body: '<select id="semesterSubId"><option value="CH20262701">Fall</option><option value="CH20262702" selected>Winter</option></select>' },
+      { body: '<select id="semesterSubId"><option value="CH20262701">Fall</option></select>' },
+      { body: '<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST2002 Winter Course</td><td>CH0002</td></tr></table>' },
+    ]);
+    const second = await connector.sync({ studentId: 'SYNTHETIC' });
+    expect(second.success).toBe(false);
+    expect(second.errorMessage).toContain('timetable was verified');
+    expect(connector.getStatusReport()).toMatchObject({
+      semesterId: 'CH20262702',
+      itemsDetected: 0,
+      seatingCount: 0,
+      registrationVerified: false,
+    });
+  });
 });
 
 describe('Schedule parser integrity',()=>{
@@ -321,6 +350,34 @@ describe('Schedule parser integrity',()=>{
 
     const regs=VtopParser.parseRegistrations('<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>CS-101 Intro Systems</td><td>VL202601</td></tr></table>');
     expect(regs).toEqual([{courseCode:'CS-101',classId:'VL202601',courseTitle:'Intro Systems'}]);
+  });
+
+  it('skips pre-header non-th rows and prevents stale section headings from leaking across tables', () => {
+    const html = `
+      <div><strong>CAT - 1</strong></div>
+      <table>
+        <tr><td>Metadata</td><td>CS101 Banner</td></tr>
+        <tr><td>Course Code</td><td>Exam Date</td></tr>
+        <tr><td>CS101</td><td>12-Dec-2026</td></tr>
+      </table>
+      <div class="section-title">General Examination</div>
+      <table>
+        <tr><td>Course Code</td><td>Exam Date</td></tr>
+        <tr><td>CS102</td><td>14-Dec-2026</td></tr>
+      </table>
+      <p><strong>Final Assessment Test</strong></p>
+      <table>
+        <tr><td>Course Code</td><td>Exam Date</td></tr>
+        <tr><td>CS103</td><td>18-Dec-2026</td></tr>
+      </table>
+    `;
+    const parsed = VtopParser.parseExamHtml(html);
+    expect(parsed.success).toBe(true);
+    expect(parsed.isPartial).toBe(false);
+    expect(parsed.exams).toHaveLength(3);
+    expect(parsed.exams[0]?.kind).toBe('cat');
+    expect(parsed.exams[1]?.kind).toBe('exam');
+    expect(parsed.exams[2]?.kind).toBe('fat');
   });
 });
 

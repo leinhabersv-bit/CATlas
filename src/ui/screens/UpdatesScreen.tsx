@@ -15,7 +15,15 @@ import { DiffViewer } from '../components/DiffViewer.js';
 
 type NotificationFilter = 'all' | 'rescheduled' | 'seating' | 'deadline' | 'cancelled' | 'system';
 
-const changeListFormat = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata' });
+const changeListFormat = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
 
 function filterChangesForNotification(notif: NotificationRecord, changes: EventFieldChange[]): EventFieldChange[] {
   if (!notif.eventId) return [];
@@ -115,7 +123,7 @@ export const UpdatesScreen: React.FC = () => {
               setMarkingAll(true);
               try {await markAllNotificationsRead();} finally {setMarkingAll(false);}
             }}
-            leftIcon={<CheckCheck className="w-3.5 h-3.5 text-[var(--ok)]" />}
+            leftIcon={<CheckCheck className="w-3.5 h-3.5 text-[var(--ok)]" aria-hidden="true" />}
           >
             Mark All Read
           </Button>
@@ -260,12 +268,12 @@ export const UpdatesScreen: React.FC = () => {
           <div className="w-12 h-12 rounded-full bg-[var(--ok-soft)] border border-[var(--ok)]/30 flex items-center justify-center text-[var(--ok)] mx-auto">
             <ShieldCheck className="w-6 h-6" aria-hidden="true" />
           </div>
-          <h3
+          <h2
             className="text-base font-bold text-[var(--ink)]"
             style={{ fontFamily: 'var(--display)' }}
           >
             {activeFilter !== 'all' ? 'No updates match this filter' : showHistory ? 'No read updates yet' : 'You’re all caught up'}
-          </h3>
+          </h2>
           {activeFilter === 'all' && <p className="text-xs text-[var(--ink-3)] max-w-sm mx-auto">
             {showHistory ? 'Updates you mark as read will appear here.' : 'New updates will appear in your inbox.'}
           </p>}
@@ -334,12 +342,12 @@ export const UpdatesScreen: React.FC = () => {
                   </time>
                 </div>
 
-                <h3
+                <h2
                   className="notif-title text-sm sm:text-base text-[var(--ink)] tracking-tight mb-1"
                   style={{ fontFamily: 'var(--display)' }}
                 >
                   {notif.title}
-                </h3>
+                </h2>
                 <p className="notif-body mb-3">
                   {notif.body}
                 </p>

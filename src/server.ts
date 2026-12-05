@@ -258,7 +258,14 @@ app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
       const isLocalDev = process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'production' &&
         (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1') &&
         (requestHostname === 'localhost' || requestHostname === '127.0.0.1');
-      if ((originUrl.host !== host && !isLocalDev) || originUrl.protocol !== `${req.protocol}:`) {
+      const forwardedProto = process.env.TRUST_PROXY !== '0'
+        ? req.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+        : undefined;
+      const effectiveProtocol =
+        req.protocol === 'https' || (forwardedProto === 'https' && originUrl.protocol === 'https:')
+          ? 'https:'
+          : `${req.protocol}:`;
+      if ((originUrl.host !== host && !isLocalDev) || originUrl.protocol !== effectiveProtocol) {
         return res.status(403).json({ success: false, error: 'CROSS_ORIGIN_DENIED' });
       }
     } catch {

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../components/Button.js';
 import { DiffViewer } from '../components/DiffViewer.js';
+import { formatIstDateTime, safeHref } from '../format.js';
 
 type NotificationFilter = 'all' | 'rescheduled' | 'seating' | 'deadline' | 'system';
 
@@ -260,10 +261,7 @@ export const UpdatesScreen: React.FC = () => {
                   </div>
 
                   <time className="notif-time" dateTime={notif.createdAt}>
-                    {new Date(notif.createdAt).toLocaleString('en-IN', {
-                      dateStyle: 'medium', timeStyle: 'short', timeZone:'Asia/Kolkata',
-                    })}{' '}
-                    IST
+                    {formatIstDateTime(notif.createdAt)}
                   </time>
                 </div>
 
@@ -292,8 +290,8 @@ export const UpdatesScreen: React.FC = () => {
 
                 <div className="notif-foot flex flex-wrap items-center gap-2">
                   {isUnread && <Button size="sm" variant="outline" onClick={()=>markNotificationRead(notif.id)}>Mark read</Button>}
-                  {portalLink ? (
-                    <a href={portalLink} target="_blank" rel="noreferrer" className="workspace-text-link"
+                  {safeHref(portalLink) ? (
+                    <a href={safeHref(portalLink)} target="_blank" rel="noopener noreferrer" className="workspace-text-link"
                       onClick={() => { if (isUnread) void markNotificationRead(notif.id); }}>
                       {linkedEvent?.origin === 'lms' ? 'Open assignment' : 'Open quiz'}
                     </a>

@@ -16,7 +16,7 @@ export default {
     const sourceOrigin = request.headers.get('origin');
     if (isApi && ((sourceOrigin && sourceOrigin !== publicUrl.origin) ||
       request.headers.get('sec-fetch-site') === 'cross-site')) {
-      return apiFailure(403, 'CROSS_ORIGIN_DENIED', 'The request must come from CATalystCC.');
+      return apiFailure(403, 'CROSS_ORIGIN_DENIED', 'The request must come from CATlas.');
     }
 
     const upstreamUrl = new URL(productionOrigin);
@@ -44,8 +44,8 @@ export default {
         ...(isApi ? {cache: 'no-store'} : {}),
       });
     } catch {
-      if (isApi) return apiFailure(502, 'UPSTREAM_RESPONSE_UNEXPECTED', 'CATalystCC could not reach its server. Please try again.');
-      return new Response('CATalystCC is temporarily unavailable. Please try again.', {
+      if (isApi) return apiFailure(502, 'UPSTREAM_RESPONSE_UNEXPECTED', 'CATlas could not reach its server. Please try again.');
+      return new Response('CATlas is temporarily unavailable. Please try again.', {
         status: 502, headers: {'Cache-Control': 'no-store'},
       });
     }
@@ -55,14 +55,14 @@ export default {
       const blocked = status === 401 || status === 403 || status === 429 || response.headers.get('cf-mitigated') === 'challenge';
       return apiFailure(blocked && status === 502 ? 403 : status,
         blocked ? 'UPSTREAM_ACCESS_RESTRICTED' : 'UPSTREAM_RESPONSE_UNEXPECTED',
-        blocked ? 'The server could not accept this request. Please try again later.' : 'CATalystCC received an unexpected server response. Please try again.');
+        blocked ? 'The server could not accept this request. Please try again later.' : 'CATlas received an unexpected server response. Please try again.');
     }
     const location = response.headers.get('location');
     if (response.status < 300 || response.status >= 400 || !location) return response;
 
     const redirect = new URL(location, upstreamUrl);
     if (redirect.origin !== productionOrigin) {
-      return new Response('Unexpected redirect from CATalystCC.', {
+      return new Response('Unexpected redirect from CATlas.', {
         status: 502, headers: {'Cache-Control': 'no-store'},
       });
     }

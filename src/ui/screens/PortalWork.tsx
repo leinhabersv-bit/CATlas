@@ -1,6 +1,7 @@
 import React from 'react';
-import {ArrowUpRight, BookOpen, GraduationCap} from 'lucide-react';
+import {ArrowUpRight, BookOpen, CheckCircle2, GraduationCap} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
+import {safeHref} from '../format.js';
 import {ExamTicketCard} from '../components/ExamTicketCard.js';
 
 export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compact?:boolean}) {
@@ -13,7 +14,14 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
   const statusMessage=report?.lastErrorMessage || ((!report?.isConfigured && (vtopStatus==='auth_required' || vtopStatus==='unconfigured')) ? 'Reconnect through VTOP to obtain a new portal session. Previously retrieved work is retained.' : undefined);
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)
-    .sort((a,b)=>(a.dueAt || a.startsOn || '').localeCompare(b.dueAt || b.startsOn || ''));
+    .sort((a,b)=>{
+      const aDate=a.dueAt || a.startsOn;
+      const bDate=b.dueAt || b.startsOn;
+      if (!aDate && !bDate) return 0;
+      if (!aDate) return 1;
+      if (!bDate) return -1;
+      return aDate.localeCompare(bDate);
+    });
   const finished=assessments.filter(event=>event.status==='completed'||event.status==='cancelled');
   const open=assessments.filter(event=>!finished.includes(event));
   const overdue=open.filter(event=>!!event.dueAt && Date.parse(event.dueAt)<Date.now());
@@ -39,8 +47,9 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
     {report?.status==='live_synced' && report.courseAvailability==='empty' && <p className="workspace-note" role="status">No courses are currently enrolled in {isLms?'LMS':'VITOL'}.</p>}
     {assessments.some(event=>event.semesterVerification==='unverified') && <p className="workspace-note">Some records are from your personal portal calendar and still need semester verification.</p>}
     {statusMessage && <p className="workspace-note" role="status">{statusMessage}</p>}
-    {peacefulAssignments && <div className="workspace-panel flex flex-col items-center gap-1 text-center">
-      <h2 className="font-semibold">No pending assignments.</h2>
+    {peacefulAssignments && <div className="workspace-panel catlas-peaceful-empty">
+      <span className="catlas-peaceful-icon" aria-hidden="true"><CheckCircle2 size={24}/></span>
+      <h2 className="font-semibold">All caught up — no pending assignments</h2>
       <p className="text-sm text-[var(--text-muted)]">Enjoy the calm while it lasts.</p>
     </div>}
     {visible.length ? <div className="space-y-3">
@@ -55,13 +64,20 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
     {!!courses?.length && <details className="workspace-panel">
       <summary className="workspace-disclosure">Connected courses · {courses.length}</summary>
       <ul className={compact?'workspace-course-list':'workspace-course-list workspace-course-grid'}>
-        {(compact?courses.slice(0,2):courses).map(course=><li key={course.url}>
-          <a href={course.url} target="_blank" rel="noreferrer">
-            <span><strong>{course.courseCode}</strong>{course.courseTitle && ` · ${course.courseTitle}`}</span>
-            <ArrowUpRight size={15} aria-hidden="true"/>
-          </a>
-          {course.faculty && <p>{course.faculty}</p>}
-        </li>)}
+        {(compact?courses.slice(0,2):courses).map(course=>{
+          const safeUrl=safeHref(course.url);
+          return <li key={course.url}>
+            {safeUrl ? (
+              <a href={safeUrl} target="_blank" rel="noopener noreferrer">
+                <span><strong>{course.courseCode}</strong>{course.courseTitle && ` · ${course.courseTitle}`}</span>
+                <ArrowUpRight size={15} aria-hidden="true"/>
+              </a>
+            ) : (
+              <span><strong>{course.courseCode}</strong>{course.courseTitle && ` · ${course.courseTitle}`}</span>
+            )}
+            {course.faculty && <p>{course.faculty}</p>}
+          </li>;
+        })}
       </ul>
     </details>}
   </section>;

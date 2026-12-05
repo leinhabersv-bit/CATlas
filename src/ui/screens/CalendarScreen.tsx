@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useApp } from '../context/AppContext.js';
+import { safeHref } from '../format.js';
 import { getSourceColor } from '../components/ExamTicketCard.js';
 import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
@@ -112,12 +113,14 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
 
   const renderEvents = (items: CalendarItem[]) => (
     <ul className="planner-event-list">
-      {items.map(event => (
+      {items.map(event => {
+        const link = safeHref(event.link);
+        return (
         <li key={event.id} className="planner-event" data-event-id={event.id} data-past={event.past || undefined}>
           <i style={{background:getSourceColor(event.origin)}} aria-hidden="true"/>
           <div className="min-w-0">
-            <strong>{event.link && !isOffline ? <a className="workspace-text-link" href={event.link} target="_blank" rel="noreferrer">{event.title}</a> : event.title}</strong>
-            <p className="calendar-event-meta">{event.label}{event.time ? ' · ' + event.time + ' IST' : ''}{event.past ? ' · Past exam' : ''}</p>
+            <strong>{link && !isOffline ? <a className="workspace-text-link" href={link} target="_blank" rel="noopener noreferrer">{event.title}</a> : event.title}</strong>
+            <p className="calendar-event-meta">{event.label}{event.time ? ' · ' + event.time + ' IST' : ''}{event.past ? (event.origin === 'vtop' ? ' · Past exam' : ' · Past') : ''}</p>
             {event.notes && <p className="calendar-event-note">{event.notes}</p>}
           </div>
           {event.origin === 'vtop' && (
@@ -139,7 +142,8 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
             }}>Remove</button>
           </div>}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 

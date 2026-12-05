@@ -103,3 +103,15 @@ html.dark {--action:#b8b0ff;--action-hover:#d1cbff;--action-ink:#211a4e;--hero-s
  .workspace-content .classroom-tips {padding:14px;}
 }
 @media(max-width:360px){.classroom-entry-actions {grid-template-columns:minmax(0,1fr);}}
+
+/* Tactile polish, clean empty states & error recovery */
+.workspace-shortcut,.catlas-outline,.catlas-next button,.workspace .event-card,.catlas-agenda-row {transition:border-color .16s ease,background-color .16s ease,transform .16s ease,box-shadow .16s ease;}
+.workspace-shortcut:hover {border-color:var(--brand);transform:translateY(-1px);box-shadow:0 6px 18px -10px color-mix(in srgb,var(--brand) 45%,transparent);}
+.catlas-next button:hover {background:#fff;transform:translateY(-1px);}
+.catlas-peaceful-empty {display:flex;flex-direction:column;align-items:center;gap:8px;padding:32px 24px;text-align:center;}
+.catlas-peaceful-icon {width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--ok-soft);color:var(--ok);margin-bottom:4px;}
+.catlas-error-boundary {min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);}
+.catlas-error-card {width:min(100%,460px);display:grid;gap:14px;padding:28px;border-radius:16px;border:1px solid var(--line);background:var(--surface);}
+.catlas-error-card h1 {font-size:1.5rem;font-weight:750;letter-spacing:-.035em;margin:0;}
+.catlas-error-actions {display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;}
+.catlas-error-actions .workspace-primary-button {min-height:44px;padding:10px 16px;border-radius:9px;font-weight:600;cursor:pointer;}

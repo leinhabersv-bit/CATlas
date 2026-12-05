@@ -47,6 +47,7 @@ export function App() {
     try {return localStorage.getItem(INTRO_SEEN_KEY)!=='1' && sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';} catch {return false;}
   });
   const [mobileMore,setMobileMore]=useState(false);
+  const mobileNavRef=useRef<HTMLElement>(null);
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
   const [blockedLoginTarget,setBlockedLoginTarget]=useState<'vtop'|'all'|null>(null);
   const showLogin=loginTarget!==null;
@@ -69,6 +70,23 @@ export function App() {
   },[feedbackMessage,clearFeedback]);
   const [startupComplete,setStartupComplete]=useState(false);
   useEffect(()=>{if(!isLoading) setStartupComplete(true);},[isLoading]);
+  useEffect(()=>{
+    if (!mobileMore) return;
+    const onKeyDown=(event:KeyboardEvent)=>{ if (event.key==='Escape') setMobileMore(false); };
+    const onPointerDown=(event:PointerEvent)=>{
+      if (mobileNavRef.current && !mobileNavRef.current.contains(event.target as Node)) setMobileMore(false);
+    };
+    document.addEventListener('keydown',onKeyDown);
+    document.addEventListener('pointerdown',onPointerDown);
+    return ()=>{
+      document.removeEventListener('keydown',onKeyDown);
+      document.removeEventListener('pointerdown',onPointerDown);
+    };
+  },[mobileMore]);
+  useEffect(()=>{
+    setMobileMore(false);
+    if (typeof window.scrollTo === 'function') window.scrollTo({top:0});
+  },[activeScreen]);
   const appInstall=useAppInstall();
   const installButton=appInstall.installed ? null : (
     <Button type="button" variant="outline" onClick={() => void appInstall.install()} leftIcon={<Download size={16} aria-hidden="true"/>}>
@@ -230,14 +248,17 @@ export function App() {
     </div>
     {activeTutorial && tutorialStep!==null &&
       <AppTutorial step={tutorialStep} onStep={setTutorialStep} onClose={closeTutorial} onHelp={openHelp}/>}
-    {showWorkspace && <nav className="workspace-mobile workspace-mobile-bar" aria-label="Mobile navigation">
+    {showWorkspace && <nav ref={mobileNavRef} className="workspace-mobile workspace-mobile-bar" aria-label="Mobile navigation">
       {mobileMore && <div className="workspace-mobile-more" role="group" aria-label="More pages">
         {academic.filter(item=>item.id==='assignments'||item.id==='quizzes').map(navLink)}
         {tools.map(navLink)}
       </div>}
       <div className="workspace-mobile-primary" role="group" aria-label="Academics">
         {academic.filter(item=>item.id==='dashboard'||item.id==='exams'||item.id==='calendar'||item.id==='rooms').map(navLink)}
-        <button type="button" className="workspace-nav-item" aria-expanded={mobileMore} onClick={()=>setMobileMore(!mobileMore)}><Settings size={18}/><span>More</span></button>
+        <button type="button" className="workspace-nav-item" aria-expanded={mobileMore} onClick={()=>setMobileMore(!mobileMore)}>
+          <Settings size={18} aria-hidden="true"/><span>More</span>
+          {unread>0 && !mobileMore && <span className="workspace-unread" aria-label={`${unread} unread`}>{unread}</span>}
+        </button>
       </div>
     </nav>}
   </div>;

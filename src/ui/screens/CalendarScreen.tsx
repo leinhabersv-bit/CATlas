@@ -12,7 +12,7 @@ import { getExamTiming, isVisibleOfficialExam } from '../../domain/examVisibilit
 
 const views = ['Month', 'Week', 'Agenda'] as const;
 const sources = [
-  ['all', 'All sources'], ['vtop', 'VTOP'], ['lms', 'LMS'],
+  ['all', 'All sources'], ['vtop', 'VTOP'], ['academic', 'Academic calendar'], ['lms', 'LMS'],
   ['vitol', 'VITOL'], ['room', 'Classrooms'], ['personal', 'Personal'],
 ] as const;
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -27,14 +27,16 @@ const clockLabel = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kolkata', ho
 const asDate = (key: string) => new Date(key + 'T00:00:00Z');
 const keyOf = (date: Date) => date.toISOString().slice(0,10);
 const classEventLabels = {reminder:'Class reminder', deadline:'Class deadline', project:'Class project', event:'Class event'};
+const academicTypeLabels = {holiday:'Holiday', instructional:'Instructional Day', exam:'Academic Exam', other:'Academic Calendar'} as const;
 
 type CalendarItem = {
   id: string; title: string; origin: string; date: string; time?: string; label: string;
   roomId?: string; link?: string; notes?: string; past?: boolean;
+  academicType?: 'instructional' | 'holiday' | 'exam' | 'other';
 };
 
 export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
-  const { events, rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline, syncInProgress } = useApp();
+  const { events, academicCalendar = [], rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline, syncInProgress } = useApp();
   const examSync = sourceReports.vtop;
   const syncingExams = !isOffline && (syncJob?.source === 'vtop' || syncJob?.source === 'all');
   const needsReconnect = examSync?.status === 'auth_required';
@@ -93,14 +95,23 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   })));
   const ownEvents: CalendarItem[] = personalEvents.map(event => ({...event, origin:'personal',
     label:'Personal', link:event.submissionLink}));
+  const academicEvents: CalendarItem[] = academicCalendar.map(entry => ({
+    id: entry.id,
+    title: entry.title,
+    origin: 'academic',
+    date: entry.date,
+    label: `VTOP Academic Calendar · ${academicTypeLabels[entry.type]}${entry.category && entry.category !== 'General' ? ` (${entry.category})` : ''}`,
+    academicType: entry.type,
+  }));
   const byDate = new Map<string, CalendarItem[]>();
-  const calendarItems = [...classEvents, ...ownEvents, ...officialEvents];
+  const calendarItems = [...officialEvents, ...classEvents, ...ownEvents, ...academicEvents];
   for (const item of calendarItems) {
     if (source !== 'all' && source !== item.origin) continue;
     const items = byDate.get(item.date) ?? [];
     items.push(item);
     byDate.set(item.date, items);
   }
+  const holidayDates = new Set(academicCalendar.filter(e => e.type === 'holiday').map(e => e.date));
   const selectedEvents = byDate.get(selected) ?? [];
   const verifiedEmpty = sourceReports.vtop?.status === 'live_synced' && sourceReports.vtop.itemsDetected === 0;
   let emptyMessage = view === 'Agenda' ? 'No events match this filter.' : 'No events on this date.';
@@ -116,8 +127,8 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
       {items.map(event => {
         const link = safeHref(event.link);
         return (
-        <li key={event.id} className="planner-event" data-event-id={event.id} data-past={event.past || undefined}>
-          <i style={{background:getSourceColor(event.origin)}} aria-hidden="true"/>
+        <li key={event.id} className="planner-event" data-event-id={event.id} data-past={event.past || undefined} data-academic-type={event.academicType}>
+          <i style={{background:event.academicType === 'holiday' ? 'var(--bad)' : event.academicType === 'exam' ? 'var(--warn)' : getSourceColor(event.origin)}} aria-hidden="true"/>
           <div className="min-w-0">
             <strong>{link && !isOffline ? <a className="workspace-text-link" href={link} target="_blank" rel="noopener noreferrer">{event.title}</a> : event.title}</strong>
             <p className="calendar-event-meta">{event.label}{event.time ? ' · ' + event.time + ' IST' : ''}{event.past ? (event.origin === 'vtop' ? ' · Past exam' : ' · Past') : ''}</p>
@@ -189,6 +200,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
             {needsReconnect ? 'VTOP requires a new sign-in.' : 'Latest sync failed.'}
             {events.some(event=>event.origin === 'vtop') && ' Showing saved exams.'}
           </span>}
+          {academicCalendar.length > 0 && <span className="block mt-1 text-xs text-[var(--ink-2)]">Academic calendar synced · {academicCalendar.length} entries</span>}
         </p>
         {!isOffline && !syncJob && !syncInProgress && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
           <button type="button" className="workspace-text-link"
@@ -226,19 +238,21 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
               {cells.map(date => {
                 const key = keyOf(date);
                 const items = byDate.get(key) ?? [];
+                const isHoliday = holidayDates.has(key);
                 return (
                   <button key={key} type="button" className="calendar-day"
-                    aria-label={'Inspect ' + key + (items.length ? ', ' + items.length + (items.length === 1 ? ' event' : ' events') : '')}
+                    aria-label={'Inspect ' + key + (isHoliday ? ', Holiday' : '') + (items.length ? ', ' + items.length + (items.length === 1 ? ' event' : ' events') : '')}
                     aria-current={key === today ? 'date' : undefined} aria-pressed={key === selected}
                     data-outside-month={date.getUTCMonth() + 1 !== month || undefined}
+                    data-holiday={isHoliday || undefined}
                     aria-controls="calendar-date-details" onClick={() => inspectDate(key, items.length > 0)}>
                     <span className="calendar-day-number">{date.getUTCDate()}</span>
                     {items.length > 0 && <span className="calendar-day-count" aria-hidden="true">{items.length > 9 ? '9+' : items.length}</span>}
                     <span className="calendar-markers" aria-hidden="true">
                       {items.slice(0,2).map(event => (
                         <span className="calendar-marker" key={event.id} title={event.title}
-                          data-past={event.past || undefined}>
-                          <i style={{background:getSourceColor(event.origin)}}/>
+                          data-past={event.past || undefined} data-academic-type={event.academicType}>
+                          <i style={{background:event.academicType === 'holiday' ? 'var(--bad)' : event.academicType === 'exam' ? 'var(--warn)' : getSourceColor(event.origin)}}/>
                           <span>{event.title}</span>
                         </span>
                       ))}

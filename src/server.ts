@@ -368,7 +368,9 @@ app.get(['/api/workspace','/api/v1/workspace'], handleAsync(async (req: Request,
   res.json({
     user:{...session.user,vtopConnected:statusReports.vtop.isConfigured},
     expiresAt,
-    events, statusReports, health:personalHealth(session,data,statusReports),
+    events,
+    academicCalendar:session.connectors?.vtop.getAcademicCalendar() ?? [],
+    statusReports, health:personalHealth(session,data,statusReports),
     changes:data.getAllFieldChanges().filter(change=>visibleIds.has(change.eventId)),
     notifications:await visibleNotifications(session,data,visibleIds),
     plannerAlertsEnabled:data.plannerAlertsEnabled(session.user.studentId),
@@ -769,6 +771,12 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         continue;
       }
       accept(key,result.normalizedEvents,result.isPartial);
+      if (key === 'vtop') {
+        const vtopSession = connectors.vtop.getSession();
+        if (vtopSession && Date.now() < deadlineAt - 2000) {
+          await connectors.vtop.syncAcademicCalendar(vtopSession, Math.min(8000, Math.max(1000, deadlineAt - Date.now()))).catch(() => {});
+        }
+      }
       successes++;
       if (result.isPartial) failures[key] = 'PARTIAL';
     } catch (error) {

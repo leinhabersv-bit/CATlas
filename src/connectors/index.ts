@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './vtop/vtopTypes.js';
 export * from './vtop/vtopParser.js';
 export * from './vtop/vtopConnector.js';
+export * from './vtop/academicCalendarConnector.js';
 export * from './lms/lmsTypes.js';
 export * from './lms/lmsParser.js';
 export * from './lms/lmsConnector.js';

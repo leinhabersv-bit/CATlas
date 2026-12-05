@@ -60,6 +60,7 @@ export function dateParts(e: { startsOn?: string; dueAt?: string }): {
 
 export function getSourceColor(source?: string): string {
   if (source === 'vtop') return 'var(--vtop)';
+  if (source === 'academic') return 'var(--ok)';
   if (source === 'lms') return 'var(--lms)';
   if (source === 'vitol') return 'var(--vitol)';
   if (source === 'room') return 'var(--room-text, var(--ok))';

@@ -13,12 +13,15 @@ import {
 } from '../types.js';
 import { RawExamItem, EventNormalizer } from '../../adapters/normalizer.js';
 import { VtopParser } from './vtopParser.js';
-import { CanonicalEvent } from '../../domain/types.js';
+import { AcademicCalendarEntry, CanonicalEvent } from '../../domain/types.js';
+import { VtopAcademicCalendarConnector } from './academicCalendarConnector.js';
 import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup } from './vtopAuth.js';
 import {parsePortalAccount,readPortalAccounts,readMicrosoftEmail,PortalCredentialError} from './vtopPortalCredentials.js';
 
 const vtopPages = {
   '/vtop/academics/common/StudentTimeTableChn': 'timetable semester list',
+  '/vtop/academics/common/CalendarPreview': 'academic calendar menu',
+  '/vtop/processViewCalendar': 'academic calendar',
   '/vtop/get/dashboard/current/semester/course/details': 'current semester dashboard',
   '/vtop/examinations/StudExamSchedule': 'exam semester list',
   '/vtop/processViewTimeTable': 'personal timetable',
@@ -69,6 +72,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   private parserDiagnostic: ReturnType<typeof VtopParser.inspectStructure> | undefined;
   private registrations: TimetableRegistration[] = [];
   private timetableVerified = false;
+  private academicCalendar: AcademicCalendarEntry[] = [];
+  private readonly calendarConnector = new VtopAcademicCalendarConnector();
 
   constructor() {}
 
@@ -77,7 +82,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     this.authenticated = authenticated;
     if (!preserveVerifiedTimetable) {
       this.timetableVerified = false; this.registrations = []; this.semesterId = undefined;
-      this.semesters = []; this.preferredSemesterId = undefined;
+      this.semesters = []; this.preferredSemesterId = undefined; this.academicCalendar = [];
     }
     this.authExpired = false;
     this.lastErrorMessage = undefined;
@@ -113,12 +118,14 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
   public exportState() {
     return {session:this.getSession(), report:this.getStatusReport(), registrations:this.registrations,
+      academicCalendar:this.academicCalendar,
       preferredSemesterId:this.preferredSemesterId, authenticated:this.authenticated, verifiedSession:this.verifiedSession, timetableVerified:this.timetableVerified};
   }
 
   public restoreState(state: ReturnType<VtopConnector['exportState']>) {
     this.session = state.session;
     this.registrations = state.registrations ?? [];
+    this.academicCalendar = Array.isArray(state.academicCalendar) ? state.academicCalendar : [];
     this.timetableVerified = state.timetableVerified === true;
     this.preferredSemesterId = state.preferredSemesterId;
     this.verifiedSession = state.verifiedSession;
@@ -139,6 +146,29 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   public getVerifiedTimetable() {
     if (!this.timetableVerified || !this.semesterId || !this.registrations.length) return undefined;
     return { semesterId: this.semesterId, registrations: this.registrations.map(row => ({...row})) };
+  }
+
+  public getAcademicCalendar(): AcademicCalendarEntry[] {
+    return this.academicCalendar.map(entry => ({...entry}));
+  }
+
+  /** Fetch Academics -> Academic Calendar for the automatically selected verified semester. */
+  public async syncAcademicCalendar(state: SourceAuthSession, timeoutMs = 8000): Promise<AcademicCalendarEntry[]> {
+    if (!this.semesterId || !state.cookies || !state.authorizedId || !state.csrfToken) return this.academicCalendar;
+    const entries = await this.calendarConnector.fetchSemesterCalendar(
+      (path, body, reqTimeout) => this.retryMenuOn404(path, state, body, reqTimeout),
+      {
+        semesterId: this.semesterId,
+        authorizedId: state.authorizedId,
+        csrfToken: state.csrfToken,
+        timeoutMs,
+        deadlineAt: this.deadlineAt,
+      }
+    );
+    if (entries.length > 0 && this.session === state) {
+      this.academicCalendar = entries;
+    }
+    return this.academicCalendar;
   }
 
   private requestTimeout(timeoutMs: number) {

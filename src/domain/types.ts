@@ -5,6 +5,18 @@
 
 export type EventOrigin = 'vtop' | 'lms' | 'vitol' | 'room';
 
+export type AcademicCalendarEventType = 'instructional' | 'holiday' | 'exam' | 'other';
+
+export interface AcademicCalendarEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  type: AcademicCalendarEventType;
+  category: string;
+  color?: string;
+  semesterId: string;
+}
+
 export type EventKind =
   | 'cat'
   | 'fat'

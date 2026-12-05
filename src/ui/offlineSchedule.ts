@@ -1,10 +1,11 @@
-import type {AppUser, CanonicalEvent, SourceHealth, SourceStatusReport} from './types.js';
+import type {AcademicCalendarEntry, AppUser, CanonicalEvent, SourceHealth, SourceStatusReport} from './types.js';
 
 export const offlineScheduleKey = 'catalyst-offline-schedule-v1';
 
 interface SavedSchedule {
   user: AppUser;
   events: CanonicalEvent[];
+  academicCalendar?: AcademicCalendarEntry[];
   health: Record<string, SourceHealth>;
   statusReports: Record<string, SourceStatusReport>;
   expiresAt: number;
@@ -19,10 +20,10 @@ export function readOfflineSchedule(): SavedSchedule | undefined {
   } catch { /* Storage can be unavailable. */ }
 }
 
-export function saveOfflineSchedule({user, events, health, statusReports, expiresAt}: SavedSchedule) {
+export function saveOfflineSchedule({user, events, academicCalendar, health, statusReports, expiresAt}: SavedSchedule) {
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
   try {
-    localStorage.setItem(offlineScheduleKey, JSON.stringify({user, events, health, statusReports, expiresAt}));
+    localStorage.setItem(offlineScheduleKey, JSON.stringify({user, events, academicCalendar: Array.isArray(academicCalendar) ? academicCalendar : [], health, statusReports, expiresAt}));
   } catch { /* The online schedule remains usable if the browser cannot save it. */ }
 }
 

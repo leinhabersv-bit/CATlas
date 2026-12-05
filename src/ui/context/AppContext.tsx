@@ -3,6 +3,7 @@ import {readPageRoute} from '../../pageRoute.js';
 import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, saveOfflineSchedule} from '../offlineSchedule.js';
 import {currentExamSubscription} from '../components/ExamPushSettings.js';
 import { 
+  AcademicCalendarEntry,
   CanonicalEvent, 
   EventFieldChange, 
   NotificationRecord, 
@@ -39,6 +40,7 @@ interface AppContextType {
   
   // Real API state
   events: CanonicalEvent[];
+  academicCalendar: AcademicCalendarEntry[];
   health: Record<string, SourceHealth>;
   sourceReports: Record<string, SourceStatusReport>;
   changes: EventFieldChange[];
@@ -90,6 +92,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   
   const [events, setEvents] = useState<CanonicalEvent[]>([]);
+  const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarEntry[]>([]);
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
   const [sourceReports, setSourceReports] = useState<Record<string, SourceStatusReport>>({});
   const [changes, setChanges] = useState<EventFieldChange[]>([]);
@@ -166,7 +169,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearOfflineSchedule();
     setWorkspaceExpiry(undefined);
     setCurrentUser(null); setIsAuthenticated(false);
-    setEvents([]); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
+    setEvents([]); setAcademicCalendar([]); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
     syncLock.current=false; setSyncInProgress(false);
@@ -206,6 +209,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setWorkspaceExpiry(Number.isFinite(data.expiresAt) ? data.expiresAt : undefined);
       saveOfflineSchedule(data);
       setEvents(data.events);
+      setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
       setChanges(data.changes);
       setNotifications(data.notifications);
       setPlannerAlertsEnabled(data.plannerAlertsEnabled === true);
@@ -223,6 +227,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(saved.user);
       setIsAuthenticated(true);
       setEvents(saved.events);
+      setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
       setHealth(saved.health);
       setSourceReports(saved.statusReports);
     } finally {
@@ -688,6 +693,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchVtopCaptcha,
         loginVtop,
         events,
+        academicCalendar,
         health,
         sourceReports,
         changes,

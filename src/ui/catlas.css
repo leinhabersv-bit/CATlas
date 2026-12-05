@@ -463,6 +463,17 @@ html.dark {
 .calendar-day {
   transition: background-color .14s ease, box-shadow .14s ease;
 }
+.calendar-day[data-holiday=true]:not([aria-pressed=true]) {
+  background: color-mix(in srgb, var(--bad-soft) 45%, var(--surface));
+}
+.calendar-marker[data-academic-type=holiday] {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.calendar-marker[data-academic-type=exam] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
 .sync-option, .classroom-group-link {
   transition: border-color .16s ease, background-color .16s ease, transform .16s var(--ease-spring), box-shadow .16s ease;
 }

@@ -27,7 +27,10 @@ const clockLabel = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kolkata', ho
 const asDate = (key: string) => new Date(key + 'T00:00:00Z');
 const keyOf = (date: Date) => date.toISOString().slice(0,10);
 const classEventLabels = {reminder:'Class reminder', deadline:'Class deadline', project:'Class project', event:'Class event'};
-const academicTypeLabels = {holiday:'Holiday', instructional:'Instructional Day', exam:'Academic Exam', other:'Academic Calendar'} as const;
+const academicTypeLabels = {holiday:'Holiday', instructional:'Instructional Day', exam:'Exam', other:'Academic Event'} as const;
+const dayBadgeShort = {holiday:'Hol', instructional:'Inst', exam:'Exam', other:'Event'} as const;
+const dayBadgeFull = {holiday:'Holiday', instructional:'Instructional', exam:'Exam', other:'Event'} as const;
+type DayType = 'holiday' | 'exam' | 'instructional' | 'other';
 
 type CalendarItem = {
   id: string; title: string; origin: string; date: string; time?: string; label: string;
@@ -137,6 +140,19 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     byDate.set(item.date, items);
   }
   const holidayDates = new Set(displayedAcademicEntries.filter(e => e.type === 'holiday').map(e => e.date));
+  const dayTypeByDate = new Map<string, DayType>();
+  const rankDayType = (next: DayType, prev?: DayType): DayType => {
+    const order: Record<DayType, number> = { holiday: 4, exam: 3, other: 2, instructional: 1 };
+    return !prev || order[next] > order[prev] ? next : prev;
+  };
+  for (const entry of displayedAcademicEntries) {
+    dayTypeByDate.set(entry.date, rankDayType(entry.type, dayTypeByDate.get(entry.date)));
+  }
+  for (const exam of officialEvents) {
+    if (exam.origin === 'vtop') {
+      dayTypeByDate.set(exam.date, rankDayType('exam', dayTypeByDate.get(exam.date)));
+    }
+  }
   const selectedEvents = byDate.get(selected) ?? [];
   const verifiedEmpty = sourceReports.vtop?.status === 'live_synced' && sourceReports.vtop.itemsDetected === 0;
   let emptyMessage = view === 'Agenda' ? 'No events match this filter.' : 'No events on this date.';
@@ -155,7 +171,10 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
         <li key={event.id} className="planner-event" data-event-id={event.id} data-past={event.past || undefined} data-academic-type={event.academicType}>
           <i style={{background:event.academicType === 'holiday' ? 'var(--bad)' : event.academicType === 'exam' ? 'var(--warn)' : getSourceColor(event.origin)}} aria-hidden="true"/>
           <div className="min-w-0">
-            <strong>{link && !isOffline ? <a className="workspace-text-link" href={link} target="_blank" rel="noopener noreferrer">{event.title}</a> : event.title}</strong>
+            <div className="catlas-event-title-row">
+              <strong>{link && !isOffline ? <a className="workspace-text-link" href={link} target="_blank" rel="noopener noreferrer">{event.title}</a> : event.title}</strong>
+              {event.academicType && <span className="catlas-day-pill" data-day-type={event.academicType}>{academicTypeLabels[event.academicType]}</span>}
+            </div>
             <p className="calendar-event-meta">{event.label}{event.time ? ' · ' + event.time + ' IST' : ''}{event.past ? (event.origin === 'vtop' ? ' · Past exam' : ' · Past') : ''}</p>
             {event.notes && <p className="calendar-event-note">{event.notes}</p>}
           </div>
@@ -282,6 +301,15 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
         </div>
       )}
 
+      {view !== 'Agenda' && (
+        <div className="catlas-acal-legend" aria-label="Calendar day color legend">
+          <span className="catlas-legend-item" data-day-type="holiday"><i aria-hidden="true"/>Holiday</span>
+          <span className="catlas-legend-item" data-day-type="exam"><i aria-hidden="true"/>Exam</span>
+          <span className="catlas-legend-item" data-day-type="instructional"><i aria-hidden="true"/>Instructional Day</span>
+          <span className="catlas-legend-item" data-day-type="other"><i aria-hidden="true"/>Academic Event</span>
+        </div>
+      )}
+
       {view === 'Agenda' ? (
         <div className="calendar-agenda">
           {byDate.size === 0 && <p className="workspace-note">{emptyMessage}</p>}
@@ -303,24 +331,36 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
                 const key = keyOf(date);
                 const items = byDate.get(key) ?? [];
                 const isHoliday = holidayDates.has(key);
+                const dayType = dayTypeByDate.get(key);
+                const nonRedundantMarkers = items.filter(ev => !(ev.origin === 'academic' && ev.academicType === 'instructional'));
                 return (
                   <button key={key} type="button" className="calendar-day"
-                    aria-label={'Inspect ' + key + (isHoliday ? ', Holiday' : '') + (items.length ? ', ' + items.length + (items.length === 1 ? ' event' : ' events') : '')}
+                    aria-label={'Inspect ' + key + (items.length ? ', ' + items.length + (items.length === 1 ? ' event' : ' events') : '')}
+                    title={dayType ? dayBadgeFull[dayType] : undefined}
                     aria-current={key === today ? 'date' : undefined} aria-pressed={key === selected}
                     data-outside-month={date.getUTCMonth() + 1 !== month || undefined}
                     data-holiday={isHoliday || undefined}
+                    data-day-type={dayType}
                     aria-controls="calendar-date-details" onClick={() => inspectDate(key, items.length > 0)}>
-                    <span className="calendar-day-number">{date.getUTCDate()}</span>
-                    {items.length > 0 && <span className="calendar-day-count" aria-hidden="true">{items.length > 9 ? '9+' : items.length}</span>}
+                    <span className="calendar-day-top">
+                      <span className="calendar-day-number">{date.getUTCDate()}</span>
+                      {items.length > 0 && <span className="calendar-day-count" aria-hidden="true">{items.length > 9 ? '9+' : items.length}</span>}
+                    </span>
+                    {dayType && (
+                      <span className="calendar-day-badge" data-day-type={dayType} aria-hidden="true">
+                        <span className="calendar-day-badge-full">{dayBadgeFull[dayType]}</span>
+                        <span className="calendar-day-badge-short">{dayBadgeShort[dayType]}</span>
+                      </span>
+                    )}
                     <span className="calendar-markers" aria-hidden="true">
-                      {items.slice(0,2).map(event => (
+                      {nonRedundantMarkers.slice(0,2).map(event => (
                         <span className="calendar-marker" key={event.id} title={event.title}
                           data-past={event.past || undefined} data-academic-type={event.academicType}>
                           <i style={{background:event.academicType === 'holiday' ? 'var(--bad)' : event.academicType === 'exam' ? 'var(--warn)' : getSourceColor(event.origin)}}/>
                           <span>{event.title}</span>
                         </span>
                       ))}
-                      {items.length > 2 && <span className="calendar-more">{'+' + (items.length - 2)}</span>}
+                      {nonRedundantMarkers.length > 2 && <span className="calendar-more">{'+' + (nonRedundantMarkers.length - 2)}</span>}
                     </span>
                   </button>
                 );

@@ -436,8 +436,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           data?.error === 'UPSTREAM_RESPONSE_UNEXPECTED')) continue;
         return {
           success: false,
-          interactiveChallenge: data?.error === 'VTOP_INTERACTIVE_CHALLENGE' || res.headers?.get('cf-mitigated') === 'challenge',
-          error: typeof data?.message === 'string' ? data.message : failure,
+          interactiveChallenge: data?.error === 'VTOP_INTERACTIVE_CHALLENGE',
+          error: res.headers?.get('cf-mitigated') === 'challenge' ? 'CATlas could not reach the sign-in service. Try again later.' : typeof data?.message === 'string' ? data.message : failure,
         };
       }
     } catch {

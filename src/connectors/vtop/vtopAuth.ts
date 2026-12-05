@@ -1,3 +1,4 @@
+import {retryAfterAt} from '../retryAfter.js';
 import https from 'node:https';
 import tls from 'node:tls';
 import crypto from 'node:crypto';
@@ -283,6 +284,15 @@ export function extractAuthorizedIDX(html: string): string | null {
 /**
  * Step A: Initializes VTOP session, requests live CAPTCHA image, and caches ephemeral session.
  */
+export class VtopLoginRateLimit extends Error {
+  constructor(readonly retryAt:number) { super('VTOP_RATE_LIMITED'); }
+}
+
+function checkLoginAccess(response:Awaited<ReturnType<typeof makeHttpsRequest>>) {
+  if (response.statusCode === 429) throw new VtopLoginRateLimit(retryAfterAt(response.headers['retry-after']));
+  if (response.statusCode === 401 || response.statusCode === 403) throw new Error('VTOP_ACCESS_RESTRICTED');
+}
+
 type CaptchaStore = (id:string,state:VtopSessionState,expiresAt:number)=>Promise<void>;
 export async function initVtopSession(store?: CaptchaStore): Promise<VtopInitResult> {
   return initVtopSessionAttempt(1, store);
@@ -301,7 +311,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
     r1 = await makeHttpsRequest(initialUrl.href, {headers:{Cookie:cookies.join('; ')}});
     cookies = mergeCookies(cookies, r1.headers['set-cookie']);
   }
-  if ([401,403,429].includes(r1.statusCode)) throw new Error('VTOP_ACCESS_RESTRICTED');
+  checkLoginAccess(r1);
   if (r1.statusCode !== 200) throw new Error('VTOP_INITIAL_LOGIN_REJECTED');
 
   const csrf = extractCsrf(r1.body);
@@ -327,6 +337,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
     },
     postData
   );
+  checkLoginAccess(r2);
   cookies = mergeCookies(cookies, r2.headers['set-cookie']);
 
   // 3. Follow redirect loop (302 -> /vtop/init/page -> 302 -> /vtop/login)
@@ -353,7 +364,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
     nextUrl = pageWithCaptcha.headers.location ? String(pageWithCaptcha.headers.location) : undefined;
   }
 
-  if ([401,403,429].includes(pageWithCaptcha.statusCode)) throw new Error('VTOP_ACCESS_RESTRICTED');
+  checkLoginAccess(pageWithCaptcha);
   if (nextUrl || pageWithCaptcha.statusCode !== 200) throw new Error('VTOP_LOGIN_PAGE_REJECTED');
   const studentForm = studentLoginForm(pageWithCaptcha.body);
   if (!studentForm) throw new Error('VTOP_STUDENT_FORM_UNRECOGNIZED');

@@ -344,14 +344,14 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       const official=await screen.findByRole('link',{name:'Open official VTOP',exact:true});
       expect(official.getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
-      expect(screen.getByText('VTOP asked for an extra security check. Your sign-in and sync are paused.')).toBeDefined();
+      expect(screen.getByText('VTOP requested an extra security check for this sign-in attempt.')).toBeDefined();
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.queryByLabelText('Password')).toBeNull();
       expect(fetchCaptcha).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole('button',{name:'Try again'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
       expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
-      expect(screen.queryByText(/VTOP asked for an extra security check/)).toBeNull();
+      expect(screen.queryByText(/VTOP requested an extra security check/)).toBeNull();
     } finally {
       window.history.replaceState(null,'','/');
     }
@@ -718,7 +718,7 @@ describe('React authentication state',()=>{
     }));
     const onChallenge=vi.fn();
     render(<AppProvider><VtopConnectModal isOpen onChallenge={onChallenge} onClose={()=>{}}/></AppProvider>);
-    if (challenge) await waitFor(()=>expect(onChallenge).toHaveBeenCalledOnce());
+    if (challenge) {await screen.findByText('CATlas could not reach the sign-in service. Try again later.');expect(onChallenge).not.toHaveBeenCalled();}
     else await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     expect(calls).toBe(attempts);
     expect(screen.queryByText(/Unexpected token|DOCTYPE/)).toBeNull();

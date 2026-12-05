@@ -273,6 +273,20 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(connector.getVerifiedTimetable()?.semesterId).toBe('CH20262701');
   });
 
+  it('recovers the saved semester through the personal endpoints after inconclusive menu verification',async()=>{
+    const c=new VtopConnector();
+    c.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
+    const semester='CH20262701';
+    const state=c.exportState();
+    c.restoreState({...state,timetableVerified:true,registrations:[{classId:'OLD',courseCode:'TEST1001'}],report:{...state.report,semesterId:semester}});
+    const requests=upstream([{status:404},{status:404},{status:404},
+      {body:'<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>'},
+      {body:table(row())}]);
+    const result=await c.sync({studentId:'SYNTHETIC'});
+    expect(result).toMatchObject({success:true,isPartial:true,normalizedEvents:[{classId:'CH0001',semesterId:semester}]});
+    expect(requests.slice(-2).map(r=>r.options.path)).toEqual(['/vtop/processViewTimeTable','/vtop/examinations/doSearchExamScheduleForStudent']);
+    expect(c.getStatusReport().lastErrorMessage).toContain('could not confirm the current semester');
+  });
   it('retains the VTOP session when an upstream error page contains expiry text',async()=>{
     upstream([{status:503,body:'<div>Session expired</div>'}]);
     const connector=new VtopConnector();

@@ -11,7 +11,7 @@ import { LmsConnector } from './connectors/lms/lmsConnector.js';
 import { VitolConnector } from './connectors/vitol/vitolConnector.js';
 import {MoodleError} from './connectors/moodle/moodleClient.js';
 import {PortalCredentialError} from './connectors/vtop/vtopPortalCredentials.js';
-import { initVtopSession, authenticateVtop, sessionMap } from './connectors/vtop/vtopAuth.js';
+import { initVtopSession, authenticateVtop, sessionMap, VtopLoginRateLimit } from './connectors/vtop/vtopAuth.js';
 import { isVisibleOfficialExam } from './domain/examVisibility.js';
 import { plannerAlerts } from './domain/plannerAlerts.js';
 import type { ClassroomSnapshot } from './domain/classrooms.js';
@@ -518,21 +518,28 @@ app.get(['/api/sources/vtop/captcha','/api/v1/login/challenge'], handleAsync(asy
     });
   } catch (err: unknown) {
     const detail = err instanceof Error ? err.message : '';
+    if (err instanceof VtopLoginRateLimit) {
+      const seconds = Math.max(1,Math.ceil((err.retryAt-Date.now())/1000));
+      return res.set({'Cache-Control':'no-store','Retry-After':String(seconds)}).status(429).json({
+        success:false,error:'VTOP_RATE_LIMITED',message:`VTOP is limiting sign-in requests. Try again in ${Math.ceil(seconds/60)} minutes.`,
+      });
+    }
     const known = ['VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED','VTOP_ACCESS_RESTRICTED','VTOP_INITIAL_LOGIN_REJECTED','VTOP_INITIAL_CSRF_MISSING','VTOP_LOGIN_PAGE_REJECTED','VTOP_STUDENT_FORM_UNRECOGNIZED','VTOP_STUDENT_FORM_ACTION_REJECTED','VTOP_STUDENT_FORM_CSRF_MISSING','VTOP_CAPTCHA_IMAGE_MISSING','VTOP_CAPTCHA_IMAGE_UNAVAILABLE','VTOP_REDIRECT_REJECTED','VTOP_CHALLENGE_STORAGE_FAILED'];
     const code = known.find(value => detail === value || detail.startsWith(value + ':')) ||
       (/timed out|ETIMEDOUT/i.test(detail) ? 'VTOP_UPSTREAM_TIMEOUT' :
       /certificate|TLS|SSL/i.test(detail) ? 'VTOP_TLS_FAILURE' :
       /ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN/i.test(detail) ? 'VTOP_NETWORK_FAILURE' : 'VTOP_INITIALIZATION_FAILED');
-    const interactive = code === 'VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED' || code === 'VTOP_ACCESS_RESTRICTED';
+    const interactive = code === 'VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED';
     const reason = interactive ? 'VTOP_INTERACTIVE_CHALLENGE' : code;
     if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'vtop_sign_in_failed',
       stage:'captcha',reason:code}));
     res.setHeader('Cache-Control','no-store');
-    res.status(code === 'VTOP_UPSTREAM_TIMEOUT' ? 504 : 502).json({
+    res.status(code === 'VTOP_ACCESS_RESTRICTED' ? 403 : code === 'VTOP_UPSTREAM_TIMEOUT' ? 504 : 502).json({
       success: false,
       error: reason,
       message: interactive
         ? 'Complete the security check on the official VTOP portal.'
+        : code === 'VTOP_ACCESS_RESTRICTED' ? 'VTOP denied the sign-in request. Your saved CATlas data is still available.'
         : code === 'VTOP_CHALLENGE_STORAGE_FAILED'
           ? 'CATlas could not save the login session. Please try again.'
           : code === 'VTOP_UPSTREAM_TIMEOUT' || code === 'VTOP_NETWORK_FAILURE'

@@ -205,10 +205,11 @@ export function App() {
       <main className={showWorkspace?'workspace-content':'workspace-landing'} id="main-content" tabIndex={-1}>
         <UpdateNotice busy={showLogin || !!syncJob || syncInProgress || showIntro}/>
         {blockedLoginTarget && !isOffline && <aside className="workspace-note mb-4" aria-label="VTOP sign-in">
-          <p role="status">VTOP asked for an extra security check. Your sign-in and sync are paused.</p>
+          <p role="status">VTOP requested an extra security check for this sign-in attempt.</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button type="button" size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Try again</Button>
             <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
+            <Button size="sm" variant="ghost" onClick={()=>setBlockedLoginTarget(null)}>Dismiss</Button>
           </div>
         </aside>}
         {isAuthenticated && !isOffline && vtopNeedsSignIn && !blockedLoginTarget && <aside className="workspace-reconnect" role="status">

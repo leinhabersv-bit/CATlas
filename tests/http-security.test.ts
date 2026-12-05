@@ -80,6 +80,18 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     expect((await classroom('planner-b',{type:'join',token:rooms[0].inviteToken})).status).toBe(404);
   });
 
+  it('keeps VTOP access denial and rate limiting distinct from an interactive challenge',async()=>{
+    const init=vi.spyOn(vtopAuth,'initVtopSession');
+    init.mockRejectedValueOnce(new Error('VTOP_ACCESS_RESTRICTED'));
+    const denied=await request('/api/v1/login/challenge');
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({error:'VTOP_ACCESS_RESTRICTED'});
+    init.mockRejectedValueOnce(new vtopAuth.VtopLoginRateLimit(Date.now()+120000));
+    const limited=await request('/api/v1/login/challenge');
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(await limited.json()).toMatchObject({error:'VTOP_RATE_LIMITED'});
+  });
   it('explains an interactive VTOP challenge without exposing the raw error in the sign-in message', async () => {
     vi.spyOn(vtopAuth,'initVtopSession').mockRejectedValue(new Error('VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED: internal details'));
     const response = await request('/api/sources/vtop/captcha');

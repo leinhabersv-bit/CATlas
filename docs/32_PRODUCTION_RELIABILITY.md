@@ -76,3 +76,7 @@ Live university validation needs an authorized student to complete official auth
 | Medium | A missing Moodle dashboard blocked calendar retrieval. A Moodle permission error entered parser fallback, and an old successful credential check could display “connected” alongside a failure. | Verify the same account on the landing page, stop on explicit access denial, and use the current source report for connection status. Covered in the Moodle protocol and Sources screen tests. |
 
 These cases use synthetic university responses. The user's individual production logout requires an attended sync to identify its cause.
+
+The reported dashboard banner also had a separate reproduction. A VTOP sign-in HTTP 403 or 429 produced the same banner as a university interactive challenge. The sign-in handler now distinguishes denied access, rate limiting with Retry-After, and a challenge identified in the student form. A CATlas edge challenge has its own sign-in error. The banner describes only the sign-in attempt and can be dismissed. HTTP and UI tests exercise these distinctions.
+
+When both protected-page checks are inconclusive, a returning student with a previously verified timetable can still refresh that specific semester using the direct UniCC-style timetable and examination operations. Both use the current university session, and fresh personal registrations must match the exam rows. The result is partial until CATlas can verify which semester is current. Genuine sign-in rejection stops the flow.

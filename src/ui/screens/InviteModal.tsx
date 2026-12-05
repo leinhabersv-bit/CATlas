@@ -38,6 +38,6 @@ export function InviteModal() {
       try { await navigator.clipboard.writeText(url); setStatus('Invite link copied.'); }
       catch { setStatus('Select and copy the invite link above.'); }
     }}>Copy link</Button>
-    <p className="workspace-note" role="status">{status}</p>
+    {status && <p className="workspace-note" role="status">{status}</p>}
   </section>;
 }

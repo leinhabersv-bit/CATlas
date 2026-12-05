@@ -1,4 +1,4 @@
-import { EventOrigin, CanonicalEvent, SourceHealth } from '../domain/types.js';
+import { EventOrigin, CanonicalEvent } from '../domain/types.js';
 
 export type ConnectorErrorCode =
   | 'AUTH_EXPIRED'

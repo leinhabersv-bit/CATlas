@@ -124,7 +124,7 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     expect(JSON.stringify(data)).not.toMatch(/privateCookie|privateKey|separate Moodle password|MOODLE_USER/);
     expect(JSON.stringify([...appSessions.values()])).not.toContain('separate Moodle password');
     const saved = repository.getAllEvents('STUDENT_A').filter(e=>e.origin==='lms');
-    expect(saved).toHaveLength(2);
+    expect(saved).toHaveLength(3);
     const {events} = await getEvents();
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({sourceEventId:'lms:moodle:event:101', semesterId:'CH202600001', classId:'CH0001', faculty:'Synthetic Faculty',submissionUrl:assignment.action.url});

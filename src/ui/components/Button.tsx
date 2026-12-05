@@ -33,7 +33,7 @@ export const Button: React.FC<ButtonProps> = ({
     secondary: 'bg-[var(--card-overlay)] hover:bg-[var(--border)] text-[var(--text)] border border-[var(--border)]',
     outline: 'bg-transparent hover:bg-[var(--card-overlay)] text-[var(--text)] border border-[var(--border)] hover:border-[var(--border-subtle)]',
     ghost: 'bg-transparent hover:bg-[var(--card-overlay)] text-[var(--text-muted)] hover:text-[var(--text)]',
-    danger: 'bg-rose-500 hover:bg-rose-600 text-white font-semibold shadow-sm',
+    danger: 'bg-rose-700 hover:bg-rose-800 text-white font-semibold shadow-sm',
   };
 
   return (
@@ -43,7 +43,7 @@ export const Button: React.FC<ButtonProps> = ({
       {...props}
     >
       {isLoading ? (
-        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+        <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
       ) : leftIcon ? (
         <span className="mr-2 inline-flex items-center">{leftIcon}</span>
       ) : null}

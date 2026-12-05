@@ -21,7 +21,7 @@ import type { SharedStorage, SyncJob, SyncSource } from './persistence/sharedSto
 import type { VtopSessionState } from './connectors/vtop/vtopAuth.js';
 import type { CanonicalEvent } from './domain/types.js';
 import { send } from '@vercel/queue';
-import { pushKeys, queueExamPushSweep, queueExamPushTest, scheduleExamPush, validExamSubscription, validPushEndpoint } from './engine/examPush.js';
+import { pushKeys, queueExamPushSweep, queueExamPushTest, runExamPush, scheduleExamPush, validExamSubscription, validPushEndpoint } from './engine/examPush.js';
 import {readPageRoute} from './pageRoute.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -42,10 +42,22 @@ export const vtopConnector = new VtopConnector();
 export const lmsConnector = new LmsConnector();
 export const vitolConnector = new VitolConnector();
 
+function isPayloadTooLarge(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { status?: number; statusCode?: number; type?: string; name?: string };
+  return record.status === 413 || record.statusCode === 413 ||
+    record.type === 'entity.too.large' || record.name === 'PayloadTooLargeError';
+}
+
+const secureCookie = () => (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') ? '; Secure' : '';
+
 const app = express();
-if (process.env.VERCEL === '1') app.set('trust proxy', 1);
+if (process.env.VERCEL === '1' || process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.use(express.json());
 app.use((err: unknown, req: Request, res: Response, next: express.NextFunction) => {
+  if (isPayloadTooLarge(err)) {
+    return res.status(413).json({ success: false, error: 'PAYLOAD_TOO_LARGE', message: 'Request payload is too large.' });
+  }
   if (err instanceof SyntaxError && 'status' in err && (err as { status: number }).status === 400) {
     return res.status(400).json({ success: false, error: 'Malformed JSON payload' });
   }
@@ -241,7 +253,12 @@ app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
   const host = req.get('host');
   if (origin && host) {
     try {
-      if (new URL(origin).host !== host || new URL(origin).protocol !== `${req.protocol}:`) {
+      const originUrl = new URL(origin);
+      const requestHostname = host.split(':')[0];
+      const isLocalDev = process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'production' &&
+        (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1') &&
+        (requestHostname === 'localhost' || requestHostname === '127.0.0.1');
+      if ((originUrl.host !== host && !isLocalDev) || originUrl.protocol !== `${req.protocol}:`) {
         return res.status(403).json({ success: false, error: 'CROSS_ORIGIN_DENIED' });
       }
     } catch {
@@ -300,7 +317,7 @@ const logout = handleAsync(async (req: Request, res: Response) => {
     if (store) await store.removeCaptcha(challenge);
     else sessionMap.delete(challenge);
   }
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const secure = secureCookie();
   res.setHeader('Set-Cookie', [
     `catalyst_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
     `catalyst_login=; Path=/api/sources/vtop; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
@@ -401,7 +418,7 @@ app.post('/api/notifications/read-all', handleAsync(async (req, res) => {
   const mark = (data: AcademicEventRepository) => {
     const plannerIds = plannerInbox(session,data,snapshot).map(item=>item.id);
     data.markPlannerAlertsRead(session.user.studentId,plannerIds);
-    const ids = data.markVisibleNotificationsRead(session.user.studentId,new Set(visibleEvents(session,data).map(event=>event.id)));
+    const ids = data.markAllNotificationsRead(session.user.studentId);
     return [...ids,...plannerIds];
   };
   const ids = store ? await store.mutateRepository(session.user.studentId,mark) : mark(repository);
@@ -438,7 +455,7 @@ app.get('/api/sources/vtop/captcha', handleAsync(async (req: Request, res: Respo
       else sessionMap.delete(previous);
     }
     const initData = await initVtopSession(store?.putCaptcha.bind(store));
-    res.setHeader('Set-Cookie', `catalyst_login=${initData.sessionId}; Path=/api/sources/vtop; HttpOnly; SameSite=Strict; Max-Age=600${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
+    res.setHeader('Set-Cookie', `catalyst_login=${initData.sessionId}; Path=/api/sources/vtop; HttpOnly; SameSite=Strict; Max-Age=600${secureCookie()}`);
     res.json({
       success: true,
       sessionId: initData.sessionId,
@@ -514,7 +531,7 @@ app.post('/api/sources/vtop/login', handleAsync(async (req: Request, res: Respon
     csrfToken: authRes.csrf,
     createdAt: new Date().toISOString(),
   });
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const secure = secureCookie();
   res.setHeader('Set-Cookie', [
     `catalyst_session=${token}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${SESSION_TTL_MS / 1000}`,
     `catalyst_login=; Path=/api/sources/vtop; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
@@ -539,7 +556,7 @@ app.post('/api/sources/vtop/login', handleAsync(async (req: Request, res: Respon
 
   if (syncAll) {
     const result = await performSync(session,'all',undefined,()=>appSessions.get(token)===session,
-      (source,events,partial)=>{detector.processBatch(source,events,partial,false);});
+      (source,events,partial,failed,errorMessage,scope)=>{detector.processBatch(source,events,partial,!!failed,errorMessage,scope);});
     if (!result || appSessions.get(token)!==session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
     const events = visibleEvents(session);
     const statusReports = personalSourceStatus(session,repository,events);
@@ -553,7 +570,12 @@ app.post('/api/sources/vtop/login', handleAsync(async (req: Request, res: Respon
   const syncResult=await connector.sync({studentId});
   if (appSessions.get(token) !== session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   if (syncResult.success) {
-    detector.processBatch('vtop', syncResult.normalizedEvents, syncResult.isPartial, false);
+    detector.processBatch('vtop', syncResult.normalizedEvents, syncResult.isPartial, false, undefined, {
+      ownerUserId: studentId,
+      semesterId: connector.getStatusReport().semesterId,
+    });
+  } else {
+    detector.processBatch('vtop', [], false, true, syncResult.errorMessage);
   }
   const events = visibleEvents(session);
   return res.json({
@@ -580,9 +602,19 @@ const dailyAllowed = () => process.env.CATALYST_ALLOW_DAILY_SYNC === 'true';
 const publicJob = (job: SyncJob) => ({id:job.id, source:job.source, status:job.status, message:job.message});
 const connectToSync = 'Sign in to VTOP to sync your sources. Saved exams are still available.';
 
+export class SyncWorkerBusyError extends Error {
+  constructor() {
+    super('Sync worker is busy.');
+    this.name = 'SyncWorkerBusyError';
+  }
+}
+
 function syncFailureMessage(session:AppSession, result:{successes:number; failures:Record<string,string>}) {
-  if (!getConnectors(session).vtop.getSession()) return connectToSync;
   const entries = Object.entries(result.failures);
+  const needsVtop = !getConnectors(session).vtop.getSession() && entries.every(([source, code]) =>
+    source === 'vtop' ? (code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED')
+      : (code === 'AUTH_EXPIRED' || code === 'INVALID_CONFIG'));
+  if (needsVtop) return connectToSync;
   const prefix = result.successes ? 'Some sources synced. ' : '';
   if (entries.length > 1) return prefix + 'Check Sources for sync details.';
   const [source,code] = entries[0]!;
@@ -592,13 +624,19 @@ function syncFailureMessage(session:AppSession, result:{successes:number; failur
 
 async function enqueue(job: SyncJob) {
   if (job.status !== 'queued' || job.dispatched_at) return true;
+  let dispatched = false;
   try {
     if (process.env.VERCEL === '1') await send(queueTopic, {id:job.id}, {idempotencyKey:job.id});
-    else if (process.env.CATALYST_LOCAL_WORKER !== 'true') return false;
+    else if (process.env.CATALYST_LOCAL_WORKER !== 'true') {
+      await sharedStorage()?.releaseQueuedJob(job.id).catch(()=>{});
+      return false;
+    }
     else scheduleLocalJob(job.id);
+    dispatched = true;
     await sharedStorage()?.markDispatched(job.id);
     return true;
   } catch {
+    if (!dispatched) await sharedStorage()?.releaseQueuedJob(job.id).catch(()=>{});
     return false;
   }
 }
@@ -615,8 +653,17 @@ function scheduleLocalJob(id: string) {
   setImmediate(() => void run());
 }
 
+type SyncAccept = (
+  source: Exclude<SyncSource, 'all'>,
+  events: CanonicalEvent[],
+  partial: boolean,
+  failed?: boolean,
+  errorMessage?: string,
+  scope?: { ownerUserId?: string; semesterId?: string }
+) => void;
+
 async function performSync(session:AppSession, source:SyncSource, semesterId:string|undefined,
-  stillAuthorized:()=>boolean|Promise<boolean>, accept:(source:Exclude<SyncSource,'all'>, events:CanonicalEvent[], partial:boolean)=>void,
+  stillAuthorized:()=>boolean|Promise<boolean>, accept:SyncAccept,
   existingSessionsOnly = false) {
   const connectors = getConnectors(session);
   const targetSources = source === 'all' ? (['vtop', 'lms', 'vitol'] as const) : ([source] as Array<'vtop' | 'lms' | 'vitol'>);
@@ -625,11 +672,15 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
   for (const key of targetSources) {
     if (!await stillAuthorized()) return;
     let result;
+    let timetableSemester: string | undefined;
     try {
       const timetable = key === 'vtop' ? undefined : connectors.vtop.getVerifiedTimetable();
+      timetableSemester = timetable?.semesterId;
       if (existingSessionsOnly && !connectors[key].getSession()) {
         failures[key] = 'AUTH_EXPIRED';
-        if (key !== 'vtop') connectors[key].recordFailure('AUTH_EXPIRED', 'Sign in again to sync this source.');
+        const message = 'Sign in again to sync this source.';
+        if (key !== 'vtop') connectors[key].recordFailure('AUTH_EXPIRED', message);
+        accept(key, [], false, true, message);
         continue;
       }
       if (key !== 'vtop' && !timetable) {
@@ -647,7 +698,9 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       if(key!=='vtop' && !prepared) {
         if (existingSessionsOnly) {
           failures[key] = 'AUTH_EXPIRED';
-          connectors[key].recordFailure('AUTH_EXPIRED', 'Reconnect this portal to sync it again.');
+          const message = 'Reconnect this portal to sync it again.';
+          connectors[key].recordFailure('AUTH_EXPIRED', message);
+          accept(key, [], false, true, message);
           continue;
         }
         await connectFromVtop(key);
@@ -667,14 +720,19 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       const code=known?error.code:'PARSER_ERROR';
       const message=known?error.message:'University connection could not be verified.';
       if(key!=='vtop')connectors[key].recordFailure(code as import('./connectors/types.js').ConnectorErrorCode,message);
+      accept(key, [], false, true, message);
       failures[key]=code;continue;
     }
     if (!await stillAuthorized()) return;
     if (!result.success) {
       failures[key] = result.errorClassification || 'SYNC_FAILED';
+      accept(key, [], false, true, result.errorMessage);
       continue;
     }
-    accept(key,result.normalizedEvents,result.isPartial);
+    accept(key, result.normalizedEvents, result.isPartial, false, undefined, {
+      ownerUserId: session.user.studentId,
+      semesterId: connectors[key].getStatusReport().semesterId ?? timetableSemester,
+    });
     if (result.isPartial) failures[key] = 'PARTIAL';
     else successes++;
   }
@@ -687,7 +745,7 @@ export async function runQueuedSync(payload: unknown) {
   const store = sharedStorage();
   if (!store) return;
   const job = await store.claimJob(id);
-  if (job === 'busy') throw new Error('Sync worker is busy.');
+  if (job === 'busy') throw new SyncWorkerBusyError();
   if (!job) return;
   let requeue;
   try {
@@ -714,11 +772,14 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     return;
   }
   const session = restoreSession('',saved.state,saved.revision);
-  const accepted: Array<{source:Exclude<SyncSource,'all'>; events:CanonicalEvent[]; partial:boolean}> = [];
+  const accepted: Array<{
+    source:Exclude<SyncSource,'all'>; events:CanonicalEvent[]; partial:boolean;
+    failed?:boolean; errorMessage?:string; scope?:{ownerUserId?:string; semesterId?:string};
+  }> = [];
   const syncStarted = performance.now();
   const result = await performSync(session,job.source,job.semester ?? undefined,
     ()=>store.isSessionCurrent(job.session_id,saved.revision),
-    (source,events,partial)=>accepted.push({source,events,partial}),!!job.daily_day);
+    (source,events,partial,failed,errorMessage,scope)=>accepted.push({source,events,partial,failed,errorMessage,scope}),!!job.daily_day);
   if (process.env.VERCEL === '1') {
     console.info(JSON.stringify({
       event:'sync_attempt', source:job.source, queueWaitMs:job.queueWaitMs,
@@ -742,10 +803,10 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     revision:saved.revision,session:saveSession(session),
     edit:data=>{
       const changeDetector = new ChangeDetector(data,new NotificationGenerator(data));
-      for (const item of accepted) changeDetector.processBatch(item.source,item.events,item.partial,false);
+      for (const item of accepted) changeDetector.processBatch(item.source,item.events,item.partial,!!item.failed,item.errorMessage,item.scope);
     },
   });
-  if (accepted.some(item=>item.source==='vtop')) {
+  if (accepted.some(item=>item.source==='vtop' && !item.failed)) {
     await scheduleExamPush(store,job.owner).catch(()=>console.warn('Exam reminders will retry scheduling in the daily sweep.'));
   }
   return finished;
@@ -775,7 +836,7 @@ app.post('/api/sources/sync', handleAsync(async (req: Request, res: Response) =>
   }
   const outcomes: Record<string, SyncOutcome> = {};
   const result = await performSync(session,source,semesterId,()=>appSessions.get(session.token)===session,
-    (key,events,partial)=>{outcomes[key] = detector.processBatch(key,events,partial,false);});
+    (key,events,partial,failed,errorMessage,scope)=>{outcomes[key] = detector.processBatch(key,events,partial,!!failed,errorMessage,scope);});
   if (!result) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   const {failures} = result;
   return res.status(Object.keys(failures).length ? 502 : 200).json({
@@ -853,10 +914,11 @@ async function scheduleDailyBatches(day:string) {
     for (let start = 0; start < targets.length; start += 10) {
       const results = await Promise.all(targets.slice(start,start+10).map(async ({owner,id})=>{
         const job = await store.reserveJob(owner,id,'all',undefined,day);
-        return job?.status === 'queued' && await enqueue(job);
+        if (!job || job.status !== 'queued') return 'skipped';
+        return await enqueue(job) ? 'queued' : 'failed';
       }));
-      queued += results.filter(Boolean).length;
-      failed += results.filter(result=>!result).length;
+      queued += results.filter(result=>result==='queued').length;
+      failed += results.filter(result=>result==='failed').length;
     }
     if (failed || targets.length < 100) break;
     if (batch === 9 && process.env.VERCEL === '1') await send(queueTopic,{daily:day},{delaySeconds:1});
@@ -885,7 +947,8 @@ app.post('/api/exam-push',handleAsync(async(req,res)=>{
   if (!store || !pushKeys()) return res.status(503).json({error:'PUSH_UNAVAILABLE'});
   if (!validExamSubscription(req.body)) return res.status(400).json({error:'INVALID_SUBSCRIPTION'});
   const owner=session.user.studentId;
-  await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}});
+  const saved = await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}});
+  if (!saved) return res.status(409).json({error:'PUSH_CONFLICT'});
   await scheduleExamPush(store,owner).catch(()=>console.warn('Exam reminders will retry scheduling in the daily sweep.'));
   res.status(201).json({enabled:true});
 }));
@@ -907,13 +970,20 @@ app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
   if (req.body.action==='status') return res.json({enabled:await store.hasExamPush(owner,id)});
   if (!await store.hasExamPush(owner,id)) return res.status(410).json({error:'DEVICE_NOT_REGISTERED'});
   const minute=Math.floor(Date.now()/60000);
-  if (!await store.claimExamPush(sessionKey('test:'+id+':'+minute),Date.now()+120000)) {
+  const testClaimKey=sessionKey('test:'+id+':'+minute);
+  if (!await store.claimExamPush(testClaimKey,Date.now()+120000)) {
     return res.status(429).json({error:'TEST_ALREADY_SENT'});
   }
   try {
-    await queueExamPushTest(owner,id);
-    res.status(202).json({queued:true});
+    if (process.env.VERCEL === '1') {
+      await queueExamPushTest(owner,id);
+      res.status(202).json({queued:true});
+    } else {
+      await runExamPush(store,{test:{owner,id}});
+      res.status(200).json({sent:true});
+    }
   } catch {
+    await store.retryExamPush(testClaimKey).catch(()=>{});
     res.status(502).json({error:'PUSH_QUEUE_FAILED'});
   }
 }));
@@ -971,7 +1041,11 @@ app.post('/api/classrooms', handleAsync(async (req, res) => {
 }));
 
 app.use((error: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
-  if (!res.headersSent) res.status(500).json({success:false,error:'INTERNAL_ERROR',message:'The operation could not be completed safely.'});
+  if (res.headersSent) return;
+  if (isPayloadTooLarge(error)) {
+    return res.status(413).json({ success: false, error: 'PAYLOAD_TOO_LARGE', message: 'Request payload is too large.' });
+  }
+  res.status(500).json({success:false,error:'INTERNAL_ERROR',message:'The operation could not be completed safely.'});
 });
 
 // SPA Client Route Fallback

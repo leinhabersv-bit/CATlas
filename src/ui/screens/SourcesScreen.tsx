@@ -15,16 +15,31 @@ import {
   KeyRound
 } from 'lucide-react';
 import { Button } from '../components/Button.js';
-import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
   const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, currentUser } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
+  const [disconnecting, setDisconnecting] = useState<'vtop' | 'lms' | 'vitol' | null>(null);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required';
   const canSyncVtop = !needsVtopReconnect && (sourceReports.vtop?.isConfigured ?? !!currentUser?.vtopConnected);
   const vtopSyncActive = syncJob && (syncJob.source === 'vtop' || syncJob.source === 'all');
   const vtopSyncLabel = syncJob?.status === 'running' ? 'Syncing VTOP…' : 'VTOP sync queued';
+  const actionDisabled = isOffline || !!syncJob || disconnecting !== null;
+
+  const handleDisconnect = async (source: 'vtop' | 'lms' | 'vitol') => {
+    if (actionDisabled) return;
+    setDisconnecting(source);
+    setDisconnectError(null);
+    try {
+      await disconnectSource(source);
+    } catch {
+      setDisconnectError(`Could not disconnect ${source.toUpperCase()}. Please try again.`);
+    } finally {
+      setDisconnecting(null);
+    }
+  };
 
 
   const renderStatusBadge = (sourceKey: 'vtop' | 'lms' | 'vitol') => {
@@ -53,12 +68,18 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           size="sm"
           variant="outline"
           onClick={() => canSyncVtop ? void syncSource('all') : onOpenVtop(true)}
-          disabled={isOffline || !!syncJob}
-          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+          disabled={actionDisabled}
+          leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
         >
           Sync all sources
         </Button>
       </div>
+
+      {disconnectError && (
+        <p role="alert" className="workspace-note text-[var(--bad)]">
+          {disconnectError}
+        </p>
+      )}
 
       {/* Security Architecture Callout */}
       <div className="workspace-source-guidance">
@@ -150,7 +171,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button
             size="sm"
             variant="primary"
-            disabled={isOffline || !!syncJob}
+            disabled={actionDisabled}
             onClick={canSyncVtop ? ()=>void syncSource('vtop') : ()=>onOpenVtop()}
           >
             {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
@@ -158,9 +179,10 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button
             size="sm"
             variant="ghost"
-            disabled={isOffline || !!syncJob}
+            disabled={actionDisabled}
+            isLoading={disconnecting === 'vtop'}
             className="text-[var(--bad)]"
-            onClick={() => disconnectSource('vtop')}
+            onClick={() => void handleDisconnect('vtop')}
           >
             Disconnect
           </Button>
@@ -212,11 +234,11 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
-          <Button size="sm" variant="outline" onClick={() => syncSource('lms')}>
+          <Button size="sm" variant="outline" disabled={actionDisabled} onClick={() => void syncSource('lms')}>
             Sync LMS Deadlines
           </Button>
-          <Button size="sm" variant="ghost" onClick={()=>onOpenVtop()}>Reconnect through VTOP</Button>
-          <Button size="sm" variant="ghost" onClick={()=>disconnectSource('lms')}>Disconnect LMS</Button>
+          <Button size="sm" variant="ghost" disabled={actionDisabled} onClick={()=>onOpenVtop()}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="ghost" disabled={actionDisabled} isLoading={disconnecting === 'lms'} onClick={()=>void handleDisconnect('lms')}>Disconnect LMS</Button>
         </div>
       </div>
 
@@ -268,17 +290,18 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
-          <Button size="sm" variant="outline" onClick={() => syncSource('vitol')}>
+          <Button size="sm" variant="outline" disabled={actionDisabled} onClick={() => void syncSource('vitol')}>
             Sync VITOL Quizzes
           </Button>
           <Button
             size="sm"
             variant="ghost"
+            disabled={actionDisabled}
             onClick={()=>onOpenVtop()}
           >
             Reconnect through VTOP
           </Button>
-          <Button size="sm" variant="ghost" onClick={()=>disconnectSource('vitol')}>Disconnect VITOL</Button>
+          <Button size="sm" variant="ghost" disabled={actionDisabled} isLoading={disconnecting === 'vitol'} onClick={()=>void handleDisconnect('vitol')}>Disconnect VITOL</Button>
         </div>
       </div>
 

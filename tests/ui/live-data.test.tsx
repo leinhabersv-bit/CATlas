@@ -557,7 +557,7 @@ describe('React authentication state',()=>{
     }
   });
 
-  it('shows Connect Student Account to a returning user whose VTOP session expired',async()=>{
+  it('keeps dashboard and navigation accessible to a returning user whose VTOP session expired',async()=>{
     state.mockApp=null;
     window.history.replaceState(null,'','/dashboard?skipIntro=true');
     try {
@@ -566,11 +566,10 @@ describe('React authentication state',()=>{
         statusReports:{vtop:{status:'auth_required',isConfigured:false}},
       })));
       render(<AppProvider><App/></AppProvider>);
-      await screen.findByRole('button',{name:'Open saved calendar'});
-      expect(screen.getByRole('button',{name:'Connect Student Account'})).toBeDefined();
-      expect(screen.queryByRole('heading',{name:'Dashboard',exact:true})).toBeNull();
-      expect(screen.queryByRole('button',{name:'Sync',exact:true})).toBeNull();
-      fireEvent.click(screen.getByRole('button',{name:'Open saved calendar'}));
+      expect(await screen.findByRole('heading',{name:'Dashboard',exact:true})).toBeDefined();
+      expect(screen.getByRole('navigation',{name:'Main navigation'})).toBeDefined();
+      expect(screen.getByRole('button',{name:'Reconnect VTOP',exact:true})).toBeDefined();
+      fireEvent.click(screen.getByRole('button',{name:'Open calendar'}));
       expect(await screen.findByRole('heading',{name:'November 2026',level:1})).toBeDefined();
       expect(screen.getByRole('button',{name:'Reconnect VTOP',exact:true})).toBeDefined();
     } finally {
@@ -724,5 +723,69 @@ describe('React authentication state',()=>{
     release({...emptyWorkspace,events:[exam('stale','2026-12-12')]});
     await new Promise(resolve=>setTimeout(resolve,0));
     expect(screen.getByTestId('events').textContent).toBe('0');
+  });
+
+  it('does not switch to offline mode on HTTP 502 workspace errors and forgets workspace on offline without saved data',async()=>{
+    state.mockApp=null;
+    const online=vi.spyOn(navigator,'onLine','get').mockReturnValue(true);
+    let failServer=false;
+    vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+      if (url==='/api/workspace' && failServer) return new Response('Bad Gateway',{status:502});
+      return Response.json({...emptyWorkspace,events:[exam('e1','2026-12-12')]});
+    }));
+    render(<AppProvider><App/></AppProvider>);
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Sync',exact:true})).toBeDefined());
+
+    failServer=true;
+    window.dispatchEvent(new Event('online'));
+    await screen.findByText(/server is temporarily unavailable/i);
+    expect(screen.queryByText('Viewing saved data')).toBeNull();
+
+    online.mockReturnValue(false);
+    localStorage.removeItem(offlineScheduleKey);
+    window.dispatchEvent(new Event('offline'));
+    await screen.findByRole('heading',{name:'No saved schedule on this device'});
+  });
+
+  it('clears local workspace on logout even when the server returns HTTP 500',async()=>{
+    state.mockApp=null;
+    vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+      if (url==='/api/sources/vtop/logout') return new Response('Server Error',{status:500});
+      return Response.json({...emptyWorkspace,events:[exam('e1','2026-12-12')]});
+    }));
+    render(<AppProvider><StateProbe/></AppProvider>);
+    await waitFor(()=>expect(screen.getByTestId('auth').textContent).toBe('true'));
+    fireEvent.click(screen.getByRole('button',{name:'Logout test'}));
+    await waitFor(()=>expect(screen.getByTestId('auth').textContent).toBe('false'));
+    expect(screen.getByTestId('events').textContent).toBe('0');
+  });
+
+  it('sorts undated PortalWork items after dated items and supports Cancelled/System/quiz_published filters in UpdatesScreen',()=>{
+    state.mockApp.events=[
+      {...exam('undated-da'),origin:'lms',kind:'da',title:'Undated DA',startsOn:undefined,startsAt:undefined},
+      {...exam('dated-da'),origin:'lms',kind:'da',title:'Dated DA',startsOn:undefined,startsAt:undefined,dueAt:'2026-12-10T10:00:00Z'},
+    ];
+    const view=render(<PortalWork source="lms"/>);
+    const cards=[...document.querySelectorAll('[data-event-id]')].map(el=>el.getAttribute('data-event-id'));
+    expect(cards).toEqual(['dated-da','undated-da']);
+
+    state.mockApp.notifications=[
+      {id:'n-cancel',notificationType:'event_cancelled',isRead:false,createdAt:'2026-11-21T05:00:00Z',title:'Exam Cancelled Notice',body:'Cancelled'},
+      {id:'n-sys',notificationType:'source_health_alert',isRead:false,createdAt:'2026-11-21T05:00:00Z',title:'Source Health Notice',body:'Degraded'},
+      {id:'n-quiz',notificationType:'quiz_published',isRead:false,createdAt:'2026-11-21T05:00:00Z',title:'Quiz Published Notice',body:'New quiz'},
+    ];
+    view.rerender(<UpdatesScreen/>);
+    const cancelledBtn=screen.getByRole('button',{name:'Cancelled'});
+    fireEvent.click(cancelledBtn);
+    expect(cancelledBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Exam Cancelled Notice')).toBeDefined();
+    expect(screen.queryByText('Source Health Notice')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button',{name:'System'}));
+    expect(screen.getByText('Source Health Notice')).toBeDefined();
+    expect(screen.queryByText('Exam Cancelled Notice')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button',{name:'Deadlines & Room'}));
+    expect(screen.getByText('Quiz Published Notice')).toBeDefined();
   });
 });

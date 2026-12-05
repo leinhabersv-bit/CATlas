@@ -31,6 +31,7 @@ export function deriveSourceEventId(
  * Strips whitespace, normalizes cases, and excludes scan time / metadata.
  */
 export function computeMaterialHash(fields: {
+  title?: string;
   startsOn?: string;
   startsAt?: string;
   endsAt?: string;
@@ -39,6 +40,10 @@ export function computeMaterialHash(fields: {
   venue?: string;
   seatLocation?: string;
   seatNo?: string;
+  slot?: string;
+  faculty?: string;
+  submissionUrl?: string;
+  cancellationReason?: string;
   status: string;
 }): string {
   const norm = [
@@ -51,6 +56,11 @@ export function computeMaterialHash(fields: {
     (fields.seatLocation || '').trim().toUpperCase(),
     (fields.seatNo || '').trim().toUpperCase(),
     (fields.status || '').trim().toLowerCase(),
+    (fields.title || '').trim(),
+    (fields.cancellationReason || '').trim(),
+    (fields.slot || '').trim().toUpperCase(),
+    (fields.faculty || '').trim(),
+    (fields.submissionUrl || '').trim(),
   ].join('|');
   return sha256(norm);
 }

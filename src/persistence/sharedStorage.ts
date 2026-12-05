@@ -53,12 +53,18 @@ export class SharedStorage {
     return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64');
   }
 
-  private open<T>(payload: string, context: string): T {
-    const raw = Buffer.from(payload, 'base64');
-    const decipher = createDecipheriv('aes-256-gcm', this.key, raw.subarray(0, 12));
-    decipher.setAAD(Buffer.from(context));
-    decipher.setAuthTag(raw.subarray(12, 28));
-    return JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8'));
+  private open<T>(payload: string, context: string): T | undefined {
+    if (typeof payload !== 'string' || !payload) return undefined;
+    try {
+      const raw = Buffer.from(payload, 'base64');
+      if (raw.byteLength < 28) return undefined;
+      const decipher = createDecipheriv('aes-256-gcm', this.key, raw.subarray(0, 12));
+      decipher.setAAD(Buffer.from(context));
+      decipher.setAuthTag(raw.subarray(12, 28));
+      return JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8')) as T;
+    } catch {
+      return undefined;
+    }
   }
 
   ready() {
@@ -79,16 +85,22 @@ export class SharedStorage {
 
   private async transaction<T>(operation: (client: PoolClient) => Promise<T>) {
     const client = await this.pool.connect();
+    let failure: Error | boolean | undefined;
     try {
       await client.query('BEGIN');
       const result = await operation(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK');
+      failure = error instanceof Error ? error : true;
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Original error takes precedence; release(failure) discards broken client.
+      }
       throw error;
     } finally {
-      client.release();
+      client.release(failure);
     }
   }
 
@@ -125,7 +137,10 @@ export class SharedStorage {
     await this.ready();
     const {rows} = await this.pool.query<{payload:string; revision:number}>(
       'SELECT payload, revision FROM catalyst_sessions WHERE id=$1 AND expires_at > now()', [id]);
-    return rows[0] && {state:this.open<T>(rows[0].payload, 'session:' + id), revision:rows[0].revision};
+    const row = rows[0];
+    if (!row) return undefined;
+    const state = this.open<T>(row.payload, 'session:' + id);
+    return state !== undefined ? {state, revision:row.revision} : undefined;
   }
 
   async readWorkspace<T>(id: string) {
@@ -144,8 +159,10 @@ export class SharedStorage {
         WHERE s.id=$1 AND s.expires_at>now()`, [id]);
     const row = rows[0];
     if (!row) return undefined;
+    const state = this.open<T>(row.payload, 'session:' + id);
+    if (state === undefined) return undefined;
     return {
-      state:this.open<T>(row.payload, 'session:' + id), revision:row.revision,
+      state, revision:row.revision,
       expiresAt:new Date(row.expires_at).getTime(),
       repository:new AcademicEventRepository(null, row.snapshot ?? undefined),
       dailyEnabled:row.daily_enabled ?? false, job:row.job ?? undefined,
@@ -215,9 +232,10 @@ export class SharedStorage {
   async saveExamPush(owner:string, subscription:PushSubscription) {
     await this.ready();
     const id = sessionKey(subscription.endpoint);
-    await this.pool.query(`INSERT INTO catalyst_exam_push (id,owner,payload) VALUES ($1,$2,$3)
-      ON CONFLICT (id) DO UPDATE SET owner=EXCLUDED.owner,payload=EXCLUDED.payload`,
+    const result = await this.pool.query(`INSERT INTO catalyst_exam_push (id,owner,payload) VALUES ($1,$2,$3)
+      ON CONFLICT (id) DO UPDATE SET payload=EXCLUDED.payload WHERE catalyst_exam_push.owner=EXCLUDED.owner`,
       [id,owner,this.seal(subscription,'exam-push:'+id)]);
+    return result.rowCount === 1;
   }
 
   async deleteExamPush(owner:string,id:string) {
@@ -234,7 +252,10 @@ export class SharedStorage {
   async examPushSubscriptions(owner:string) {
     await this.ready();
     const {rows}=await this.pool.query<{id:string;payload:string}>('SELECT id,payload FROM catalyst_exam_push WHERE owner=$1',[owner]);
-    return rows.map(({id,payload})=>({id,subscription:this.open<PushSubscription>(payload,'exam-push:'+id)}));
+    return rows.flatMap(({id,payload})=>{
+      const subscription = this.open<PushSubscription>(payload,'exam-push:'+id);
+      return subscription ? [{id,subscription}] : [];
+    });
   }
 
   async examPushOwners(after:string) {
@@ -250,6 +271,7 @@ export class SharedStorage {
   }
 
   async retryExamPush(id:string) {
+    await this.ready();
     await this.pool.query('DELETE FROM catalyst_exam_push_sent WHERE id=$1',[id]);
   }
 
@@ -287,11 +309,35 @@ export class SharedStorage {
         "INSERT INTO catalyst_jobs (id,owner,session_id,source,semester,status,daily_day) VALUES ($1,$2,$3,$4,$5,'queued',$6) ON CONFLICT DO NOTHING RETURNING *",
         [randomUUID(), owner, sessionId, source, semester ?? null, dailyDay ?? null]);
       if (rows[0]) return rows[0];
+      if (dailyDay !== undefined) {
+        const existingDaily = await client.query<SyncJob>(
+          'SELECT * FROM catalyst_jobs WHERE owner=$1 AND daily_day=$2 ORDER BY updated_at DESC LIMIT 1',
+          [owner, dailyDay]);
+        return existingDaily.rows[0];
+      }
       const existing = await client.query<SyncJob>(
-        'SELECT * FROM catalyst_jobs WHERE owner=$1 AND (status IN ' + activeStates + ' OR daily_day=$2) ORDER BY updated_at DESC LIMIT 1',
-        [owner, dailyDay ?? null]);
-      return existing.rows[0];
+        'SELECT * FROM catalyst_jobs WHERE owner=$1 AND status IN ' + activeStates + ' ORDER BY updated_at DESC LIMIT 1',
+        [owner]);
+      const active = existing.rows[0];
+      if (!active || active.daily_day) return undefined;
+      if (active.session_id !== sessionId) return undefined;
+      if ((active.semester ?? null) !== (semester ?? null)) return undefined;
+      return active;
     });
+  }
+
+  async releaseQueuedJob(id: string) {
+    await this.ready();
+    await this.pool.query(
+      "UPDATE catalyst_jobs SET status='failed', message='Could not queue the sync. Try again.', updated_at=now() WHERE id=$1 AND status='queued' AND dispatched_at IS NULL AND daily_day IS NULL",
+      [id]);
+  }
+
+  async failBusyJob(id: string) {
+    await this.ready();
+    await this.pool.query(
+      "UPDATE catalyst_jobs SET status='failed', message='Sync workers were busy. Try again.', updated_at=now() WHERE id=$1 AND status='queued'",
+      [id]);
   }
 
   async jobForOwner(id: string, owner: string) {
@@ -401,7 +447,11 @@ export function sharedStorage() {
     // Keep pg's existing certificate and hostname checks if its alias behavior changes.
     connection.searchParams.set('sslmode','verify-full');
   }
-  storage = new SharedStorage(new pg.Pool({connectionString:connection.href, max:4, connectionTimeoutMillis:5000,
-    statement_timeout:8000, idleTimeoutMillis:10000}), Buffer.from(secret,'base64'));
+  const pool = new pg.Pool({connectionString:connection.href, max:4, connectionTimeoutMillis:5000,
+    statement_timeout:8000, idleTimeoutMillis:10000});
+  pool.on('error', (error) => {
+    console.error('PostgreSQL pool error:', error instanceof Error ? error.message : 'Unknown error');
+  });
+  storage = new SharedStorage(pool, Buffer.from(secret,'base64'));
   return storage;
 }

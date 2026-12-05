@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext.js';
+import { formatIstDateTime, safeHref } from '../format.js';
+import type { EventFieldChange, NotificationRecord } from '../types.js';
 import { 
   CheckCheck, 
   AlertTriangle, 
@@ -11,7 +13,47 @@ import {
 import { Button } from '../components/Button.js';
 import { DiffViewer } from '../components/DiffViewer.js';
 
-type NotificationFilter = 'all' | 'rescheduled' | 'seating' | 'deadline' | 'system';
+type NotificationFilter = 'all' | 'rescheduled' | 'seating' | 'deadline' | 'cancelled' | 'system';
+
+const changeListFormat = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata' });
+
+function filterChangesForNotification(notif: NotificationRecord, changes: EventFieldChange[]): EventFieldChange[] {
+  if (!notif.eventId) return [];
+  const eventChanges = changes.filter((change) => change.eventId === notif.eventId);
+  if (!eventChanges.length || notif.eventVersion === undefined) return eventChanges;
+
+  const direct = eventChanges.filter((change) => {
+    const version = (change as { eventVersion?: number; versionNumber?: number }).eventVersion
+      ?? (change as { versionNumber?: number }).versionNumber;
+    return version === notif.eventVersion || change.versionId === String(notif.eventVersion);
+  });
+  if (direct.length) return direct;
+
+  const notifTime = Date.parse(notif.createdAt);
+  if (Number.isFinite(notifTime)) {
+    const groups = new Map<string, EventFieldChange[]>();
+    for (const change of eventChanges) {
+      const key = change.versionId || change.detectedAt || change.id;
+      const list = groups.get(key) ?? [];
+      list.push(change);
+      groups.set(key, list);
+    }
+    let bestGroup: EventFieldChange[] | undefined;
+    let bestDelta = Infinity;
+    for (const group of groups.values()) {
+      const detectedAt = Date.parse(group[0]?.detectedAt ?? '');
+      if (!Number.isFinite(detectedAt)) continue;
+      const delta = Math.abs(notifTime - detectedAt);
+      if (delta <= 60_000 && delta < bestDelta) {
+        bestDelta = delta;
+        bestGroup = group;
+      }
+    }
+    if (bestGroup) return bestGroup;
+  }
+
+  return eventChanges;
+}
 
 export const UpdatesScreen: React.FC = () => {
   const { 
@@ -33,7 +75,10 @@ export const UpdatesScreen: React.FC = () => {
     if (activeFilter === 'all') return true;
     if (activeFilter === 'rescheduled') return notif.notificationType === 'schedule_changed';
     if (activeFilter === 'seating') return notif.notificationType === 'seating_allotted';
-    if (activeFilter === 'deadline') return ['deadline_moved','new_event','planner_due','planner_rescheduled'].includes(notif.notificationType);
+    if (activeFilter === 'deadline') {
+      return ['deadline_moved', 'new_event', 'quiz_published', 'planner_due', 'planner_rescheduled'].includes(notif.notificationType);
+    }
+    if (activeFilter === 'cancelled') return notif.notificationType === 'event_cancelled';
     if (activeFilter === 'system') return notif.notificationType === 'source_health_alert';
     return true;
   });
@@ -83,13 +128,14 @@ export const UpdatesScreen: React.FC = () => {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Filter updates by type">
         <span className="text-[var(--ink-3)] font-semibold flex items-center gap-1 mr-1">
-          <Filter className="w-3.5 h-3.5" />
+          <Filter className="w-3.5 h-3.5" aria-hidden="true" />
           Filter:
         </span>
         <button
           type="button"
+          aria-pressed={activeFilter === 'all'}
           onClick={() => setActiveFilter('all')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'all'
@@ -101,10 +147,11 @@ export const UpdatesScreen: React.FC = () => {
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'rescheduled'}
           onClick={() => setActiveFilter('rescheduled')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'rescheduled'
-              ? 'bg-[var(--warn)] text-white border-[var(--warn)]'
+              ? 'bg-[var(--warn-soft)] text-[var(--warn)] border-[var(--warn)]'
               : 'bg-[var(--surface)] text-[var(--warn)] border-[var(--line)] hover:border-[var(--warn)]'
           }`}
         >
@@ -112,10 +159,11 @@ export const UpdatesScreen: React.FC = () => {
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'seating'}
           onClick={() => setActiveFilter('seating')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'seating'
-              ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
+              ? 'bg-[var(--brand-soft)] text-[var(--brand)] border-[var(--brand)]'
               : 'bg-[var(--surface)] text-[var(--brand)] border-[var(--line)] hover:border-[var(--brand)]'
           }`}
         >
@@ -123,14 +171,39 @@ export const UpdatesScreen: React.FC = () => {
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'deadline'}
           onClick={() => setActiveFilter('deadline')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'deadline'
-              ? 'bg-[var(--ok)] text-white border-[var(--ok)]'
+              ? 'bg-[var(--ok-soft)] text-[var(--ok)] border-[var(--ok)]'
               : 'bg-[var(--surface)] text-[var(--ok)] border-[var(--line)] hover:border-[var(--ok)]'
           }`}
         >
           Deadlines & Room
+        </button>
+        <button
+          type="button"
+          aria-pressed={activeFilter === 'cancelled'}
+          onClick={() => setActiveFilter('cancelled')}
+          className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
+            activeFilter === 'cancelled'
+              ? 'bg-[var(--bad-soft)] text-[var(--bad)] border-[var(--bad)]'
+              : 'bg-[var(--surface)] text-[var(--bad)] border-[var(--line)] hover:border-[var(--bad)]'
+          }`}
+        >
+          Cancelled
+        </button>
+        <button
+          type="button"
+          aria-pressed={activeFilter === 'system'}
+          onClick={() => setActiveFilter('system')}
+          className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
+            activeFilter === 'system'
+              ? 'bg-[var(--pur-soft)] text-[var(--pur)] border-[var(--pur)]'
+              : 'bg-[var(--surface)] text-[var(--pur)] border-[var(--line)] hover:border-[var(--pur)]'
+          }`}
+        >
+          System
         </button>
       </div>
 
@@ -150,15 +223,12 @@ export const UpdatesScreen: React.FC = () => {
           </div>
 
           <ol className="changes">
-            {changes.map((c, i) => (
-              <li key={i} className="change">
+            {changes.map((c) => (
+              <li key={c.id || `${c.eventId}-${c.versionId}-${c.fieldName}-${c.detectedAt}`} className="change">
                 <div className="change-top">
                   <strong>{events.find((e) => e.id === c.eventId)?.title || 'Academic Record Update'}</strong>
-                  <time>
-                    {new Date(c.detectedAt || Date.now()).toLocaleString('en-IN', {
-                      timeZone: 'Asia/Kolkata',
-                    })}{' '}
-                    IST
+                  <time dateTime={c.detectedAt}>
+                    {formatIstDateTime(c.detectedAt, 'Recently', changeListFormat)}
                   </time>
                 </div>
                 <span className="diff-pill">{c.fieldName}</span>
@@ -188,7 +258,7 @@ export const UpdatesScreen: React.FC = () => {
       {filteredNotifications.length === 0 ? (
         <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-12 text-center space-y-3 shadow-[var(--shadow)]">
           <div className="w-12 h-12 rounded-full bg-[var(--ok-soft)] border border-[var(--ok)]/30 flex items-center justify-center text-[var(--ok)] mx-auto">
-            <ShieldCheck className="w-6 h-6" />
+            <ShieldCheck className="w-6 h-6" aria-hidden="true" />
           </div>
           <h3
             className="text-base font-bold text-[var(--ink)]"
@@ -209,9 +279,9 @@ export const UpdatesScreen: React.FC = () => {
             const isSeating = notif.notificationType === 'seating_allotted';
             const linkedEvent = events.find(event=>event.id===notif.eventId);
             const portalLink = linkedEvent?.origin === 'lms' || linkedEvent?.origin === 'vitol'
-              ? linkedEvent.submissionUrl : undefined;
+              ? safeHref(linkedEvent.submissionUrl) : undefined;
             const isPlanner = notif.notificationType === 'planner_due' || notif.notificationType === 'planner_rescheduled';
-            const relatedChanges = isReschedule ? changes.filter(change=>change.eventId===notif.eventId) : [];
+            const relatedChanges = isReschedule ? filterChangesForNotification(notif, changes) : [];
 
             const cardTypeClass = isCancelled
               ? 'cancelled'
@@ -232,7 +302,7 @@ export const UpdatesScreen: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     {isReschedule && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30 font-mono">
-                        <AlertTriangle className="w-3 h-3 text-[var(--warn)]" />
+                        <AlertTriangle className="w-3 h-3 text-[var(--warn)]" aria-hidden="true" />
                         {linkedEvent?.origin === 'vtop' ? 'EXAM RESCHEDULED' : 'SCHEDULE UPDATED'}
                       </span>
                     )}
@@ -243,27 +313,24 @@ export const UpdatesScreen: React.FC = () => {
                     )}
                     {isSeating && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand)]/30 font-mono">
-                        <Armchair className="w-3 h-3 text-[var(--brand)]" />
+                        <Armchair className="w-3 h-3 text-[var(--brand)]" aria-hidden="true" />
                         SEATING ALLOTTED
                       </span>
                     )}
                     {!isReschedule && !isCancelled && !isSeating && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--surface-2)] text-[var(--ink-2)] border border-[var(--line)] font-mono">
-                        <Info className="w-3 h-3" />
+                        <Info className="w-3 h-3" aria-hidden="true" />
                         {isPlanner ? 'CALENDAR ALERT' : 'ACADEMIC UPDATE'}
                       </span>
                     )}
 
                     {isUnread && (
-                      <span className="w-2 h-2 rounded-full bg-[var(--warn)] animate-pulse" />
+                      <span className="w-2 h-2 rounded-full bg-[var(--warn)] animate-pulse" aria-hidden="true" />
                     )}
                   </div>
 
                   <time className="notif-time" dateTime={notif.createdAt}>
-                    {new Date(notif.createdAt).toLocaleString('en-IN', {
-                      dateStyle: 'medium', timeStyle: 'short', timeZone:'Asia/Kolkata',
-                    })}{' '}
-                    IST
+                    {formatIstDateTime(notif.createdAt)}
                   </time>
                 </div>
 
@@ -293,7 +360,7 @@ export const UpdatesScreen: React.FC = () => {
                 <div className="notif-foot flex flex-wrap items-center gap-2">
                   {isUnread && <Button size="sm" variant="outline" onClick={()=>markNotificationRead(notif.id)}>Mark read</Button>}
                   {portalLink ? (
-                    <a href={portalLink} target="_blank" rel="noreferrer" className="workspace-text-link"
+                    <a href={portalLink} target="_blank" rel="noopener noreferrer" className="workspace-text-link"
                       onClick={() => { if (isUnread) void markNotificationRead(notif.id); }}>
                       {linkedEvent?.origin === 'lms' ? 'Open assignment' : 'Open quiz'}
                     </a>

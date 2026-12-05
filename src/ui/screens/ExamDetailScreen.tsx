@@ -1,6 +1,7 @@
 import React from 'react';
 import {ArrowLeft, CalendarDays, History, MapPin} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
+import {parseUtcDateKey, safeFormatDate} from '../format.js';
 import {ProvenanceBadge, StatusBadge} from '../components/Badge.js';
 import {SeatingCard} from '../components/SeatingCard.js';
 import {DiffViewer} from '../components/DiffViewer.js';
@@ -9,7 +10,7 @@ import {getExamTiming, publishedExamSession} from '../../domain/examVisibility.j
 const dateFormat = new Intl.DateTimeFormat('en-IN', {dateStyle:'long', timeZone:'UTC'});
 
 export function ExamDetailScreen() {
-  const {events, changes, selectedEventId, navigateTo, isLoading} = useApp();
+  const {events, changes, selectedEventId, navigateTo, isLoading, lockScreenMasking} = useApp();
   const exam = events.find(event=>event.id===selectedEventId && event.origin==='vtop');
   const back = <button type="button" className="workspace-text-link justify-self-start" onClick={()=>navigateTo('exams')}>
     <ArrowLeft size={17} aria-hidden="true"/> All exams
@@ -29,7 +30,7 @@ export function ExamDetailScreen() {
       : timing==='past' ? 'past exam'
         : exam.status==='moved' ? 'rescheduled'
           : exam.status==='unconfirmed_missing' ? 'awaiting verification' : 'scheduled';
-  const startDate = exam.startsOn && new Date(exam.startsOn + 'T00:00:00Z');
+  const startDate = parseUtcDateKey(exam.startsOn);
   const startTime = exam.startsAt ? exam.startsAt + (exam.endsAt ? '–' + exam.endsAt : '') + ' IST' : 'Not published';
   const reporting = exam.reportingAt ? exam.reportingAt + ' IST' : undefined;
   const seatingAvailable = Boolean(exam.venue || exam.seatLocation || exam.seatNo);
@@ -55,7 +56,7 @@ export function ExamDetailScreen() {
       </div>
       {exam.status==='cancelled' && exam.cancellationReason && <p className="workspace-note">{exam.cancellationReason}</p>}
       <dl className="exam-detail-metadata">
-        <div><dt>Date</dt><dd>{startDate && Number.isFinite(startDate.getTime()) ? <time dateTime={exam.startsOn}>{dateFormat.format(startDate)}</time> : 'Not published'}</dd></div>
+        <div><dt>Date</dt><dd>{startDate ? <time dateTime={exam.startsOn}>{safeFormatDate(startDate, dateFormat, 'Not published')}</time> : 'Not published'}</dd></div>
         <div><dt>Time</dt><dd>{startTime}</dd></div>
         <div><dt>Session</dt><dd>{publishedExamSession(exam.examSession)}</dd></div>
         <div><dt>Reporting time</dt><dd>{reporting ?? 'Not published'}</dd></div>
@@ -64,7 +65,8 @@ export function ExamDetailScreen() {
     <section className="workspace-panel" aria-labelledby="seating-heading">
       <div className="classroom-panel-heading"><MapPin size={20} aria-hidden="true"/><h2 id="seating-heading">Venue and seating</h2></div>
       {seatingAvailable ? <SeatingCard key={exam.id} venue={exam.venue || 'Not published'} row={exam.seatLocation || '—'}
-        seatNo={exam.seatNo || '—'} reportingTime={reporting} examSlot={exam.slot} session={exam.examSession ? publishedExamSession(exam.examSession) : undefined}/>
+        seatNo={exam.seatNo || '—'} reportingTime={reporting} examSlot={exam.slot} session={exam.examSession ? publishedExamSession(exam.examSession) : undefined}
+        maskByDefault={Boolean(lockScreenMasking)}/>
         : <p className="workspace-note">Venue and seating details are unavailable for this exam.</p>}
     </section>
     <section className="workspace-panel" aria-labelledby="exam-history">

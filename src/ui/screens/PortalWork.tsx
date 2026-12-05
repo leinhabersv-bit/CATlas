@@ -1,6 +1,7 @@
 import React from 'react';
 import {ArrowUpRight, BookOpen, GraduationCap} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
+import {safeHref} from '../format.js';
 import {ExamTicketCard} from '../components/ExamTicketCard.js';
 
 export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compact?:boolean}) {
@@ -15,7 +16,14 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
     : report?.lastErrorMessage;
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)
-    .sort((a,b)=>(a.dueAt || a.startsOn || '').localeCompare(b.dueAt || b.startsOn || ''));
+    .sort((a,b)=>{
+      const aDate=a.dueAt || a.startsOn;
+      const bDate=b.dueAt || b.startsOn;
+      if (!aDate && !bDate) return 0;
+      if (!aDate) return 1;
+      if (!bDate) return -1;
+      return aDate.localeCompare(bDate);
+    });
   const visible=compact?assessments.slice(0,2):assessments;
   const Icon=isLms?BookOpen:GraduationCap;
 
@@ -29,8 +37,8 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
         </div>
       </div>
       {compact
-        ? <button type="button" className="workspace-text-link" onClick={()=>navigateTo(page)}>View all <ArrowUpRight size={15}/></button>
-        : <button type="button" className="workspace-text-link" onClick={()=>navigateTo('sources')}>Source settings <ArrowUpRight size={15}/></button>}
+        ? <button type="button" className="workspace-text-link" onClick={()=>navigateTo(page)}>View all <ArrowUpRight size={15} aria-hidden="true"/></button>
+        : <button type="button" className="workspace-text-link" onClick={()=>navigateTo('sources')}>Source settings <ArrowUpRight size={15} aria-hidden="true"/></button>}
     </div>
 
     {statusMessage && <p className="workspace-note" role="status">{statusMessage}</p>}
@@ -46,13 +54,20 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
     {!!courses?.length && <div className="space-y-2">
       <h3 className="workspace-kicker">Matched courses</h3>
       <ul className={compact?'workspace-course-list':'workspace-course-list workspace-course-grid'}>
-        {(compact?courses.slice(0,2):courses).map(course=><li key={course.url}>
-          <a href={course.url} target="_blank" rel="noreferrer">
-            <span><strong>{course.courseCode}</strong>{course.courseTitle && ` · ${course.courseTitle}`}</span>
-            <ArrowUpRight size={15} aria-hidden="true"/>
-          </a>
-          {course.faculty && <p>{course.faculty}</p>}
-        </li>)}
+        {(compact?courses.slice(0,2):courses).map(course=>{
+          const safeUrl=safeHref(course.url);
+          return <li key={course.url}>
+            {safeUrl ? (
+              <a href={safeUrl} target="_blank" rel="noopener noreferrer">
+                <span><strong>{course.courseCode}</strong>{course.courseTitle && ` · ${course.courseTitle}`}</span>
+                <ArrowUpRight size={15} aria-hidden="true"/>
+              </a>
+            ) : (
+              <span><strong>{course.courseCode}</strong>{course.courseTitle && ` · ${course.courseTitle}`}</span>
+            )}
+            {course.faculty && <p>{course.faculty}</p>}
+          </li>;
+        })}
       </ul>
     </div>}
   </section>;

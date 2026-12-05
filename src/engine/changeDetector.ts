@@ -14,6 +14,7 @@ export interface DiffResult {
   newVersion: number;
   fieldChanges: EventFieldChange[];
   event: CanonicalEvent;
+  notificationsGenerated: number;
 }
 
 export interface SyncOutcome {
@@ -45,41 +46,54 @@ export class ChangeDetector {
    * Evaluates an incoming normalized canonical event against stored state.
    */
   public processEvent(incoming: CanonicalEvent): DiffResult {
+    const incomingTime = new Date(incoming.lastVerifiedAt).getTime();
     const existing = this.repository.getBySourceEventId(incoming.sourceEventId, incoming.ownerUserId);
+
+    if (!Number.isFinite(incomingTime)) {
+      return {
+        hasChanged: false,
+        isNew: false,
+        previousVersion: existing?.currentVersion,
+        newVersion: existing?.currentVersion ?? 0,
+        fieldChanges: [],
+        event: existing ?? incoming,
+        notificationsGenerated: 0,
+      };
+    }
 
     // Case 1: Brand New Event
     if (!existing) {
-      incoming.currentVersion = 1;
-      this.repository.saveEvent(incoming);
+      const created: CanonicalEvent = { ...incoming, currentVersion: 1 };
+      this.repository.saveEvent(created);
 
       const versionRecord: EventVersion = {
         id: crypto.randomUUID(),
-        eventId: incoming.id,
+        eventId: created.id,
         versionNumber: 1,
-        materialHash: incoming.materialHash,
-        snapshot: { ...incoming },
-        changeSummary: `Initial verified publication of ${incoming.title}`,
-        recordedAt: incoming.lastVerifiedAt,
+        materialHash: created.materialHash,
+        snapshot: { ...created },
+        changeSummary: `Initial verified publication of ${created.title}`,
+        recordedAt: created.lastVerifiedAt,
       };
       this.repository.saveVersion(versionRecord);
 
       // Trigger initial new_event notification
-      this.notificationGenerator.notifyNewEvent(incoming);
+      const notificationsGenerated = this.notificationGenerator.notifyNewEvent(created);
 
       return {
         hasChanged: true,
         isNew: true,
         newVersion: 1,
         fieldChanges: [],
-        event: incoming,
+        event: created,
+        notificationsGenerated,
       };
     }
 
     // Case 2: Out-of-Order Snapshot Check
     // If incoming verification time is strictly older than existing recorded verification, reject to prevent stale overwrites.
-    const incomingTime = new Date(incoming.lastVerifiedAt).getTime();
     const existingTime = new Date(existing.lastVerifiedAt).getTime();
-    if (incomingTime < existingTime) {
+    if (Number.isFinite(existingTime) && incomingTime < existingTime) {
       return {
         hasChanged: false,
         isNew: false,
@@ -87,27 +101,33 @@ export class ChangeDetector {
         newVersion: existing.currentVersion,
         fieldChanges: [],
         event: existing,
+        notificationsGenerated: 0,
       };
     }
 
-    // Case 3: Identity matches, compare Material Hash
-    if (existing.materialHash === incoming.materialHash) {
-      // No material change. Update last verified timestamp only.
-      existing.lastVerifiedAt = incoming.lastVerifiedAt;
-      existing.examSession = incoming.examSession;
-      if (incoming.origin === 'lms' || incoming.origin === 'vitol') {
-        existing.semesterId = incoming.semesterId;
-        existing.courseCode = incoming.courseCode;
-        existing.courseTitle = incoming.courseTitle;
-        existing.classId = incoming.classId;
-        existing.faculty = incoming.faculty;
-        existing.submissionUrl = incoming.submissionUrl;
-      }
-      // If it was previously unconfirmed missing, restore scheduled
-      if (existing.status === 'unconfirmed_missing' && incoming.status === 'scheduled') {
-        existing.status = 'scheduled';
-      }
-      this.repository.saveEvent(existing);
+    // Case 3: Identity matches, check Material Hash & tracked fields
+    const hasTrackedChange = this.hasTrackedFieldChanges(existing, incoming);
+    if (existing.materialHash === incoming.materialHash && !hasTrackedChange) {
+      const refreshed: CanonicalEvent = {
+        ...existing,
+        lastVerifiedAt: incoming.lastVerifiedAt,
+        examSession: incoming.examSession,
+        ...(incoming.origin === 'lms' || incoming.origin === 'vitol'
+          ? {
+              semesterId: incoming.semesterId,
+              courseCode: incoming.courseCode,
+              courseTitle: incoming.courseTitle,
+              classId: incoming.classId,
+              faculty: incoming.faculty,
+              submissionUrl: incoming.submissionUrl,
+            }
+          : {}),
+        status:
+          existing.status === 'unconfirmed_missing' && incoming.status === 'scheduled'
+            ? 'scheduled'
+            : existing.status,
+      };
+      this.repository.saveEvent(refreshed);
 
       return {
         hasChanged: false,
@@ -115,7 +135,8 @@ export class ChangeDetector {
         previousVersion: existing.currentVersion,
         newVersion: existing.currentVersion,
         fieldChanges: [],
-        event: existing,
+        event: refreshed,
+        notificationsGenerated: 0,
       };
     }
 
@@ -126,6 +147,7 @@ export class ChangeDetector {
     const changeSummaries: string[] = [];
 
     // Diff individual material fields
+    this.diffField(fieldChanges, versionId, existing.id, 'title', existing.title, incoming.title, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'startsOn', existing.startsOn, incoming.startsOn, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'startsAt', existing.startsAt, incoming.startsAt, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'endsAt', existing.endsAt, incoming.endsAt, changeSummaries);
@@ -134,7 +156,11 @@ export class ChangeDetector {
     this.diffField(fieldChanges, versionId, existing.id, 'venue', existing.venue, incoming.venue, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'seatLocation', existing.seatLocation, incoming.seatLocation, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'seatNo', existing.seatNo, incoming.seatNo, changeSummaries);
+    this.diffField(fieldChanges, versionId, existing.id, 'slot', existing.slot, incoming.slot, changeSummaries);
+    this.diffField(fieldChanges, versionId, existing.id, 'faculty', existing.faculty, incoming.faculty, changeSummaries);
+    this.diffField(fieldChanges, versionId, existing.id, 'submissionUrl', existing.submissionUrl, incoming.submissionUrl, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'status', existing.status, incoming.status, changeSummaries);
+    this.diffField(fieldChanges, versionId, existing.id, 'cancellationReason', existing.cancellationReason, incoming.cancellationReason, changeSummaries);
 
     // Merge incoming into updated event
     const updatedEvent: CanonicalEvent = {
@@ -160,7 +186,7 @@ export class ChangeDetector {
     this.repository.saveVersion(versionRecord);
 
     // Generate notifications for changed event
-    this.notificationGenerator.notifyChangedEvent(updatedEvent, existing, fieldChanges);
+    const notificationsGenerated = this.notificationGenerator.notifyChangedEvent(updatedEvent, existing, fieldChanges);
 
     return {
       hasChanged: true,
@@ -169,6 +195,7 @@ export class ChangeDetector {
       newVersion: newVersionNumber,
       fieldChanges,
       event: updatedEvent,
+      notificationsGenerated,
     };
   }
 
@@ -181,7 +208,8 @@ export class ChangeDetector {
     incomingEvents: CanonicalEvent[],
     isPartial: boolean = false,
     fetchFailed: boolean = false,
-    errorMessage?: string
+    errorMessage?: string,
+    scope?: { ownerUserId?: string; semesterId?: string }
   ): SyncOutcome {
     const origin = incomingEvents[0]?.origin || (source as any);
 
@@ -222,13 +250,15 @@ export class ChangeDetector {
     let itemsAdded = 0;
     let itemsUpdated = 0;
     let itemsUnaltered = 0;
+    let notificationsGenerated = 0;
     const diffs: DiffResult[] = [];
     const seenSourceIds = new Set<string>();
 
     for (const ev of incomingEvents) {
-      seenSourceIds.add(ev.sourceEventId);
+      seenSourceIds.add(`${ev.ownerUserId}:${ev.sourceEventId}`);
       const diff = this.processEvent(ev);
       diffs.push(diff);
+      notificationsGenerated += diff.notificationsGenerated;
       if (diff.isNew) itemsAdded++;
       else if (diff.hasChanged) itemsUpdated++;
       else itemsUnaltered++;
@@ -237,19 +267,22 @@ export class ChangeDetector {
     // Conservative missing row handling:
     // If a full scan completed successfully, check if any previously scheduled event for this source was absent.
     // Under NO circumstances is it marked cancelled! We mark it 'unconfirmed_missing' to signal stale data to UI.
-    if (!isPartial && incomingEvents.length > 0) {
+    if (!isPartial) {
       const targetStudentIds = new Set(incomingEvents.map((e) => e.ownerUserId));
+      if (scope?.ownerUserId) targetStudentIds.add(scope.ownerUserId);
       const allEvents = this.repository.getAllEvents();
       for (const ev of allEvents) {
-        if (
-          ev.origin === origin &&
-          targetStudentIds.has(ev.ownerUserId) &&
-          incomingEvents.some(incoming => incoming.semesterId === ev.semesterId) &&
-          ev.status === 'scheduled' &&
-          !seenSourceIds.has(ev.sourceEventId)
-        ) {
-          ev.status = 'unconfirmed_missing';
-          this.repository.saveEvent(ev);
+        if (ev.origin !== origin || ev.status !== 'scheduled') continue;
+        if (seenSourceIds.has(`${ev.ownerUserId}:${ev.sourceEventId}`)) continue;
+        if (targetStudentIds.size > 0 && !targetStudentIds.has(ev.ownerUserId)) continue;
+        const semesterMatch = scope?.semesterId !== undefined
+          ? ev.semesterId === scope.semesterId
+          : incomingEvents.length === 0 ||
+            incomingEvents.some(
+              (incoming) => incoming.ownerUserId === ev.ownerUserId && incoming.semesterId === ev.semesterId
+            );
+        if (semesterMatch) {
+          this.repository.saveEvent({ ...ev, status: 'unconfirmed_missing' });
         }
       }
     }
@@ -260,9 +293,30 @@ export class ChangeDetector {
       itemsAdded,
       itemsUpdated,
       itemsUnaltered,
-      notificationsGenerated: itemsAdded + itemsUpdated,
+      notificationsGenerated,
       diffs,
     };
+  }
+
+  private hasTrackedFieldChanges(existing: CanonicalEvent, incoming: CanonicalEvent): boolean {
+    const statusUnconfirmedRestore = existing.status === 'unconfirmed_missing' && incoming.status === 'scheduled';
+    const fields: Array<[string | undefined, string | undefined]> = [
+      [existing.title, incoming.title],
+      [existing.startsOn, incoming.startsOn],
+      [existing.startsAt, incoming.startsAt],
+      [existing.endsAt, incoming.endsAt],
+      [existing.reportingAt, incoming.reportingAt],
+      [existing.dueAt, incoming.dueAt],
+      [existing.venue, incoming.venue],
+      [existing.seatLocation, incoming.seatLocation],
+      [existing.seatNo, incoming.seatNo],
+      [existing.slot, incoming.slot],
+      [existing.faculty, incoming.faculty],
+      [existing.submissionUrl, incoming.submissionUrl],
+      [existing.cancellationReason, incoming.cancellationReason],
+      statusUnconfirmedRestore ? ['scheduled', 'scheduled'] : [existing.status, incoming.status],
+    ];
+    return fields.some(([a, b]) => (a || null) !== (b || null));
   }
 
   private diffField(

@@ -12,6 +12,7 @@ export const INTRO_SEEN_KEY = 'catalystcc-intro-seen';
 export function IntroOverlay({onComplete, forcePlay = false}: IntroOverlayProps) {
   const [fading, setFading] = useState(false);
   const exitTimer = useRef<number | undefined>(undefined);
+  const skipButton = useRef<HTMLButtonElement>(null);
 
   const finish = useCallback(() => {
     if (exitTimer.current !== undefined) return;
@@ -45,25 +46,36 @@ export function IntroOverlay({onComplete, forcePlay = false}: IntroOverlayProps)
       return;
     }
 
-    const skipOnKey = (event: KeyboardEvent) => {
+    const previousFocus = document.activeElement;
+    skipButton.current?.focus({ preventScroll: true });
+
+    const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' || (event.key === ' ' && event.target === document.body)) {
         event.preventDefault();
         finish();
+        return;
+      }
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        skipButton.current?.focus({ preventScroll: true });
       }
     };
-    window.addEventListener('keydown', skipOnKey);
+    window.addEventListener('keydown', onKeyDown);
     const holdTimer = window.setTimeout(finish, 1850);
     return () => {
       window.clearTimeout(holdTimer);
       window.clearTimeout(exitTimer.current);
       exitTimer.current = undefined;
-      window.removeEventListener('keydown', skipOnKey);
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
   }, [finish, forcePlay, onComplete]);
 
   return (
     <section className="planner-intro" aria-label="CATalystCC intro" data-fading={fading || undefined}>
-      <button type="button" className="planner-intro-skip" aria-label="Skip intro animation" onClick={finish}>
+      <button ref={skipButton} type="button" className="planner-intro-skip" aria-label="Skip intro animation" onClick={finish}>
         Skip <ArrowRight size={16} aria-hidden="true"/>
       </button>
       <div className="planner-intro-content">

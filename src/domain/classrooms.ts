@@ -50,6 +50,7 @@ export interface ClassroomSnapshot {
 export type ClassroomAction =
   | { type: 'create'; name: string; courseCode: string }
   | { type: 'join'; token: string }
+  | { type: 'rotate-invite'; roomId: string }
   | { type: 'delete'; roomId: string; name: string }
   | { type: 'role'; roomId: string; memberId: string; role: 'moderator' | 'member' }
   | { type: 'add'; roomId: string; event: PlannerEventInput }

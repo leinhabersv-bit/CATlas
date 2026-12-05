@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import https from 'node:https';
 import {EventEmitter} from 'node:events';
 import {readFileSync} from 'node:fs';
-import {authenticateVtop, initVtopSession, sessionMap, makeHttpsRequest, mergeCookies} from '../src/connectors/vtop/vtopAuth.js';
+import {authenticateVtop, initVtopSession, sessionMap, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX} from '../src/connectors/vtop/vtopAuth.js';
 import {VtopParser} from '../src/connectors/vtop/vtopParser.js';
 import {VtopConnector} from '../src/connectors/vtop/vtopConnector.js';
 
@@ -282,5 +282,218 @@ describe('Schedule parser integrity',()=>{
   it('structural diagnostics redact student and academic values',()=>{
     const diagnostic=JSON.stringify(VtopParser.inspectStructure(table(row())+'<input name="authorizedID" value="private-token">'));
     for (const value of ['TEST1001','Synthetic Course','12-Dec-2026','02:00','private-token']) expect(diagnostic).not.toContain(value);
+  });
+
+  it('handles nested tables, colspan/rowspan, Sept/full months, dot/range times, benign notes, unpublished dashes, lab kind, and canonical CAT series',()=>{
+    const html=`
+      <style>.x{content:"session expired"}</style>
+      <template><input name="username"></template>
+      <table class="layoutWrapper"><tr><td>
+        <h2>Continuous Assessment Test - I</h2>
+        <table>
+          <tr><th>Course Code</th><th>Course Title</th><th>Class ID</th><th>Exam Date</th><th>Session</th><th>Exam Time</th><th>Notice</th></tr>
+          <tr><td colspan="7">Note: Carry your ID card.</td></tr>
+          <tr><td rowspan="2">CS-101</td><td rowspan="2">Systems</td><td rowspan="2">VL202601</td><td>12-Sept-2026 (Saturday)</td><td>AN</td><td>2:00 - 4:00 PM</td><td></td></tr>
+          <tr><td>15 September 2026 - Forenoon</td><td>FN</td><td>09.30 A.M. - 11.00 A.M.</td><td></td></tr>
+          <tr><td>CS-102</td><td>Networks</td><td>VL202602</td><td>-</td><td>-</td><td>N/A</td><td></td></tr>
+        </table>
+        <h2>Lab FAT</h2>
+        <table>
+          <tr><th>Course Code</th><th>Exam Date</th><th>Exam Time</th></tr>
+          <tr><td>CS-103</td><td>20-Dec-2026</td><td>09:00 AM - 12:00 PM</td></tr>
+        </table>
+      </td></tr></table>
+    `;
+    const parsed=VtopParser.parseExamHtml(html);
+    expect(parsed.success).toBe(true);
+    expect(parsed.isPartial).toBe(false);
+    expect(parsed.exams).toHaveLength(4);
+    expect(parsed.exams[0]).toMatchObject({courseCode:'CS-101',classId:'VL202601',examDate:'2026-09-12',examTime:'14:00',examEndTime:'16:00',kind:'cat'});
+    expect(parsed.exams[1]).toMatchObject({courseCode:'CS-101',classId:'VL202601',examDate:'2026-09-15',examTime:'09:30',examEndTime:'11:00',kind:'cat'});
+    expect(parsed.exams[2]).toMatchObject({courseCode:'CS-102',examDate:undefined,examSession:undefined,examTime:undefined});
+    expect(parsed.exams[3]).toMatchObject({courseCode:'CS-103',kind:'lab'});
+
+    const catRoman=VtopParser.parseExamHtml('<h2>CAT - I</h2>'+table(row()));
+    const catNum=VtopParser.parseExamHtml('<h2>CAT 1</h2>'+table(row()));
+    expect(catRoman.exams[0]?.sourceEventId).toBe(catNum.exams[0]?.sourceEventId);
+    const catII=VtopParser.parseExamHtml('<h2>CAT II</h2>'+table(row()));
+    expect(catII.exams[0]?.sourceEventId).not.toBe(catNum.exams[0]?.sourceEventId);
+
+    const regs=VtopParser.parseRegistrations('<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>CS-101 Intro Systems</td><td>VL202601</td></tr></table>');
+    expect(regs).toEqual([{courseCode:'CS-101',classId:'VL202601',courseTitle:'Intro Systems'}]);
+  });
+});
+
+describe('VTOP security and protocol hardening regressions', () => {
+  it('enforces a total request deadline even if response data trickles slowly', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(https, 'request').mockImplementation(((_options: any, callback: any) => {
+        const request = new EventEmitter() as any;
+        request.write = vi.fn();
+        request.destroy = vi.fn();
+        request.end = () => {
+          const response = new EventEmitter() as any;
+          response.statusCode = 200;
+          response.headers = {};
+          callback(response);
+          response.emit('data', Buffer.from('partial'));
+        };
+        return request;
+      }) as any);
+
+      const reqPromise = makeHttpsRequest('/vtop/login', { timeoutMs: 500 });
+      const rejection = expect(reqPromise).rejects.toThrow(/timed out after 500ms/);
+      await vi.advanceTimersByTimeAsync(500);
+      await rejection;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('deletes cookies for Max-Age <= 0 and ignores empty cookie entries', () => {
+    expect(mergeCookies(['A=1', 'B=2', 'C=3'], ['A=x; Max-Age = -1', 'B=y; max-age=00'])).toEqual(['C=3']);
+    expect(mergeCookies(''.split(/;\s*/), ['JSESSIONID=abc; Path=/'])).toEqual(['JSESSIONID=abc']);
+    expect(mergeCookies(''.split(/;\s*/), undefined)).toEqual([]);
+  });
+
+  it('extracts attributes across quoted > and skips empty inputs and hidden markup', () => {
+    const html = `
+      <!-- <input name="_csrf" value="comment-csrf"> -->
+      <script>const x = '<input name="_csrf" value="script-csrf">';</script>
+      <template><input name="authorizedID" value="template-id"></template>
+      <input name="_csrf" value="">
+      <input title="a > b" name="_csrf" value="real&lt;&gt;&#39;1&#39;&#x21;">
+      <input data-x="1 > 2" id="authorizedID" value="ID&amp;42">
+    `;
+    expect(inputValue(html, ['_csrf'])).toBe("real<>'1'!");
+    expect(extractAuthorizedIDX(html)).toBe('ID&42');
+  });
+
+  it('rejects interactive challenges (h-captcha, cf-turnstile, OTP, and g-recaptcha+captchaStr)', async () => {
+    for (const challenge of [
+      '<div class="g-recaptcha"></div><input name="captchaStr">',
+      '<div class="h-captcha"></div>',
+      '<div class="cf-turnstile"></div>',
+      '<input name="otpCode">',
+    ]) {
+      sessionMap.set('attempt', { cookies: ['JSESSIONID=synthetic'], csrf: 'csrf', createdAt: Date.now() });
+      upstream([{ body: `<form><input name="username"><input name="password">${challenge}</form>` }]);
+      expect(await authenticateVtop('attempt', 'SYNTHETIC', 'pw', 'MANUAL')).toMatchObject({
+        success: false,
+        error: 'VTOP_INTERACTIVE_CHALLENGE',
+      });
+    }
+  });
+
+  it('resolves relative redirect/protocol-relative captcha URLs, checks image content-type, and merges image cookies', async () => {
+    const requests = upstream([
+      { headers: { 'set-cookie': ['JSESSIONID=1'] }, body: '<input name="_csrf" value="c1">' },
+      { status: 302, headers: { location: '/vtop/init/step' } },
+      { status: 302, headers: { location: 'login' } },
+      { body: '<form action="/vtop/login"><input name="_csrf" value="c2"><input name="username"><input name="password"><input name="captchaStr"><div id="captchaBlock"><img src="//vtopcc.vit.ac.in/vtop/captcha/img"></div></form>' },
+      { status: 200, headers: { 'content-type': 'image/png', 'set-cookie': ['CAPTCHA=xyz'] }, body: 'pngbytes' },
+    ]);
+    const res = await initVtopSession();
+    expect(requests[3]!.options.path).toBe('/vtop/init/login');
+    expect(requests[4]!.options.path).toBe('/vtop/captcha/img');
+    expect(res.captchaImage).toMatch(/^data:image\/png;base64,/);
+    expect(sessionMap.get(res.sessionId)?.cookies).toEqual(['JSESSIONID=1', 'CAPTCHA=xyz']);
+
+    upstream([
+      { body: '<input name="_csrf" value="c1">' },
+      { status: 200, body: '<form action="/vtop/login"><input name="_csrf" value="c2"><input name="username"><input name="password"><div id="captchaBlock"><img src="/vtop/captcha"></div></form>' },
+      { status: 500, headers: { 'content-type': 'text/html' }, body: '<html>error</html>' },
+    ]);
+    await expect(initVtopSession()).rejects.toThrow('VTOP_CAPTCHA_IMAGE_INVALID');
+  });
+
+  it('blocks 307/308 on login POST, preserves visitedLoginAgain across hops, reads studentName from protectedHtml, and detects 3-month password expiry', async () => {
+    sessionMap.set('a307', { cookies: ['JSESSIONID=1'], csrf: 'c', createdAt: Date.now() });
+    upstream([{ status: 307, headers: { location: '/vtop/open/page' } }]);
+    expect(await authenticateVtop('a307', 'SYNTHETIC', 'pw', 'MANUAL')).toMatchObject({
+      success: false,
+      error: 'AUTH_RESPONSE_UNRECOGNIZED',
+    });
+
+    sessionMap.set('ahop', { cookies: ['JSESSIONID=1'], csrf: 'c', createdAt: Date.now() });
+    upstream([
+      { status: 302, headers: { location: '/vtop/login/retry' } },
+      { status: 302, headers: { location: '/vtop/open/page' } },
+      { body: '<p>Welcome Wrong Page</p>' },
+    ]);
+    expect(await authenticateVtop('ahop', 'SYNTHETIC', 'pw', 'MANUAL')).toMatchObject({
+      success: false,
+      error: 'AUTH_FAILED',
+    });
+
+    sessionMap.set('aname', { cookies: ['JSESSIONID=1'], csrf: 'c', createdAt: Date.now() });
+    upstream([
+      { status: 302, headers: { location: '/vtop/open/page' } },
+      { body: '<p>Welcome Wrong Redirect Name</p>' },
+      { body: protectedPage + '<p>Welcome Real Student</p>' },
+    ]);
+    expect(await authenticateVtop('aname', 'SYNTHETIC', 'pw', 'MANUAL')).toMatchObject({
+      success: true,
+      studentName: 'Real Student',
+    });
+
+    sessionMap.set('aexp', { cookies: ['JSESSIONID=1'], csrf: 'c', createdAt: Date.now() });
+    upstream([{ body: '<p>Your password must be changed every 3 months</p>' }]);
+    expect(await authenticateVtop('aexp', 'SYNTHETIC', 'pw', 'MANUAL')).toMatchObject({
+      success: false,
+      error: 'PASSWORD_EXPIRED',
+    });
+  });
+
+  it('hardens VtopConnector session lifecycle, status checks, and state preservation', async () => {
+    const connector = new VtopConnector();
+    connector.setSession({ source: 'vtop', authorizedId: 'server-id', csrfToken: 'csrf', cookies: 'JSESSIONID=old', createdAt: new Date().toISOString(), expiresAt: 'invalid-date' });
+    const expiredRes = await connector.sync({ studentId: 'SYNTHETIC' });
+    expect(expiredRes).toMatchObject({ success: false, errorClassification: 'AUTH_EXPIRED' });
+    expect(connector.getStatusReport().status).toBe('auth_required');
+    connector.clearSession();
+    expect(connector.getStatusReport().status).toBe('unconfigured');
+
+    // 5xx body mentioning "session expired" does not wipe session
+    connector.setSession({ source: 'vtop', authorizedId: 'server-id', csrfToken: 'csrf', cookies: 'JSESSIONID=old', createdAt: new Date().toISOString() });
+    upstream([{ status: 502, body: '<p>Gateway session expired</p>' }]);
+    const res502 = await connector.sync({ studentId: 'SYNTHETIC' });
+    expect(res502).toMatchObject({ success: false, errorClassification: 'UPSTREAM_5XX' });
+    expect(connector.getSession()?.cookies).toBe('JSESSIONID=old');
+
+    // Ignores "session expired" in <script> and preserves prior verified state on failure
+    upstream([
+      { body: '<select id="semesterSubId"><option value="CH20262701">Fall</option></select>' },
+      { body: '<select id="semesterSubId"><option value="CH20262701">Fall</option></select>' },
+      { body: '<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic</td><td>CH0001</td></tr></table>' },
+      { body: '<script>const msg="session expired";</script>' + table(row()) },
+    ]);
+    expect((await connector.sync({ studentId: 'SYNTHETIC' })).success).toBe(true);
+    expect(connector.getVerifiedTimetable()?.semesterId).toBe('CH20262701');
+
+    // Now simulate a new semester whose exam fetch fails with 502: prior CH20262701 timetable must stay intact
+    upstream([
+      { body: '<select id="semesterSubId"><option value="CH20262702">Winter</option></select>' },
+      { body: '<select id="semesterSubId"><option value="CH20262702">Winter</option></select>' },
+      { body: '<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST2002 New</td><td>CH0002</td></tr></table>' },
+      { status: 502, body: 'bad gateway' },
+    ]);
+    expect((await connector.sync({ studentId: 'SYNTHETIC' })).success).toBe(false);
+    expect(connector.getVerifiedTimetable()).toMatchObject({
+      semesterId: 'CH20262701',
+      registrations: [{ courseCode: 'TEST1001', classId: 'CH0001' }],
+    });
+
+    // Guard setSession() mid-sync
+    let resolvePending!: (val: string) => void;
+    vi.spyOn(connector as any, 'fetchLiveExamSchedule').mockReturnValue(new Promise<string>((r) => { resolvePending = r; }));
+    const inFlight = connector.sync({ studentId: 'SYNTHETIC' });
+    connector.setSession({ source: 'vtop', authorizedId: 'new-id', csrfToken: 'new-csrf', cookies: 'JSESSIONID=new', createdAt: new Date().toISOString() });
+    resolvePending('<p>session expired</p>');
+    const midRes = await inFlight;
+    expect(midRes.success).toBe(false);
+    expect(connector.getSession()?.authorizedId).toBe('new-id');
+    expect(connector.getStatusReport().lastErrorMessage).toBeUndefined();
   });
 });

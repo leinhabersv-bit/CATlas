@@ -35,7 +35,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
         {syncJob && !isOffline && <span className="workspace-sync-short-label" aria-hidden="true">Sync…</span>}
       </span>
     </Button>
-    {open && createPortal(<Modal isOpen={open} onClose={()=>{if(!busy)setOpen(false);}} title="What would you like to sync?" maxWidth="sm" className="sync-picker">
+    {open && createPortal(<Modal isOpen={open} onClose={()=>{if(!busy)setOpen(false);}} closeDisabled={busy !== null} title="What would you like to sync?" maxWidth="sm" className="sync-picker">
       <div className="sync-options" aria-busy={busy !== null}>
         <p className="sync-intro">{isOffline
           ? 'Reconnect to sync. Your saved schedule is still available.'

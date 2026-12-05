@@ -116,6 +116,10 @@ export function makeHttpsRequest(
       headers['Content-Length'] = String(Buffer.byteLength(postData));
     }
 
+    const timeoutMs = Number.isFinite(options.timeoutMs) && (options.timeoutMs as number) > 0
+      ? (options.timeoutMs as number)
+      : 10000;
+
     const reqOptions: https.RequestOptions = {
       hostname: targetUrl.hostname,
       port: 443,
@@ -124,7 +128,27 @@ export function makeHttpsRequest(
       headers,
       ca: VTOP_CA_BUNDLE,
       rejectUnauthorized: true,
-      timeout: options.timeoutMs || 10000,
+      timeout: timeoutMs,
+    };
+
+    let settled = false;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    const finishResolve = (value: {
+      statusCode: number;
+      headers: Record<string, string | string[] | undefined>;
+      body: string;
+      rawBody: Buffer;
+    }) => {
+      if (settled) return;
+      settled = true;
+      if (deadlineTimer) clearTimeout(deadlineTimer);
+      resolve(value);
+    };
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      if (deadlineTimer) clearTimeout(deadlineTimer);
+      reject(err);
     };
 
     const req = https.request(reqOptions, (res) => {
@@ -132,14 +156,19 @@ export function makeHttpsRequest(
       let size = 0;
       res.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > 4 * 1024 * 1024) req.destroy(new Error('UPSTREAM_RESPONSE_TOO_LARGE'));
-        else chunks.push(chunk);
+        if (size > 4 * 1024 * 1024) {
+          const err = new Error('UPSTREAM_RESPONSE_TOO_LARGE');
+          req.destroy(err);
+          finishReject(err);
+        } else {
+          chunks.push(chunk);
+        }
       });
-      res.on('error', reject);
-      res.on('aborted', () => reject(new Error('UPSTREAM_RESPONSE_ABORTED')));
+      res.on('error', (err) => finishReject(err instanceof Error ? err : new Error(String(err))));
+      res.on('aborted', () => finishReject(new Error('UPSTREAM_RESPONSE_ABORTED')));
       res.on('end', () => {
         const rawBody = Buffer.concat(chunks);
-        resolve({
+        finishResolve({
           statusCode: res.statusCode || 200,
           headers: res.headers,
           body: rawBody.toString('utf-8'),
@@ -148,12 +177,19 @@ export function makeHttpsRequest(
       });
     });
 
+    deadlineTimer = setTimeout(() => {
+      const err = new Error(`Upstream request to ${targetUrl.hostname} timed out after ${timeoutMs}ms`);
+      req.destroy(err);
+      finishReject(err);
+    }, timeoutMs);
+
     req.on('timeout', () => {
-      req.destroy();
-      reject(new Error(`Upstream request to ${targetUrl.hostname} timed out after ${options.timeoutMs || 10000}ms`));
+      const err = new Error(`Upstream request to ${targetUrl.hostname} timed out after ${timeoutMs}ms`);
+      req.destroy(err);
+      finishReject(err);
     });
 
-    req.on('error', (err) => reject(err));
+    req.on('error', (err) => finishReject(err instanceof Error ? err : new Error(String(err))));
 
     if (postData) {
       req.write(postData);
@@ -163,17 +199,41 @@ export function makeHttpsRequest(
 }
 
 export function mergeCookies(existing: string[], setCookieHeader: string | string[] | undefined): string[] {
-  if (!setCookieHeader) return existing;
+  const jar = existing.map((c) => c.trim()).filter(Boolean);
+  if (!setCookieHeader) return jar;
   const headers = Array.isArray(setCookieHeader) ? setCookieHeader : [setCookieHeader];
-  const jar = [...existing];
   for (const h of headers) {
-    const cookiePart = h.split(';')[0]?.trim();
+    const parts = h.split(';');
+    const cookiePart = parts[0]?.trim();
     if (!cookiePart) continue;
-    const name = cookiePart.split('=')[0]?.trim();
+    const eqIdx = cookiePart.indexOf('=');
+    const name = (eqIdx >= 0 ? cookiePart.slice(0, eqIdx) : cookiePart).trim();
     if (!name) continue;
-    const existingIdx = jar.findIndex((c) => c.startsWith(`${name}=`));
-    const expires = h.match(/;\s*expires=([^;]+)/i)?.[1];
-    if (/;\s*max-age=0(?:;|$)/i.test(h) || (expires && Date.parse(expires) <= Date.now())) {
+    const existingIdx = jar.findIndex((c) => {
+      const idx = c.indexOf('=');
+      return (idx >= 0 ? c.slice(0, idx) : c).trim() === name;
+    });
+    let shouldDelete = false;
+    let hasMaxAge = false;
+    let hasExpiredExpires = false;
+    for (const attr of parts.slice(1)) {
+      const trimmedAttr = attr.trim();
+      const maxAgeMatch = trimmedAttr.match(/^max-age\s*=\s*(.+)$/i);
+      if (maxAgeMatch) {
+        const val = maxAgeMatch[1]!.trim().replace(/^["']|["']$/g, '');
+        if (/^[+-]?\d+(?:\.\d+)?$/.test(val)) {
+          hasMaxAge = true;
+          if (Number(val) <= 0) shouldDelete = true;
+        }
+      }
+      const expiresMatch = trimmedAttr.match(/^expires\s*=\s*(.+)$/i);
+      if (expiresMatch) {
+        const exp = Date.parse(expiresMatch[1]!.trim());
+        if (Number.isFinite(exp) && exp <= Date.now()) hasExpiredExpires = true;
+      }
+    }
+    if (!hasMaxAge && hasExpiredExpires) shouldDelete = true;
+    if (shouldDelete) {
       if (existingIdx >= 0) jar.splice(existingIdx, 1);
       continue;
     }
@@ -186,15 +246,34 @@ export function mergeCookies(existing: string[], setCookieHeader: string | strin
   return jar;
 }
 
+export function visibleMarkup(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->|<(script|style|template)\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/\1\s*>/gi, ' ');
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(amp|lt|gt|quot|apos|#x[0-9a-f]+|#\d+);/gi, (full, entity: string) => {
+    if (entity.startsWith('#')) {
+      const code = entity[1]?.toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[entity.toLowerCase()] ?? full;
+  });
+}
+
 export function inputValue(html: string, names: string[]): string | null {
-  const allowed = new Set(names.map((n) => n.toLowerCase()));
-  for (const tag of html.match(/<input\b[^>]*>/gi) || []) {
+  const cleanHtml = visibleMarkup(html);
+  const targetNames = names.map((n) => n.toLowerCase());
+  for (const tag of cleanHtml.match(/<input\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi) || []) {
     const attributes = new Map<string, string>();
-    for (const match of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+    for (const match of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g)) {
       attributes.set(match[1]!.toLowerCase(), match[2] ?? match[3] ?? match[4] ?? '');
     }
-    if (names.some(n => [attributes.get('name'), attributes.get('id')].some(a => a?.toLowerCase() === n.toLowerCase()))) {
-      return (attributes.get('value') || '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"') || null;
+    if (targetNames.some((n) => [attributes.get('name'), attributes.get('id')].some((a) => a?.toLowerCase() === n))) {
+      const rawValue = attributes.get('value');
+      if (rawValue !== undefined) {
+        const decoded = decodeHtmlEntities(rawValue);
+        if (decoded) return decoded;
+      }
     }
   }
   return null;
@@ -204,19 +283,24 @@ function extractCsrf(html: string): string | null {
   return inputValue(html, ['_csrf']);
 }
 
-function visibleMarkup(html:string) {
-  return html.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1>/gi,' ');
-}
-
 function studentLoginForm(html:string) {
-  return (visibleMarkup(html).match(/<form\b[^>]*>[\s\S]*?<\/form>/gi) || []).find(form =>
-    /<input\b[^>]*(?:name|id)\s*=\s*["']username["']/i.test(form) &&
-    /<input\b[^>]*(?:name|id)\s*=\s*["']password["']/i.test(form));
+  return (visibleMarkup(html).match(/<form\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/form\s*>/gi) || []).find(form =>
+    /<input\b(?:"[^"]*"|'[^']*'|[^>"'])*\b(?:name|id)\s*=\s*["']username["']/i.test(form) &&
+    /<input\b(?:"[^"]*"|'[^']*'|[^>"'])*\b(?:name|id)\s*=\s*["']password["']/i.test(form));
 }
 
 function interactiveLoginForm(form:string) {
-  return /\bg-recaptcha\b|\bname\s*=\s*["']gResponse["']/i.test(form) &&
-    !/<input\b[^>]*(?:name|id)\s*=\s*["']captchaStr["']/i.test(form);
+  const clean = visibleMarkup(form);
+  if (/\b(?:g-recaptcha(?:-response)?|h-captcha(?:-response)?|cf-turnstile(?:-response)?)\b/i.test(clean)) {
+    return true;
+  }
+  if (/\b(?:name|id)\s*=\s*["'](?:gResponse|g-recaptcha-response|h-captcha-response|cf-turnstile-response)["']/i.test(clean)) {
+    return true;
+  }
+  if (/<input\b(?:"[^"]*"|'[^']*'|[^>"'])*\b(?:(?:name|id)\s*=\s*["'][^"']*\bt?otp[^"']*["']|autocomplete\s*=\s*["']one-time-code["'])/i.test(clean)) {
+    return true;
+  }
+  return false;
 }
 
 function vtopLoginFailure(html:string): VtopAuthResult | undefined {
@@ -233,6 +317,9 @@ function vtopLoginFailure(html:string): VtopAuthResult | undefined {
   }
   if (/invalid\s*(?:user\s*name|login\s*id|user\s*id|password|credentials|registration\s*(?:number|no\.?))|user\s*does\s*not\s*exist/i.test(text)) {
     return {success:false,error:'INVALID_CREDENTIALS',message:'VTOP rejected the username or password.'};
+  }
+  if (/\bpassword\b[^.!?\n]{0,120}\bmonths?\b|\b\d+\s*months?\b[^.!?\n]{0,120}\bpassword\b/i.test(text)) {
+    return {success:false,error:'PASSWORD_EXPIRED',message:'Your VTOP password expired. Change it on the official portal.'};
   }
 }
 
@@ -287,38 +374,45 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
   cookies = mergeCookies(cookies, r2.headers['set-cookie']);
 
   // 3. Follow redirect loop (302 -> /vtop/init/page -> 302 -> /vtop/login)
+  let currentUrl = new URL('/vtop/prelogin/setup', `https://${VTOP_HOST}/`);
   let pageWithCaptcha = r2;
   let redirectCount = 0;
-  let nextUrl = r2.headers.location ? String(r2.headers.location) : undefined;
 
-  while (nextUrl && redirectCount < 5) {
+  while ([301, 302, 303, 307, 308].includes(pageWithCaptcha.statusCode) && redirectCount < 5) {
+    const loc = pageWithCaptcha.headers.location;
+    if (typeof loc !== 'string' || !loc.trim()) break;
     redirectCount++;
-    pageWithCaptcha = await makeHttpsRequest(nextUrl, {
+    const previousUrl = currentUrl.href;
+    currentUrl = new URL(loc, previousUrl);
+    pageWithCaptcha = await makeHttpsRequest(currentUrl.href, {
       headers: {
         Cookie: cookies.join('; '),
-        Referer: `https://${VTOP_HOST}/vtop/login`,
+        Referer: previousUrl,
       },
     });
     cookies = mergeCookies(cookies, pageWithCaptcha.headers['set-cookie']);
-    nextUrl = pageWithCaptcha.headers.location ? String(pageWithCaptcha.headers.location) : undefined;
   }
 
-  if (nextUrl || pageWithCaptcha.statusCode !== 200) throw new Error('VTOP_LOGIN_PAGE_REJECTED');
+  if ([301, 302, 303, 307, 308].includes(pageWithCaptcha.statusCode) || pageWithCaptcha.statusCode !== 200) {
+    throw new Error('VTOP_LOGIN_PAGE_REJECTED');
+  }
   const studentForm = studentLoginForm(pageWithCaptcha.body);
   if (!studentForm) throw new Error('VTOP_STUDENT_FORM_UNRECOGNIZED');
   if (interactiveLoginForm(studentForm)) {
     throw new Error('VTOP_INTERACTIVE_CHALLENGE_UNSUPPORTED: Complete this challenge on the official university portal.');
   }
-  const action = studentForm.match(/<form\b[^>]*action=["']([^"']+)["']/i)?.[1] || '/vtop/login';
-  const loginUrl = new URL(action, `https://${VTOP_HOST}/vtop/login`);
+  const action = studentForm.match(/<form\b(?:"[^"]*"|'[^']*'|[^>"'])*\baction\s*=\s*["']([^"']+)["']/i)?.[1] || '/vtop/login';
+  const loginUrl = new URL(decodeHtmlEntities(action), currentUrl.href);
   if (loginUrl.origin !== `https://${VTOP_HOST}` || loginUrl.pathname !== '/vtop/login') throw new Error('VTOP_STUDENT_FORM_ACTION_REJECTED');
 
   // 4. Extract live CAPTCHA image and form CSRF token
+  const visiblePage = visibleMarkup(pageWithCaptcha.body);
   const captchaImgMatch =
     studentForm.match(/src=["'](data:image\/[^"']+)["']/i) ||
-    pageWithCaptcha.body.match(/<img[^>]+src=["']([^"']+)["'][^>]*id=["']captchaImage["']/i) ||
-    pageWithCaptcha.body.match(/<img[^>]+src=["']([^"']+)["'][^>]*button-addon2/i) ||
-    pageWithCaptcha.body.match(/id=["']captchaBlock["'][\s\S]*?<img[^>]+src=["']([^"']+)["']/i);
+    visiblePage.match(/<img\b(?:"[^"]*"|'[^']*'|[^>"'])*\bsrc=["']([^"']+)["'](?:"[^"]*"|'[^']*'|[^>"'])*\bid=["']captchaImage["']/i) ||
+    visiblePage.match(/<img\b(?:"[^"]*"|'[^']*'|[^>"'])*\bid=["']captchaImage["'](?:"[^"]*"|'[^']*'|[^>"'])*\bsrc=["']([^"']+)["']/i) ||
+    visiblePage.match(/<img\b(?:"[^"]*"|'[^']*'|[^>"'])*\bsrc=["']([^"']+)["'](?:"[^"]*"|'[^']*'|[^>"'])*button-addon2/i) ||
+    visiblePage.match(/id=["']captchaBlock["'][\s\S]*?<img\b(?:"[^"]*"|'[^']*'|[^>"'])*\bsrc=["']([^"']+)["']/i);
 
   if (!captchaImgMatch || !captchaImgMatch[1]) {
     if (attempt < 2) {
@@ -328,19 +422,30 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
     throw new Error('VTOP CAPTCHA image element not found in login response');
   }
 
-  let captchaImage = captchaImgMatch[1];
+  let captchaImage = decodeHtmlEntities(captchaImgMatch[1].trim());
   if (!captchaImage.startsWith('data:image')) {
-    const imgUrl = captchaImage.startsWith('http')
-      ? captchaImage
-      : `https://${VTOP_HOST}${captchaImage.startsWith('/') ? '' : '/vtop/'}${captchaImage}`;
+    const imgUrl = new URL(captchaImage, currentUrl.href).href;
 
     const imgRes = await makeHttpsRequest(imgUrl, {
       headers: {
         Cookie: cookies.join('; '),
-        Referer: `https://${VTOP_HOST}/vtop/login`,
+        Referer: currentUrl.href,
       },
     });
-    captchaImage = `data:image/jpeg;base64,${imgRes.rawBody.toString('base64')}`;
+    cookies = mergeCookies(cookies, imgRes.headers['set-cookie']);
+    const rawContentType = imgRes.headers['content-type'] ?? imgRes.headers['Content-Type'];
+    const contentTypeStr = Array.isArray(rawContentType) ? rawContentType[0] : rawContentType;
+    const mimeType = typeof contentTypeStr === 'string' ? contentTypeStr.split(';')[0]!.trim().toLowerCase() : '';
+    if (
+      imgRes.statusCode !== 200 ||
+      !mimeType.startsWith('image/') ||
+      !/^image\/[a-z0-9.+-]+$/i.test(mimeType) ||
+      mimeType === 'image/svg+xml' ||
+      imgRes.rawBody.length === 0
+    ) {
+      throw new Error('VTOP_CAPTCHA_IMAGE_INVALID');
+    }
+    captchaImage = `data:${mimeType};base64,${imgRes.rawBody.toString('base64')}`;
   }
 
   const finalCsrf = extractCsrf(studentForm);
@@ -415,11 +520,20 @@ export async function authenticateVtop(
     let visitedLoginAgain = false;
     for (let redirects = 0; redirects < 6; redirects++) {
       if (![301, 302, 303, 307, 308].includes(destPage.statusCode)) break;
+      if (redirects === 0 && (destPage.statusCode === 307 || destPage.statusCode === 308)) {
+        return {
+          success: false,
+          error: 'AUTH_RESPONSE_UNRECOGNIZED',
+          message: 'VTOP requested an unsupported login redirect. Try again.',
+        };
+      }
       const next = destPage.headers.location;
-      if (typeof next !== 'string') break;
+      if (typeof next !== 'string' || !next.trim()) break;
       const previousUrl = destination.href;
       destination = new URL(next, previousUrl);
-      visitedLoginAgain = /^\/vtop\/login(?:\/|$)/i.test(destination.pathname);
+      if (/^\/vtop\/login(?:\/|$)/i.test(destination.pathname)) {
+        visitedLoginAgain = true;
+      }
       destPage = await makeHttpsRequest(destination.href, {
         headers: { Cookie: currentCookies.join('; '), Referer: previousUrl },
       });
@@ -448,8 +562,9 @@ export async function authenticateVtop(
     currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
     const location = String(verified.headers.location || '');
     const protectedHtml = verified.body;
+    const cleanProtected = visibleMarkup(protectedHtml);
     const looksLikeLogin = !!studentLoginForm(protectedHtml);
-    const protectedMarker = /authorizedID(?:X)?|student\s*(?:dashboard|profile)|sign\s*out|log\s*out/i.test(protectedHtml);
+    const protectedMarker = /authorizedID(?:X)?|student\s*(?:dashboard|profile)|sign\s*out|log\s*out/i.test(cleanProtected);
     if (verified.statusCode !== 200 || /\/vtop\/login/i.test(location) || looksLikeLogin || !protectedMarker) {
       return vtopLoginFailure(protectedHtml) ?? { success:false,error:'PROTECTED_RESOURCE_REJECTED',message:'VTOP did not confirm your session. Use the new CAPTCHA and try again.' };
     }
@@ -463,15 +578,16 @@ export async function authenticateVtop(
     const newCsrf = extractCsrf(protectedHtml);
     if (!newCsrf) return {success:false,error:'AUTH_RESPONSE_UNRECOGNIZED',message:'VTOP protected response did not supply a CSRF token.'};
 
-    // Extract student name if present
+    // Extract student name if present from verified protectedHtml only
     let studentName: string | undefined;
     const nameMatch =
-      pageHtml.match(/id=["']page-wrapper["'][\s\S]*?<h[1-4][^>]*>([^<]+)<\/h[1-4]>/i) ||
-      pageHtml.match(/class=["'][^"']*user-profile[^"']*["'][\s\S]*?<span>([^<]+)<\/span>/i) ||
-      pageHtml.match(/Welcome\s+([A-Za-z\s]+)/i);
+      cleanProtected.match(/id=["']page-wrapper["'][\s\S]*?<h[1-4][^>]*>([^<]+)<\/h[1-4]>/i) ||
+      cleanProtected.match(/class=["'][^"']*user-profile[^"']*["'][\s\S]*?<span>([^<]+)<\/span>/i) ||
+      cleanProtected.match(/Welcome\s+([A-Za-z][A-Za-z\s.'-]{0,80})/i);
 
     if (nameMatch && nameMatch[1]) {
-      studentName = nameMatch[1].trim();
+      const parsedName = decodeHtmlEntities(nameMatch[1]).trim();
+      if (parsedName) studentName = parsedName;
     }
 
     return {
@@ -486,7 +602,7 @@ export async function authenticateVtop(
     const detail = String(err?.code || err?.message || '');
     const category = /VTOP_REDIRECT_REJECTED/i.test(detail) ? 'UPSTREAM_REDIRECT_REJECTED'
       : /CERT|TLS|SSL|UNABLE_TO_VERIFY/i.test(detail) ? 'TLS_VERIFICATION_ERROR'
-      : /TIMEOUT|ETIMEDOUT/i.test(detail) ? 'UPSTREAM_TIMEOUT'
+      : /TIMEOUT|ETIMEDOUT|timed\s*out/i.test(detail) ? 'UPSTREAM_TIMEOUT'
       : 'UPSTREAM_ERROR';
     return {
       success: false,

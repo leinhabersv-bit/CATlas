@@ -1,6 +1,7 @@
 import React from 'react';
 import {ArrowRight, ArrowUpRight, CalendarDays, ClipboardList, GraduationCap} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
+import {parseValidDate, safeFormatDate} from '../format.js';
 import {ExamTicketCard} from '../components/ExamTicketCard.js';
 import {PortalWork} from './PortalWork.js';
 import {getExamTiming,isVisibleOfficialExam} from '../../domain/examVisibility.js';
@@ -79,9 +80,9 @@ export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
         <button type="button" className="workspace-banner-button" onClick={()=>navigateTo('calendar')}>Open calendar <ArrowRight size={17} aria-hidden="true"/></button>
       </div>
       <div className="workspace-banner-visual">
-        {nextExam?.startsOn && <button type="button" className="workspace-next-exam"
+        {nextExam?.startsOn && parseValidDate(nextExam.startsOn) && <button type="button" className="workspace-next-exam"
           onClick={()=>navigateTo('exam-detail',{eventId:nextExam.id})}>
-          <span className="workspace-next-date"><time dateTime={nextExam.startsOn}>{examDateLabel.format(new Date(nextExam.startsOn))}</time></span>
+          <span className="workspace-next-date"><time dateTime={nextExam.startsOn}>{safeFormatDate(parseValidDate(nextExam.startsOn), examDateLabel, nextExam.startsOn)}</time></span>
           <span><span className="workspace-kicker">Next exam</span><strong>{nextExam.title}</strong></span>
           <ArrowUpRight size={16} aria-hidden="true"/>
         </button>}

@@ -1,8 +1,30 @@
 import React, {useEffect,useState} from 'react';
 import {Button} from './Button.js';
 
+async function readyServiceWorker(timeoutMs = 5000): Promise<ServiceWorkerRegistration | undefined> {
+  if (!('serviceWorker' in navigator) || !navigator.serviceWorker) return undefined;
+  const sw = navigator.serviceWorker;
+  const existing = await sw.getRegistration();
+  if (existing?.active) return existing;
+  if (!sw.ready) return existing;
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      sw.ready,
+      new Promise<ServiceWorkerRegistration | undefined>((resolve) => {
+        timer = window.setTimeout(() => resolve(existing), timeoutMs);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function currentExamSubscription() {
-  const registration=await navigator.serviceWorker?.getRegistration();
+  if (!('serviceWorker' in navigator) || !navigator.serviceWorker) return undefined;
+  const existing = await navigator.serviceWorker.getRegistration();
+  if (!existing) return undefined;
+  const registration = existing.active ? existing : await readyServiceWorker(2000);
   return registration?.pushManager?.getSubscription();
 }
 
@@ -25,19 +47,34 @@ export function ExamPushSettings() {
     let active=true;
     void (async()=>{
       try {
-        const [response,worker]=await Promise.all([fetch('/api/exam-push'),navigator.serviceWorker.getRegistration()]);
-        if (!response.ok) throw new Error();
+        const [response,worker]=await Promise.all([fetch('/api/exam-push'),readyServiceWorker()]);
+        if (!response.ok) {
+          const body=await response.json().catch(()=>null);
+          throw new Error(typeof body?.message==='string' ? body.message : 'Exam reminders are temporarily unavailable. Reload CATalyst to try again.');
+        }
         const {publicKey}=await response.json();
-        if (!publicKey || !worker?.pushManager) throw new Error();
+        if (!publicKey || !worker?.pushManager) throw new Error('Exam reminders are temporarily unavailable. Reload CATalyst to try again.');
         const existing=await worker.pushManager.getSubscription();
-        const status=existing ? await deviceAction(existing.endpoint,'status') : undefined;
-        const activeOnDevice=status?.ok && (await status.json()).enabled===true;
+        let activeOnDevice=false;
+        let statusError='';
+        if (existing) {
+          const status=await deviceAction(existing.endpoint,'status');
+          if (status.status===410) {
+            await existing.unsubscribe().catch(()=>false);
+          } else if (!status.ok) {
+            const body=await status.json().catch(()=>null);
+            statusError=typeof body?.message==='string' ? body.message : 'Could not verify exam reminder status on this device.';
+          } else {
+            activeOnDevice=(await status.json()).enabled===true;
+          }
+        }
         if (!active) return;
         setRegistration(worker);
         setKey(Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),char=>char.charCodeAt(0)));
-        setEnabled(!!activeOnDevice);
-      } catch {
-        if (active) setMessage('Exam reminders are temporarily unavailable. Reload CATalyst to try again.');
+        setEnabled(activeOnDevice);
+        if (statusError) setMessage(statusError);
+      } catch (err) {
+        if (active) setMessage(err instanceof Error && err.message ? err.message : 'Exam reminders are temporarily unavailable. Reload CATalyst to try again.');
       } finally {
         if (active) setLoading(false);
       }
@@ -49,15 +86,22 @@ export function ExamPushSettings() {
     if (!registration || !key) return;
     setBusy(true);
     setMessage('');
+    let subscription: PushSubscription | undefined;
     try {
       // Call subscribe directly from the tap so installed iOS apps can prompt.
-      const subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
       const response=await fetch('/api/exam-push',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify(subscription.toJSON())});
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const body=await response.json().catch(()=>null);
+        await subscription.unsubscribe().catch(()=>false);
+        setMessage(typeof body?.message==='string' ? body.message : 'Could not save exam reminders on the server. Try again.');
+        return;
+      }
       setEnabled(true);
       setMessage('Exam reminders are on for this device.');
     } catch {
+      if (subscription) await subscription.unsubscribe().catch(()=>false);
       setMessage(Notification.permission==='denied' ? 'Allow notifications for CATalyst in your device or browser settings.'
         : 'Could not enable exam reminders. Try again.');
     } finally {setBusy(false);}

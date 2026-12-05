@@ -14,13 +14,30 @@ import { AcademicEventRepository } from '../persistence/repository.js';
 export class NotificationGenerator {
   constructor(private repository: AcademicEventRepository) {}
 
-  public notifyNewEvent(event: CanonicalEvent): void {
+  public notifyNewEvent(event: CanonicalEvent): number {
     const title = `New ${event.kind.toUpperCase()}: ${event.courseCode}`;
-    const dateStr = event.startsOn || (event.dueAt ? event.dueAt.slice(0, 10) : 'TBD');
-    const timeStr = event.startsAt || (event.dueAt ? event.dueAt.slice(11, 16) : '');
+    let dateStr = event.startsOn || 'TBD';
+    let timeStr = event.startsAt || '';
+    if (!event.startsOn && event.dueAt) {
+      const due = new Date(event.dueAt);
+      if (Number.isFinite(due.getTime())) {
+        dateStr = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Kolkata',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(due);
+        timeStr = due.toLocaleTimeString('en-GB', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        });
+      }
+    }
     const body = `${event.title} scheduled for ${dateStr} ${timeStr}`.trim();
 
-    this.dispatch(event.ownerUserId, event.id, event.currentVersion, 'new_event', title, body, {
+    return this.dispatch(event.ownerUserId, event.id, event.currentVersion, 'new_event', title, body, {
       courseCode: event.courseCode,
       startsOn: event.startsOn,
       venue: event.venue,
@@ -31,33 +48,55 @@ export class NotificationGenerator {
     updated: CanonicalEvent,
     previous: CanonicalEvent,
     changes: EventFieldChange[]
-  ): void {
+  ): number {
+    let count = 0;
+
     // 1. Explicit Cancellation
     if (updated.status === 'cancelled' && previous.status !== 'cancelled') {
       const title = `CANCELLED: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
       const body = `${updated.title} has been officially cancelled upstream. Reason: ${
         updated.cancellationReason || 'No reason specified'
       }`;
-      this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'event_cancelled', title, body, {
+      count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'event_cancelled', title, body, {
         cancellationReason: updated.cancellationReason,
       });
-      return;
+      return count;
     }
 
     // 2. Seating Allotment / Changed Seat
     const seatChange = changes.find((c) => c.fieldName === 'seatNo');
+    const seatLocationChange = changes.find((c) => c.fieldName === 'seatLocation');
     const venueChange = changes.find((c) => c.fieldName === 'venue');
     const dateChange = changes.find((c) => c.fieldName === 'startsOn');
     const timeChange = changes.find((c) => c.fieldName === 'startsAt');
     const dueChange = changes.find((c) => c.fieldName === 'dueAt');
 
-    // Seating Published
-    if (seatChange && !previous.seatNo && updated.seatNo) {
-      const title = `Seating Allotted: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
-      const body = `Hall: ${updated.venue || 'TBD'}, Seat: ${updated.seatNo} (${updated.seatLocation || 'Row TBD'})`;
-      this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'seating_allotted', title, body, {
+    // Seating Published or Changed
+    if ((seatChange && updated.seatNo) || (seatLocationChange && (updated.seatNo || updated.seatLocation))) {
+      const initialAllotment = Boolean(seatChange && !previous.seatNo && updated.seatNo);
+      const title = `${initialAllotment ? 'Seating Allotted' : 'Seating Updated'}: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
+      const body = `Hall: ${updated.venue || 'TBD'}, Seat: ${updated.seatNo || 'TBD'} (${updated.seatLocation || 'Row TBD'})`;
+      count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'seating_allotted', title, body, {
         venue: updated.venue,
         seatNo: updated.seatNo,
+        seatLocation: updated.seatLocation,
+      });
+    }
+
+    // Cancelled -> Scheduled Revert
+    if (previous.status === 'cancelled' && updated.status === 'scheduled' && !dateChange && !timeChange && !venueChange) {
+      const title = `REINSTATED: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
+      const schedule = updated.startsOn
+        ? `${updated.startsOn}${updated.startsAt ? ' ' + updated.startsAt : ''}`
+        : updated.dueAt
+          ? new Date(updated.dueAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+          : 'TBD';
+      const body = `${updated.title} is scheduled again for ${schedule}. Venue: ${updated.venue || 'TBD'}`;
+      count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'schedule_changed', title, body, {
+        previousStatus: previous.status,
+        status: updated.status,
+        startsOn: updated.startsOn,
+        venue: updated.venue,
       });
     }
 
@@ -71,7 +110,7 @@ export class NotificationGenerator {
       const body = `Schedule moved: ${oldDate} ${oldTime} -> ${newDate} ${newTime}. Venue: ${
         updated.venue || 'TBD'
       }`;
-      this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'schedule_changed', title, body, {
+      count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'schedule_changed', title, body, {
         oldDate,
         newDate,
         venue: updated.venue,
@@ -80,7 +119,7 @@ export class NotificationGenerator {
       // Venue Shift Only
       const title = `Venue Changed: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
       const body = `Venue updated from ${previous.venue || 'TBD'} to ${updated.venue}`;
-      this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'schedule_changed', title, body, {
+      count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'schedule_changed', title, body, {
         oldVenue: previous.venue,
         newVenue: updated.venue,
       });
@@ -92,11 +131,13 @@ export class NotificationGenerator {
       const body = `Deadline shifted to ${new Date(updated.dueAt!).toLocaleString('en-IN', {
         timeZone: 'Asia/Kolkata',
       })}`;
-      this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'deadline_moved', title, body, {
+      count += this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'deadline_moved', title, body, {
         oldDueAt: previous.dueAt,
         newDueAt: updated.dueAt,
       });
     }
+
+    return count;
   }
 
   private dispatch(
@@ -107,7 +148,7 @@ export class NotificationGenerator {
     title: string,
     body: string,
     payload: Record<string, unknown>
-  ): void {
+  ): number {
     const channel = 'in_app';
     const idempotencyKey = computeIdempotencyKey(userId, eventId, versionNumber, type, channel);
 
@@ -126,6 +167,6 @@ export class NotificationGenerator {
       createdAt: new Date().toISOString(),
     };
 
-    this.repository.saveNotification(record);
+    return this.repository.saveNotification(record) ? 1 : 0;
   }
 }

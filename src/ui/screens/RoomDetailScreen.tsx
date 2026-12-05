@@ -1,6 +1,7 @@
 import React, {useRef, useState} from 'react';
 import {ArrowLeft, CalendarDays, Check, Clock3, Plus, QrCode, Trash2, Users} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
+import {parseUtcDateKey, safeFormatDate, safeHref} from '../format.js';
 import {Button} from '../components/Button.js';
 import {PlannerEventForm} from '../components/PlannerEventForm.js';
 import {Modal} from '../components/Modal.js';
@@ -15,10 +16,12 @@ const roleLabels = {cr:'Leader', moderator:'Helper', member:'Member'};
 const kindLabels = {event:'Event', reminder:'Reminder', deadline:'Deadline', project:'Project'};
 
 function ReminderRow({item, children}: {item: RoomDeadline; children?: React.ReactNode}) {
-  const date = new Date(item.date + 'T00:00:00Z');
+  const date = parseUtcDateKey(item.date);
+  const safeLink = safeHref(item.submissionLink);
   return <li className="classroom-reminder-row" data-done={item.isCompleted || undefined}>
-    <time className="classroom-date" dateTime={item.date} aria-label={dayLabel.format(date)}>
-      <span>{monthLabel.format(date)}</span><strong>{date.getUTCDate()}</strong>
+    <time className="classroom-date" dateTime={item.date} aria-label={safeFormatDate(date, dayLabel, item.date || 'Date unavailable')}>
+      <span>{date ? safeFormatDate(date, monthLabel, 'TBD') : 'TBD'}</span>
+      <strong>{date ? date.getUTCDate() : '—'}</strong>
     </time>
     <div className="classroom-reminder-copy">
       <div className="classroom-reminder-title">
@@ -27,7 +30,7 @@ function ReminderRow({item, children}: {item: RoomDeadline; children?: React.Rea
       </div>
       <p className="classroom-reminder-meta">{kindLabels[item.kind]}{item.time ? ' · ' + item.time + ' IST' : ''} · {item.postedBy}</p>
       {item.notes && <p className="classroom-reminder-notes">{item.notes}</p>}
-      {item.submissionLink && <a className="workspace-text-link" href={item.submissionLink} target="_blank" rel="noreferrer">Open link</a>}
+      {safeLink && <a className="workspace-text-link" href={safeLink} target="_blank" rel="noopener noreferrer">Open link</a>}
     </div>
     {children && <div className="classroom-row-actions">{children}</div>}
   </li>;

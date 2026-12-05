@@ -115,9 +115,14 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       void loadCaptcha();
     } else {
       captchaRequest.current++;
+      loginInProgress.current = false;
+      setIsSyncing(false);
       setUsername(''); setCaptchaStr(''); setSessionId(null); setCaptchaImage(null);
     }
-    return () => { captchaRequest.current++; };
+    return () => {
+      captchaRequest.current++;
+      loginInProgress.current = false;
+    };
   }, [isOpen]);
 
   const useSavedPassword = async () => {
@@ -135,6 +140,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       if (saved?.type === 'password' && usernameInput instanceof HTMLInputElement && passwordInput instanceof HTMLInputElement) {
         usernameInput.value = saved.id;
         passwordInput.value = saved.password;
+        setUsername(saved.id);
         setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
       } else {
         setPasswordManagerMessage('Enter your VTOP sign-in details or choose a saved password.');
@@ -177,17 +183,35 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
 
     // The UI remains on the real authentication step until the server responds.
     setUsername(submittedUsername);
-    const res = await loginVtop({
-      sessionId,
-      username: submittedUsername,
-      password: submittedPassword,
-      captchaStr: captchaStr.trim(),
-      ...(syncAll ? {syncAll:true} : {}),
-    }).finally(() => { loginInProgress.current = false; });
+    let timeoutId: number | undefined;
+    let timedOut = false;
+    const res = await Promise.race([
+      loginVtop({
+        sessionId,
+        username: submittedUsername,
+        password: submittedPassword,
+        captchaStr: captchaStr.trim(),
+        ...(syncAll ? {syncAll:true} : {}),
+      }),
+      new Promise<{ success: false; message: string; error?: string }>((resolve) => {
+        timeoutId = window.setTimeout(() => {
+          timedOut = true;
+          resolve({ success: false, message: 'VTOP sign-in timed out. Please check your connection and try again.' });
+        }, 30_000);
+      }),
+    ]).finally(() => {
+      window.clearTimeout(timeoutId);
+      loginInProgress.current = false;
+    });
 
     if (requestId !== captchaRequest.current) return;
     setCaptchaStr('');
     setIsSyncing(false);
+    if (timedOut) {
+      setSyncVideo(chooseLoginVideo());
+      setErrorMessage(res.message ?? 'VTOP sign-in timed out. Please check your connection and try again.');
+      return;
+    }
     if (res.error === 'VTOP_INTERACTIVE_CHALLENGE') {
       onChallenge();
       return;
@@ -310,10 +334,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                       type="text"
                       value={captchaStr}
                       onChange={(e) => setCaptchaStr(e.target.value.trim())}
-                      aria-label="CAPTCHA characters" autoComplete="off" autoCorrect="off" spellCheck={false}
+                      aria-label="CAPTCHA characters" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                       placeholder="Enter characters from image"
                       maxLength={8}
-                      className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-bg)] border border-[var(--border)] text-[var(--text)] font-mono text-sm tracking-wider uppercase"
+                      className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-bg)] border border-[var(--border)] text-[var(--text)] font-mono text-sm tracking-wider"
                       required
                     />
                   </div>
@@ -323,7 +347,11 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 </p>
               </div>
 
-              {errorMessage && <p role="alert" className="text-sm text-[var(--text)]">{errorMessage}</p>}
+              {errorMessage && (
+                <p role="alert" className="text-sm font-medium text-[var(--bad)] bg-[var(--bad-soft)] border border-[var(--bad)]/40 rounded-lg px-3 py-2">
+                  {errorMessage}
+                </p>
+              )}
 
               {/* Action Buttons */}
               <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">

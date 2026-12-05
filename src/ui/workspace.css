@@ -144,6 +144,7 @@
 .help-topic details {padding:10px 12px; border:1px solid var(--line); border-radius:10px; color:var(--ink-2); font-size:.9rem;}
 .help-topic summary {font-weight:650; color:var(--brand); cursor:pointer;}
 .help-topic details p {margin:8px 0 0;}
+.help-topic p .workspace-text-link {display:inline; min-height:0; font-size:inherit; text-decoration:underline;}
 @media (max-width:540px) {
   .workspace-header-actions > :is(.workspace-help-button,.workspace-icon-button) {width:44px; min-width:44px; height:44px; padding:0;}
   .workspace-help-button > span {display:none;}
@@ -315,7 +316,7 @@
 .workspace-offline p {flex:1 1 180px; display:grid; gap:2px; font-size:.9rem;}
 .workspace-offline p > span {color:var(--ink-2); font-size:.84rem;}
 .workspace-mobile {display:none;}
-.workspace-toast {position:fixed; z-index:45; top:74px; inset-inline-end:16px; max-width:min(440px,calc(100% - 32px)); display:flex; align-items:center; gap:12px; padding:5px 8px 5px 14px; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); background:var(--surface); color:var(--ink); font-size:.875rem; overflow-wrap:anywhere;}
+.workspace-toast {position:fixed; z-index:60; top:74px; inset-inline-end:16px; max-width:min(440px,calc(100% - 32px)); display:flex; align-items:center; gap:12px; padding:5px 8px 5px 14px; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); background:var(--surface); color:var(--ink); font-size:.875rem; overflow-wrap:anywhere;}
 .workspace-toast > span {flex:1; min-width:0;}
 .workspace-toast .workspace-icon-button {flex-shrink:0;}
 .workspace-toast[data-tone=success] {border-color:var(--ok);}
@@ -540,11 +541,11 @@
 }
 @media (min-width:375px) and (max-width:600px) {
   .calendar-toolbar {grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);}
-  .calendar-toolbar > :first-child {grid-column:1 / -1; grid-row:1; padding-inline-end:114px;}
+  .calendar-toolbar > :first-child {grid-column:1; grid-row:1; padding-inline-end:0; min-width:0;}
   .calendar-toolbar .calendar-stepper {grid-column:1; grid-row:2;}
   .calendar-toolbar .calendar-view-switch {grid-column:2; grid-row:2;}
   .calendar-toolbar .calendar-actions :is(.calendar-stepper,.calendar-view-switch) button {padding-inline:2px; font-size:.8rem;}
-  .calendar-add-event {justify-self:end;}
+  .calendar-add-event {justify-self:end; align-self:center;}
 }
 @media (max-width:360px) {
   .workspace-header-inner {gap:4px; padding-inline:9px;}

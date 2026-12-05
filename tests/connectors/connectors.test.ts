@@ -519,6 +519,43 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
       expect(assign.timezone).toBe('Asia/Kolkata');
       expect(quiz.timezone).toBe('Asia/Kolkata');
     });
+
+    it('parses timezone-less deadlines/opensAt in Asia/Kolkata and guards invalid dates against NaN RangeError', () => {
+      const assignLocal = EventNormalizer.normalizeAssignment({
+        courseCode: 'BCSE101',
+        assignmentName: 'DA 1',
+        deadline: '2026-11-28 23:59:00',
+      }, '24BCE1234');
+      expect(assignLocal.dueAt).toBe('2026-11-28T18:29:00.000Z');
+
+      const assignBad = EventNormalizer.normalizeAssignment({
+        courseCode: 'BCSE101',
+        assignmentName: 'DA 2',
+        deadline: 'not-a-valid-date',
+      }, '24BCE1234');
+      expect(assignBad.dueAt).toBeUndefined();
+
+      const quizLocal = EventNormalizer.normalizeQuiz({
+        courseCode: 'BSTS101',
+        quizTitle: 'Quiz 1',
+        opensAt: '2026-11-28 00:15:00',
+        dueDate: '2026-11-28 23:59:00',
+      }, '24BCE1234');
+      expect(quizLocal.startsOn).toBe('2026-11-28');
+      expect(quizLocal.startsAt).toBe('00:15');
+      expect(quizLocal.dueAt).toBe('2026-11-28T18:29:00.000Z');
+
+      const quizBad = EventNormalizer.normalizeQuiz({
+        courseCode: 'BSTS101',
+        quizTitle: 'Quiz 2',
+        opensAt: 'TBD',
+        openDate: '2026-11-29',
+        dueDate: '99-99-9999',
+      }, '24BCE1234');
+      expect(quizBad.startsOn).toBe('2026-11-29');
+      expect(quizBad.startsAt).toBeUndefined();
+      expect(quizBad.dueAt).toBeUndefined();
+    });
   });
 
   // =========================================================================
@@ -562,7 +599,7 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
       expect(repo1.getAllEvents()).toHaveLength(1);
       expect(repo1.getAllEvents()[0]?.currentVersion).toBe(2);
       expect(repo1.getAllFieldChanges()).toHaveLength(3); // date, venue, seat
-      expect(repo1.getAllNotifications()).toHaveLength(2); // new_event + schedule_changed
+      expect(repo1.getAllNotifications()).toHaveLength(3); // new_event + schedule_changed + seating_allotted
 
       // Verify file exists on disk
       expect(fs.existsSync(testPersistencePath)).toBe(true);
@@ -588,7 +625,7 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
 
       // Restored notifications
       const restoredNotifs = repoRestarted.getAllNotifications();
-      expect(restoredNotifs).toHaveLength(2);
+      expect(restoredNotifs).toHaveLength(3);
       expect(restoredNotifs.some((n) => n.notificationType === 'schedule_changed')).toBe(true);
     });
   });

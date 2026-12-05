@@ -241,17 +241,19 @@ a:focus-visible {
 
 .dot-yellow {
   background: var(--warn);
+  --dot-ring: var(--warn-soft);
   animation: pulse 1.8s ease-out infinite;
 }
 
 .dot-red {
   background: var(--bad);
+  --dot-ring: var(--bad-soft);
   animation: pulse 1.8s ease-out infinite;
 }
 
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 0%, transparent), 0 0 0 0 var(--warn-soft);
+    box-shadow: 0 0 0 0 var(--dot-ring, var(--warn-soft));
   }
   100% {
     box-shadow: 0 0 0 7px transparent;
@@ -438,7 +440,7 @@ a:focus-visible {
 }
 
 .status-past {
-  background: var(--muted-soft);
+  background: var(--surface-2);
   color: var(--ink-3);
 }
 
@@ -869,7 +871,7 @@ a:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before {
+  *, *::before, *::after {
     animation: none !important;
     transition: none !important;
   }

@@ -8,7 +8,7 @@ import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
 
 const login='<form action="https://lms.vit.ac.in/login/index.php"><input name="logintoken" value="synthetic-token"><input name="username"><input name="password"></form>';
 const protectedPage='<script>M.cfg={"sesskey":"syntheticKey","userId":42};</script>';
-const event={id:101,name:'Synthetic assignment',component:'mod_assign',eventtype:'due',timestart:1796409000,course:{id:7,shortname:'TEST1001',fullname:'Fictional Course'}};
+const event={id:101,name:'Synthetic assignment',component:'mod_assign',eventtype:'due',timestart:Math.floor(Date.now()/1000)+86400,course:{id:7,shortname:'TEST1001',fullname:'Fictional Course'}};
 function upstream(replies:Array<{status?:number;headers?:any;body?:string}>){
   const requests:Array<{options:any;body:string}>=[];
   vi.spyOn(https,'request').mockImplementation(((options:any,callback:any)=>{

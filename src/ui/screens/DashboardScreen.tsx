@@ -10,6 +10,20 @@ import type {CanonicalEvent} from '../types.js';
 
 const examDateLabel = new Intl.DateTimeFormat('en-IN', {day:'numeric', month:'short', timeZone:'Asia/Kolkata'});
 
+function examCountdown(startsOn?: string): string | undefined {
+  const target = parseValidDate(startsOn);
+  if (!target) return undefined;
+  const now = new Date();
+  const istNow = new Date(now.getTime() + 330 * 60_000);
+  const todayUtc = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate());
+  const targetUtc = Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate());
+  const days = Math.round((targetUtc - todayUtc) / 86_400_000);
+  if (days < 0) return undefined;
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  return `In ${days} days`;
+}
+
 function ExamGroups({upcoming,past,compact=false,onOpenVtop}:{upcoming:CanonicalEvent[];past:CanonicalEvent[];compact?:boolean;onOpenVtop?:()=>void}) {
   const {navigateTo,sourceReports,isOffline,syncJob}=useApp();
   const vtop=sourceReports.vtop;
@@ -89,7 +103,7 @@ export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
       {shortcuts.map(({label,count,page,Icon,tone})=><button key={page} type="button" onClick={()=>navigateTo(page)} className={`workspace-shortcut ${tone}`}><span className={`workspace-icon ${tone}`}><Icon size={19} aria-hidden="true"/></span><span><strong>{countLabel(page,count)}</strong><span>{label}</span></span><ArrowRight size={16}/></button>)}
     </div>
     <div className="catlas-home-grid">
-      <section className="catlas-next"><div className="catlas-next-top"><span><CalendarDays size={18}/> NEXT EXAM</span><span>VTOP</span></div>
+      <section className="catlas-next"><div className="catlas-next-top"><span><CalendarDays size={18} aria-hidden="true"/> NEXT EXAM</span><span className="catlas-next-badges">{nextExam && examCountdown(nextExam.startsOn) && <span className="catlas-countdown-pill">{examCountdown(nextExam.startsOn)}</span>}<span>VTOP</span></span></div>
       {nextExam ? <><p className="catlas-next-date">{nextExam.startsOn ? safeFormatDate(parseValidDate(nextExam.startsOn), examDateLabel, nextExam.startsOn) : 'Date to be announced'}</p><h2>{nextExam.title}</h2><p>{nextExam.courseCode}</p><div className="catlas-next-meta"><span><Clock size={16} aria-hidden="true"/>{nextExam.startsAt || 'Time pending'}{nextExam.endsAt ? ` – ${nextExam.endsAt}` : ''}</span><span><MapPin size={16} aria-hidden="true"/>{nextExam.venue || 'Venue pending'}{nextExam.seatNo ? ` · Seat ${nextExam.seatNo}` : ''}</span></div><button type="button" onClick={()=>navigateTo('exam-detail',{eventId:nextExam.id})}>Exam details & seating <ArrowRight size={17} aria-hidden="true"/></button></> : sourceReports.vtop?.status==='live_synced' ? <div className="catlas-empty-exams"><img src={noExamsImage} alt="Happy celebratory illustration" className="catlas-empty-exams-image"/><div className="catlas-empty-exams-copy"><h2>There are no exams, Yay!</h2><p>No upcoming exams are in your current VTOP schedule. Relax a little and keep an eye on assignments and quizzes.</p></div><button type="button" onClick={()=>navigateTo('sources')}>Manage connection <ArrowRight size={17} aria-hidden="true"/></button></div> : <><h2>Exam schedule not yet confirmed</h2><p>{sourceReports.vtop?.lastErrorMessage || 'Sync VTOP to check for upcoming exams.'}</p><button type="button" onClick={()=>navigateTo('sources')}>Manage connection <ArrowRight size={17} aria-hidden="true"/></button></>}
       </section>
       <section className="workspace-panel catlas-agenda"><div className="workspace-section-heading"><h2>Next deadlines</h2><button type="button" className="workspace-text-link" onClick={()=>navigateTo('calendar')}>Calendar <ArrowRight size={15} aria-hidden="true"/></button></div>

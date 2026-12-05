@@ -239,7 +239,9 @@ export function App() {
           <p role="status"><strong>Viewing saved data</strong><span>Connect to the internet, then use Sync to get the latest from VIT.</span></p>
           <button type="button" className="workspace-text-link" onClick={()=>void refreshData()}>Check connection</button>
         </div>}
-        {renderScreen()}
+        <div key={page} className="catlas-screen-enter">
+          {renderScreen()}
+        </div>
         {((page==='settings' && isAuthenticated) || (!isLanding && installButton)) && <footer className="workspace-footer">
           {(page==='settings' && isAuthenticated) && <span>Created by <strong>RITHIK SV</strong></span>}
           {!isLanding && installButton}

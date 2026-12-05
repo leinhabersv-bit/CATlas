@@ -20,7 +20,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState<SyncSource|null>(null);
   const activeLabel = syncJob?.status === 'running' ? 'Syncing…' : 'Waiting to sync';
   const vtop = sourceReports.vtop;
-  const needsReconnect = vtop?.status === 'auth_required' || vtop?.lastErrorCode === 'SESSION_UNVERIFIED';
+  const needsReconnect = vtop?.status === 'auth_required';
   const needsConnection = vtop?.status === 'unconfigured' || !(vtop?.isConfigured ?? currentUser?.vtopConnected);
   const needsSignIn = needsReconnect || needsConnection;
   const sync=async(source:SyncSource)=>{

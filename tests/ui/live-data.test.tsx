@@ -201,6 +201,23 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Sync VITOL Quizzes'}));expect(state.mockApp.syncSource).toHaveBeenCalledWith('vitol');
     expect(screen.getAllByText('READY TO SYNC')).toHaveLength(2);expect(document.querySelector('input[type="password"]')).toBeNull();expect(screen.queryByText('Configure Moodle Token')).toBeNull();
   });
+  it('allows retry with the stored VTOP session after an inconclusive check',()=>{
+    state.mockApp.sourceReports.vtop={status:'degraded',isConfigured:true,lastErrorCode:'SESSION_UNVERIFIED'};
+    state.mockApp.syncSource=vi.fn();
+    const reconnect=vi.fn();
+    render(<SourcesScreen onOpenVtop={reconnect}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Sync VTOP',exact:true}));
+    expect(state.mockApp.syncSource).toHaveBeenCalledWith('vtop');
+    expect(reconnect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Reconnect VTOP',exact:true}));
+    expect(reconnect).toHaveBeenCalledOnce();
+  });
+  it('shows the current portal failure even when published credentials were verified earlier',()=>{
+    state.mockApp.sourceReports.lms={status:'degraded',isConfigured:true,credentialsVerified:true,lastErrorCode:'ACCESS_DENIED'};
+    render(<SourcesScreen onOpenVtop={vi.fn()}/>);
+    expect(screen.getByText('Access denied')).toBeTruthy();
+    expect(screen.queryByText('LMS connected.')).toBeNull();
+  });
   it('uses one VTOP action in Sources, opening sign-in only when the session needs reconnecting',()=>{
     state.mockApp.sourceReports.vtop={status:'auth_required',semesters:[{id:'term',label:'Current term'}],semesterId:'term'};
     state.mockApp.syncSource=vi.fn();
@@ -327,14 +344,14 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       const official=await screen.findByRole('link',{name:'Open official VTOP',exact:true});
       expect(official.getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
-      expect(screen.getByText('VTOP asked for an extra security check. Your sign-in and sync are paused.')).toBeDefined();
+      expect(screen.getByText('VTOP requested an extra security check for this sign-in attempt.')).toBeDefined();
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.queryByLabelText('Password')).toBeNull();
       expect(fetchCaptcha).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole('button',{name:'Try again'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
       expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
-      expect(screen.queryByText(/VTOP asked for an extra security check/)).toBeNull();
+      expect(screen.queryByText(/VTOP requested an extra security check/)).toBeNull();
     } finally {
       window.history.replaceState(null,'','/');
     }
@@ -701,7 +718,7 @@ describe('React authentication state',()=>{
     }));
     const onChallenge=vi.fn();
     render(<AppProvider><VtopConnectModal isOpen onChallenge={onChallenge} onClose={()=>{}}/></AppProvider>);
-    if (challenge) await waitFor(()=>expect(onChallenge).toHaveBeenCalledOnce());
+    if (challenge) {await screen.findByText('CATlas could not reach the sign-in service. Try again later.');expect(onChallenge).not.toHaveBeenCalled();}
     else await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     expect(calls).toBe(attempts);
     expect(screen.queryByText(/Unexpected token|DOCTYPE/)).toBeNull();

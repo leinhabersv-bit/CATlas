@@ -65,3 +65,18 @@ Live university validation needs an authorized student to complete official auth
 | Chromium | Synthetic workspace checked at 360, 768 and 1440 pixels in light and dark themes over twelve routes. The harness verified cached navigation, recovery, two update notices, old asset access, and logout across tabs. |
 | Dependency advisory audit | The npm production dependency audit reported zero advisories at the time of the run. |
 | University and production | Live authenticated validation is outstanding. Baseline public metadata was verified on both production domains. |
+
+## Follow-up on repeated VTOP sign-in prompts
+
+| Severity | Reproduction and evidence | Correction and regression coverage |
+| --- | --- | --- |
+| High | A VTOP 503 containing expiry text cleared the stored university session. A closed portal dialog could also make a personal exam response appear expired. | Classify the HTTP failure first and check visible authentication markup. Synthetic cases in `tests/vtop-protocol.test.ts` cover retained sessions, closed dialogs, visible expiry and login redirects. |
+| High | A multi-semester sync required an additional protected-page refresh after both menus succeeded. During 404 recovery, a 200 application shell stopped verification before the second protected page. | Request the semester dashboard with the current session. During 404 recovery, check the second same-host page and verify the returned identity and CSRF. The protocol tests assert request order and cookie rotation. |
+| High | The sync picker and Sources sent a user with stored VTOP credentials to sign-in after an inconclusive check. | Keep retry available with the stored session and offer attended reconnect in Sources. Covered in `tests/ui/live-data.test.tsx`. |
+| Medium | A missing Moodle dashboard blocked calendar retrieval. A Moodle permission error entered parser fallback, and an old successful credential check could display “connected” alongside a failure. | Verify the same account on the landing page, stop on explicit access denial, and use the current source report for connection status. Covered in the Moodle protocol and Sources screen tests. |
+
+These cases use synthetic university responses. The user's individual production logout requires an attended sync to identify its cause.
+
+The reported dashboard banner also had a separate reproduction. A VTOP sign-in HTTP 403 or 429 produced the same banner as a university interactive challenge. The sign-in handler now distinguishes denied access, rate limiting with Retry-After, and a challenge identified in the student form. A CATlas edge challenge has its own sign-in error. The banner describes only the sign-in attempt and can be dismissed. HTTP and UI tests exercise these distinctions.
+
+When both protected-page checks are inconclusive, a returning student with a previously verified timetable can still refresh that specific semester using the direct UniCC-style timetable and examination operations. Both use the current university session, and fresh personal registrations must match the exam rows. The result is partial until CATlas can verify which semester is current. Genuine sign-in rejection stops the flow.

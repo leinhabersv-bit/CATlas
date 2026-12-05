@@ -32,11 +32,17 @@ class VtopRequestError extends Error {
   }
 }
 
+class VtopPageUnverified extends VtopRequestError {
+  constructor() {
+    super('SESSION_UNVERIFIED','VTOP could not confirm your session. Your saved exams are available. Retry sync or reconnect VTOP.');
+  }
+}
+
 function needsVtopLogin({statusCode, headers, body}: Awaited<ReturnType<typeof makeHttpsRequest>>) {
   return statusCode === 401 ||
     (statusCode >= 300 && statusCode < 400 && typeof headers.location === 'string' &&
       /^(?:https:\/\/vtopcc\.vit\.ac\.in)?\/vtop\/login(?:[/?#]|$)/i.test(headers.location)) ||
-    isVtopLoginMarkup(body);
+    (statusCode >= 200 && statusCode < 300 && isVtopLoginMarkup(body));
 }
 
 export class VtopConnector implements ISourceConnector<RawExamItem> {
@@ -180,9 +186,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         this.authenticated = true;
         return response.body;
       }
-      break;
     }
-    throw new VtopRequestError('SESSION_UNVERIFIED', 'CATlas could not verify the VTOP session. Reconnect VTOP to try again.');
+    throw new VtopPageUnverified();
   }
 
   private applyResponseCookies(state: SourceAuthSession, response: Awaited<ReturnType<typeof makeHttpsRequest>>) {
@@ -199,7 +204,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     const message = code === 'ACCESS_DENIED' ? 'VTOP denied access to this page.'
       : code === 'ENDPOINT_UNAVAILABLE' ? 'This VTOP page is temporarily unavailable.'
       : code === 'RATE_LIMITED' ? 'VTOP is limiting requests. Wait before trying again.'
-      : code === 'SESSION_UNVERIFIED' ? 'CATlas could not verify the VTOP session. Reconnect VTOP to try again.'
+      : code === 'SESSION_UNVERIFIED' ? 'VTOP could not confirm your session. Your saved exams are available. Retry sync or reconnect VTOP.'
       : 'VTOP is temporarily unavailable. Saved academic data is still available.';
     throw new VtopRequestError(code,message,status,status===429 ? retryAfterAt(retryAfter) : undefined);
   }
@@ -343,6 +348,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       const csrf = this.session.csrfToken || '';
       const timeout=options.timeoutMs||10000;
       let html:string;
+      let usedSavedSemester = false;
       const directSemester = options.directSemesterId ?? options.semesterId ?? this.preferredSemesterId;
       if (directSemester) {
         try{html=await this.fetchDirectSchedule(state,directSemester,timeout);}
@@ -352,7 +358,18 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
           // The reference configuration is only a candidate; discover the student's actual semester.
           html=await this.fetchLiveExamSchedule(state.cookies!,state.authorizedId!,state.csrfToken!,options.semesterId ?? this.preferredSemesterId,timeout);
         }
-      }else html=await this.fetchLiveExamSchedule(state.cookies!,authorizedID,csrf,options.semesterId,timeout);
+      } else {
+        const savedSemester = this.getVerifiedTimetable()?.semesterId;
+        try {
+          html = await this.fetchLiveExamSchedule(state.cookies!,authorizedID,csrf,undefined,timeout);
+        } catch (error) {
+          // A menu refresh can be inconclusive while the personal data endpoints still work.
+          // Verify the saved semester's registrations again before reading any exams.
+          if (!savedSemester || this.session !== state || !(error instanceof VtopPageUnverified)) throw error;
+          html = await this.fetchDirectSchedule(state,savedSemester,timeout,false);
+          usedSavedSemester = true;
+        }
+      }
       if (options.semesterId && this.semesterId === options.semesterId) this.preferredSemesterId = options.semesterId;
       const parseResult = VtopParser.parseExamHtml(html);
       this.parserDiagnostic = VtopParser.inspectStructure(html);
@@ -397,7 +414,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       if(verifiedExams.length!==parseResult.exams.length){parseResult.exams=verifiedExams;parseResult.isPartial=true;}
 
       // Only recognized, fully parsed empty schedules count as successful empty results.
-      if (parseResult.exams.length === 0) {
+      if (parseResult.exams.length === 0 && !parseResult.isPartial && !usedSavedSemester) {
         this.verifiedSession = true;
         this.lastSuccessfulSyncAt = new Date().toISOString();
         this.lastErrorMessage = undefined;
@@ -420,11 +437,11 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         };
       }
 
-      // Live sync successful with real exams found!
+      if (usedSavedSemester) parseResult.isPartial = true;
       this.verifiedSession = true;
       this.lastErrorCode = undefined;
       if (!parseResult.isPartial) this.lastSuccessfulSyncAt = new Date().toISOString();
-      this.lastErrorMessage = parseResult.isPartial ? 'Some examination rows could not be verified; previous records were retained.' : undefined;
+      this.lastErrorMessage = usedSavedSemester ? 'Your saved semester’s exam schedule was refreshed. VTOP could not confirm the current semester.' : parseResult.isPartial ? 'Some examination rows could not be verified; previous records were retained.' : undefined;
       this.lastItemsDetected = parseResult.exams.length;
       this.seatingCount = parseResult.exams.filter(e => e.seatNo).length;
 
@@ -493,19 +510,22 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   }
 
   /** UniCC's direct timetable + exam requests, without prerequisite menu POSTs. */
-  private async fetchDirectSchedule(state:SourceAuthSession,id:string,timeoutMs:number):Promise<string> {
+  private async fetchDirectSchedule(state:SourceAuthSession,id:string,timeoutMs:number,refreshOn404=true):Promise<string> {
     if(!this.semesters.some(option=>option.id===id) && this.getVerifiedTimetable()?.semesterId!==id)
       throw new Error('SEMESTER_UNAVAILABLE: unknown semester candidate');
     const authorizedID=state.authorizedId!;
     const timetableBody=new URLSearchParams({authorizedID,semesterSubId:id,_csrf:state.csrfToken!,x:Date.now().toString()}).toString();
-    const timetableHtml=await this.retryMenuOn404('/vtop/processViewTimeTable',state,timetableBody,timeoutMs);
+    const post = (path:keyof typeof vtopPages,body:string) => refreshOn404
+      ? this.retryMenuOn404(path,state,body,timeoutMs)
+      : this.makeHttpsPost(path,state.cookies!,body,timeoutMs);
+    const timetableHtml=await post('/vtop/processViewTimeTable',timetableBody);
     const registrations=VtopParser.parseRegistrations(timetableHtml);
     if(!registrations.length||this.session!==state)throw new Error('PERSONAL_TIMETABLE_UNRECOGNIZED');
     // The candidate is personal only after successful timetable retrieval.
     this.semesterId=id;this.registrations=registrations;this.timetableVerified=true;
     if(!this.semesters.some(option=>option.id===id))this.semesters.push({id,label:id});
     const body=new URLSearchParams({authorizedID,semesterSubId:id,_csrf:state.csrfToken!}).toString();
-    return this.retryMenuOn404('/vtop/examinations/doSearchExamScheduleForStudent',state,body,timeoutMs);
+    return post('/vtop/examinations/doSearchExamScheduleForStudent',body);
   }
 
   private async fetchLiveExamSchedule(
@@ -564,8 +584,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if(!personalMenuUnavailable)this.semesters = personalOptions.map(({id,label}) => ({id,label}));
     let currentSemester: string | undefined;
     if (!semesterId && personalOptions.length > 1) {
-      await this.refreshAuthenticatedPage(personalState,timeoutMs);
-      const dashboard = await this.makeHttpsPost('/vtop/get/dashboard/current/semester/course/details',personalState.cookies!,new URLSearchParams({authorizedID,_csrf:String(personalState.csrfToken),x:new Date().toUTCString()}).toString(),timeoutMs);
+      const dashboard = await this.retryMenuOn404('/vtop/get/dashboard/current/semester/course/details',personalState,new URLSearchParams({authorizedID,_csrf:String(personalState.csrfToken),x:new Date().toUTCString()}).toString(),timeoutMs);
       currentSemester = VtopParser.currentSemester(dashboard,personalOptions);
       if (!currentSemester) throw new Error('SEMESTER_UNAVAILABLE: current semester could not be verified');
     }

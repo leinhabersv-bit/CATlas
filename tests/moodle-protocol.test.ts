@@ -183,6 +183,20 @@ describe('Moodle attended protocol with fictional data',()=>{
     upstream([{body:JSON.stringify([{error:true,exception:{errorcode:'private-student-value'}}])}]);
     await expect(client.enrolledCourses(session)).rejects.toMatchObject({code:'PARSER_ERROR',message:'Moodle rejected the course list request.'});
   });
+  it('verifies the landing-page identity when the dashboard endpoint is missing', async () => {
+    const client = new MoodleClient('lms.vit.ac.in');
+    const session = {host:client.host,cookies:[],sesskey:'oldKey',userId:42};
+    const requests = upstream([{status:404},{body:protectedPage},{body:JSON.stringify([{error:false,data:{events:[event]}}])}]);
+    expect(await client.calendar(session)).toEqual([event]);
+    expect(requests.map(r=>r.options.path)).toEqual(['/my/','/','/lib/ajax/service.php?sesskey=syntheticKey']);
+  });
+  it('stops on a Moodle permission error without trying an alternate calendar', async () => {
+    const connector = new LmsConnector();
+    connector.setSession({source:'lms',cookies:'MoodleSession=synthetic',csrfToken:'oldKey',authorizedId:'42',createdAt:new Date().toISOString()});
+    const requests=upstream([{body:protectedPage},{body:JSON.stringify([{error:true,exception:{errorcode:'nopermissions'}}])}]);
+    expect(await connector.sync({studentId:'SYNTHETIC'})).toMatchObject({success:false,errorClassification:'ACCESS_DENIED'});
+    expect(requests).toHaveLength(2);
+  });
   it('uses the UniCC monthly calendar endpoint on the HTML compatibility path',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');
     const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};

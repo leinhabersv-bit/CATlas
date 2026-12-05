@@ -77,7 +77,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     }catch{setVitolMessage('VITOL connection unavailable. Try again.');}
     finally{setVitolBusy(false);}
   };
-  const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required' || sourceReports.vtop?.lastErrorCode === 'SESSION_UNVERIFIED';
+  const needsVtopReconnect = sourceReports.vtop?.status === 'auth_required';
   const canSyncVtop = !needsVtopReconnect && (sourceReports.vtop?.isConfigured ?? !!currentUser?.vtopConnected);
   const vtopSyncActive = syncJob && (syncJob.source === 'vtop' || syncJob.source === 'all');
   const vtopSyncLabel = syncJob?.status === 'running' ? 'Syncing VTOP…' : 'VTOP sync queued';
@@ -212,6 +212,8 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           >
             {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
           </Button>
+          {canSyncVtop && sourceReports.vtop?.lastErrorCode === 'SESSION_UNVERIFIED' &&
+            <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress} onClick={()=>onOpenVtop()}>Reconnect VTOP</Button>}
           <Button
             size="sm"
             variant="ghost"
@@ -278,7 +280,6 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       </div>
 
       {sourceReports.lms?.status==='live_synced' && sourceReports.lms.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in LMS.</p>}
-      {sourceReports.lms?.credentialsVerified && <p className="text-xs text-[var(--ok)]">LMS connected.</p>}
       {sourceReports.lms?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">LMS: {sourceReports.lms.lastErrorMessage}</p>}
 
       {/* Source 3: VITOL */}
@@ -356,7 +357,6 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       </Modal>
       {!vitolLogin&&!publishedOpen&&vitolMessage&&<p role="status" className="workspace-note">{vitolMessage}</p>}
       {sourceReports.vitol?.status==='live_synced' && sourceReports.vitol.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in VITOL.</p>}
-      {sourceReports.vitol?.credentialsVerified && <p className="text-xs text-[var(--ok)]">VITOL connected.</p>}
       {sourceReports.vitol?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">VITOL: {sourceReports.vitol.lastErrorMessage}</p>}
     </div>
   );

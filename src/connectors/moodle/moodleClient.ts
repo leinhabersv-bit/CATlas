@@ -196,6 +196,8 @@ export class MoodleClient {
       const safeCodes = ['invalidparameter', 'missingparam', 'nopermissions', 'accessexception',
         'restrictedcontextexception', 'codingerror', 'dmlreadexception'];
       const auth = typeof errorcode === 'string' && /^(?:invalidsesskey|notloggedin|requireloginerror|sessionerror)$/.test(errorcode);
+      if (['nopermissions','accessexception','restrictedcontextexception'].includes(errorcode))
+        fail('ACCESS_DENIED','The university portal denied access to this resource.');
       if (auth) fail('AUTH_EXPIRED','University session expired. Sign in again.');
       const code = typeof errorcode === 'string' && (unavailableMethods.has(errorcode) || safeCodes.includes(errorcode)) ? errorcode : undefined;
       throw new MoodleError('PARSER_ERROR', 'Moodle rejected the ' + resource + ' request' + (code ? ' (' + code + ').' : '.'), code);
@@ -209,8 +211,17 @@ export class MoodleClient {
     if(session.host!==this.host)fail('AUTH_EXPIRED','University session belongs to another portal. Reconnect this source.');
     const cached = this.dashboards.get(session);
     if (cached !== undefined) return cached;
-    const dashboard = await this.request('/my/',session.cookies,undefined,undefined,timeout);
-    const identity=this.identity(dashboard);
+    const deadline = Date.now() + timeout;
+    let dashboard: string;
+    let identity: ReturnType<MoodleClient['identity']>;
+    try {
+      dashboard = await this.request('/my/',session.cookies,undefined,undefined,timeout,0,deadline);
+      identity = this.identity(dashboard);
+    } catch (error) {
+      if (!(error instanceof MoodleError) || !['ENDPOINT_UNAVAILABLE','SESSION_UNVERIFIED'].includes(error.code)) throw error;
+      dashboard = await this.request('/',session.cookies,undefined,undefined,timeout,0,deadline);
+      identity = this.identity(dashboard);
+    }
     if(identity.userId!==session.userId)fail('AUTH_EXPIRED','University session identity changed. Reconnect this source.');
     session.sesskey=identity.sesskey;
     this.dashboards.set(session,dashboard);
@@ -251,7 +262,7 @@ export class MoodleClient {
         html=data.html;
         for(const link of calendarLinks(html,this.host,activity)) links.add(link);
       } catch(error) {
-        if(!(error instanceof MoodleError)||error.code!=='PARSER_ERROR')throw error;
+        if(!(error instanceof MoodleError)||!['PARSER_ERROR','ENDPOINT_UNAVAILABLE'].includes(error.code))throw error;
         html=await this.request(`/calendar/view.php?view=month&time=${Math.floor(month/1000)}`,session.cookies,undefined,undefined,remaining());
         for(const link of calendarLinks(html,this.host,activity)) links.add(link);
       }

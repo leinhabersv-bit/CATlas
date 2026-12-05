@@ -1,5 +1,6 @@
 import { 
   AcademicCalendarEntry,
+  AcademicCalendarGroup,
   CanonicalEvent, 
   EventFieldChange, 
   NotificationRecord, 
@@ -73,4 +74,4 @@ export interface SourceStatusReport {
   itemsDetected: number;
 }
 
-export { AcademicCalendarEntry, CanonicalEvent, EventFieldChange, NotificationRecord, SourceHealth };
+export { AcademicCalendarEntry, AcademicCalendarGroup, CanonicalEvent, EventFieldChange, NotificationRecord, SourceHealth };

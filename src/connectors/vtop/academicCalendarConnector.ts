@@ -1,10 +1,18 @@
 import { Window } from 'happy-dom';
 import { isVtopLoginMarkup } from './vtopAuth.js';
-import type { AcademicCalendarEntry, AcademicCalendarEventType } from '../../domain/types.js';
+import type { AcademicCalendarEntry, AcademicCalendarEventType, AcademicCalendarGroup } from '../../domain/types.js';
 
-export type { AcademicCalendarEntry, AcademicCalendarEventType };
+export type { AcademicCalendarEntry, AcademicCalendarEventType, AcademicCalendarGroup };
 
 const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'] as const;
+
+export const DEFAULT_CALENDAR_GROUPS: AcademicCalendarGroup[] = [
+  { id: 'ALL', label: 'General Semester' },
+  { id: 'ALL02', label: 'General Flexible' },
+  { id: 'ALL05', label: 'General Open Elective' },
+  { id: 'ALL03', label: 'General Research' },
+  { id: 'ALL06', label: 'Law / Specialized' },
+];
 
 function parseMonthYear(heading: string, fallbackCalDate?: string): { year: number; monthIndex: number } | undefined {
   const fromHeading = /\b([A-Za-z]{3,9})\s+(20\d{2})\b/.exec(heading);
@@ -22,6 +30,25 @@ function parseMonthYear(heading: string, fallbackCalDate?: string): { year: numb
     }
   }
   return undefined;
+}
+
+/** Parse VTOP Academic Calendar class group options (General Semester, General Flexible, Research, etc.). */
+export function parseCalendarClassGroups(html: string): AcademicCalendarGroup[] {
+  if (!html || !html.trim() || isVtopLoginMarkup(html)) return [];
+  const select = (html.match(/<select\b[^>]*>[\s\S]*?<\/select>/gi) || [])
+    .find(tag => /(?:name|id)\s*=\s*["']classGroupId["']/i.test(tag));
+  if (!select) return [];
+  const seen = new Set<string>();
+  const groups: AcademicCalendarGroup[] = [];
+  for (const match of select.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)) {
+    const id = match[1]!.match(/value\s*=\s*["']([^"']*)["']/i)?.[1]?.trim() || '';
+    const label = match[2]!.replace(/<[^>]*>/g, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim();
+    if (!id || !/^[A-Z0-9_-]{1,24}$/i.test(id) || /^--/.test(label) || /^choose/i.test(label)) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    groups.push({ id, label: label || id });
+  }
+  return groups;
 }
 
 /** Derive VTOP calendar months (`01-MON-YYYY`) from a verified semester ID (UniCC convention). */
@@ -58,13 +85,22 @@ export function semesterCalendarMonths(semesterId: string): string[] {
   ];
 }
 
-export function resolveCalendarClassGroup(semesterId: string, preferred?: string): string {
-  const clean = (preferred || '').trim().toUpperCase();
-  if (semesterId.endsWith('05')) {
-    return clean === 'ALL02' || clean === 'ALL05' ? clean : 'ALL';
+export function resolveCalendarClassGroup(
+  semesterId: string,
+  preferred?: string,
+  availableGroups?: AcademicCalendarGroup[]
+): string {
+  const clean = (preferred || '').trim();
+  if (clean && availableGroups?.some(group => group.id === clean)) return clean;
+  const upper = clean.toUpperCase();
+  if (upper && /^[A-Z0-9_-]{1,24}$/.test(upper)) {
+    if (semesterId.endsWith('05')) {
+      return upper === 'ALL' || upper === 'ALL02' || upper === 'ALL05' || upper === 'ALL03' || upper === 'ALL06' ? upper : 'ALL';
+    }
+    if (semesterId.endsWith('07')) return 'ALL';
+    return upper;
   }
-  if (semesterId.endsWith('07')) return 'ALL';
-  return clean || 'ALL';
+  return availableGroups?.[0]?.id || 'ALL';
 }
 
 function classifyCalendarEvent(text: string): AcademicCalendarEventType {
@@ -82,7 +118,8 @@ function slugify(value: string): string {
 export function parseAcademicCalendarHtml(
   html: string,
   semesterId: string,
-  fallbackCalDate?: string
+  fallbackCalDate?: string,
+  classGroupId = 'ALL'
 ): AcademicCalendarEntry[] {
   if (!html || !html.trim() || isVtopLoginMarkup(html)) return [];
 
@@ -130,7 +167,7 @@ export function parseAcademicCalendarHtml(
         const categoryMatch = /\(([^)]+)\)/.exec(text);
         const category = categoryMatch ? categoryMatch[1]!.trim() || 'General' : 'General';
         const type = classifyCalendarEvent(text);
-        const id = `vtop:acal:${semesterId}:${date}:${slugify(text)}`;
+        const id = `vtop:acal:${semesterId}:${classGroupId}:${date}:${slugify(text)}`;
 
         if (seen.has(id)) continue;
         seen.add(id);
@@ -143,6 +180,7 @@ export function parseAcademicCalendarHtml(
           category,
           color,
           semesterId,
+          classGroupId,
         });
       }
     }
@@ -158,6 +196,7 @@ export interface AcademicCalendarSyncOptions {
   authorizedId: string;
   csrfToken: string;
   classGroupId?: string;
+  availableGroups?: AcademicCalendarGroup[];
   timeoutMs?: number;
   deadlineAt?: number;
 }
@@ -170,16 +209,35 @@ export type VtopCalendarPostFn = (
 
 /**
  * Dedicated VTOP Academic Calendar connector.
- * Fetches the full semester calendar under Academics -> Academic Calendar using the
- * verified automatic semester ID and parses each month cleanly.
+ * Discovers VTOP calendar class groups (General Semester, General Flexible, Research, etc.)
+ * and fetches the full semester calendar using the verified automatic semester ID.
  */
 export class VtopAcademicCalendarConnector {
+  public async discoverClassGroups(
+    post: VtopCalendarPostFn,
+    options: Pick<AcademicCalendarSyncOptions, 'authorizedId' | 'csrfToken' | 'timeoutMs'>
+  ): Promise<AcademicCalendarGroup[]> {
+    const body = new URLSearchParams({
+      verifyMenu: 'true',
+      authorizedID: options.authorizedId,
+      _csrf: options.csrfToken,
+      nocache: Date.now().toString(),
+    }).toString();
+    try {
+      const html = await post('/vtop/academics/common/CalendarPreview', body, options.timeoutMs ?? 8000);
+      const parsed = parseCalendarClassGroups(html);
+      return parsed.length > 0 ? parsed : DEFAULT_CALENDAR_GROUPS;
+    } catch {
+      return DEFAULT_CALENDAR_GROUPS;
+    }
+  }
+
   public async fetchSemesterCalendar(
     post: VtopCalendarPostFn,
     options: AcademicCalendarSyncOptions
   ): Promise<AcademicCalendarEntry[]> {
     const months = semesterCalendarMonths(options.semesterId);
-    const classGroupId = resolveCalendarClassGroup(options.semesterId, options.classGroupId);
+    const classGroupId = resolveCalendarClassGroup(options.semesterId, options.classGroupId, options.availableGroups);
     const all = new Map<string, AcademicCalendarEntry>();
     const perReqTimeout = options.timeoutMs ?? 8000;
 
@@ -201,7 +259,7 @@ export class VtopAcademicCalendarConnector {
 
       try {
         const html = await post('/vtop/processViewCalendar', body, remaining);
-        for (const entry of parseAcademicCalendarHtml(html, options.semesterId, calDate)) {
+        for (const entry of parseAcademicCalendarHtml(html, options.semesterId, calDate, classGroupId)) {
           all.set(entry.id, entry);
         }
       } catch {

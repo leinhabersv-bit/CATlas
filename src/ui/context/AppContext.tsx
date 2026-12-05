@@ -4,6 +4,7 @@ import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, saveOffli
 import {currentExamSubscription} from '../components/ExamPushSettings.js';
 import { 
   AcademicCalendarEntry,
+  AcademicCalendarGroup,
   CanonicalEvent, 
   EventFieldChange, 
   NotificationRecord, 
@@ -41,6 +42,11 @@ interface AppContextType {
   // Real API state
   events: CanonicalEvent[];
   academicCalendar: AcademicCalendarEntry[];
+  academicCalendarGroups: AcademicCalendarGroup[];
+  academicCalendarGroupId: string;
+  academicCalendarByGroup: Record<string, AcademicCalendarEntry[]>;
+  loadingAcademicGroup: string | null;
+  selectAcademicCalendarGroup: (groupId: string) => Promise<void>;
   health: Record<string, SourceHealth>;
   sourceReports: Record<string, SourceStatusReport>;
   changes: EventFieldChange[];
@@ -93,6 +99,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   
   const [events, setEvents] = useState<CanonicalEvent[]>([]);
   const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarEntry[]>([]);
+  const [academicCalendarGroups, setAcademicCalendarGroups] = useState<AcademicCalendarGroup[]>([]);
+  const [academicCalendarGroupId, setAcademicCalendarGroupId] = useState<string>('ALL');
+  const [academicCalendarByGroup, setAcademicCalendarByGroup] = useState<Record<string, AcademicCalendarEntry[]>>({});
+  const [loadingAcademicGroup, setLoadingAcademicGroup] = useState<string | null>(null);
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
   const [sourceReports, setSourceReports] = useState<Record<string, SourceStatusReport>>({});
   const [changes, setChanges] = useState<EventFieldChange[]>([]);
@@ -169,7 +179,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearOfflineSchedule();
     setWorkspaceExpiry(undefined);
     setCurrentUser(null); setIsAuthenticated(false);
-    setEvents([]); setAcademicCalendar([]); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
+    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups([]); setAcademicCalendarGroupId('ALL'); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
     syncLock.current=false; setSyncInProgress(false);
@@ -210,6 +220,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveOfflineSchedule(data);
       setEvents(data.events);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
+      setAcademicCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : []);
+      setAcademicCalendarGroupId(typeof data.academicCalendarGroupId === 'string' ? data.academicCalendarGroupId : 'ALL');
+      setAcademicCalendarByGroup(data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : {});
       setChanges(data.changes);
       setNotifications(data.notifications);
       setPlannerAlertsEnabled(data.plannerAlertsEnabled === true);
@@ -228,6 +241,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthenticated(true);
       setEvents(saved.events);
       setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
+      setAcademicCalendarGroups(Array.isArray(saved.academicCalendarGroups) ? saved.academicCalendarGroups : []);
+      setAcademicCalendarGroupId(typeof saved.academicCalendarGroupId === 'string' ? saved.academicCalendarGroupId : 'ALL');
+      setAcademicCalendarByGroup(saved.academicCalendarByGroup && typeof saved.academicCalendarByGroup === 'object' ? saved.academicCalendarByGroup : {});
       setHealth(saved.health);
       setSourceReports(saved.statusReports);
     } finally {
@@ -366,6 +382,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (epoch===authEpoch.current) {syncLock.current=false;setSyncInProgress(false);setIsLoading(false);}
     }
   };
+
+  const selectAcademicCalendarGroup = useCallback(async (groupId: string) => {
+    const clean = groupId.trim();
+    if (!clean) return;
+    setAcademicCalendarGroupId(clean);
+    if (clean === '__ALL_LOADED__') return;
+    const cached = academicCalendarByGroup[clean];
+    if (Array.isArray(cached) && cached.length > 0) {
+      setAcademicCalendar(cached);
+      return;
+    }
+    if (isOffline || loadingAcademicGroup) return;
+    setLoadingAcademicGroup(clean);
+    try {
+      const res = await fetch('/api/v1/academic-calendar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ classGroupId: clean }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setFeedbackMessage({ text: data?.message || 'Could not load that VTOP academic calendar option.', type: 'warning' });
+        return;
+      }
+      if (Array.isArray(data.groups)) setAcademicCalendarGroups(data.groups);
+      if (data.byGroup && typeof data.byGroup === 'object') setAcademicCalendarByGroup(data.byGroup);
+      if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
+    } catch {
+      setFeedbackMessage({ text: 'Could not reach VTOP to load that academic calendar.', type: 'warning' });
+    } finally {
+      setLoadingAcademicGroup(null);
+    }
+  }, [academicCalendarByGroup, isOffline, loadingAcademicGroup]);
 
   const disconnectSource=async(source:'vtop'|'lms'|'vitol')=>{
     const res=await fetch('/api/sources/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source})});
@@ -694,6 +743,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginVtop,
         events,
         academicCalendar,
+        academicCalendarGroups,
+        academicCalendarGroupId,
+        academicCalendarByGroup,
+        loadingAcademicGroup,
+        selectAcademicCalendarGroup,
         health,
         sourceReports,
         changes,

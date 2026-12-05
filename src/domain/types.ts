@@ -7,6 +7,11 @@ export type EventOrigin = 'vtop' | 'lms' | 'vitol' | 'room';
 
 export type AcademicCalendarEventType = 'instructional' | 'holiday' | 'exam' | 'other';
 
+export interface AcademicCalendarGroup {
+  id: string;
+  label: string;
+}
+
 export interface AcademicCalendarEntry {
   id: string;
   date: string; // YYYY-MM-DD
@@ -15,6 +20,7 @@ export interface AcademicCalendarEntry {
   category: string;
   color?: string;
   semesterId: string;
+  classGroupId?: string;
 }
 
 export type EventKind =

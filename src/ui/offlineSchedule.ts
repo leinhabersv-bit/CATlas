@@ -1,4 +1,4 @@
-import type {AcademicCalendarEntry, AppUser, CanonicalEvent, SourceHealth, SourceStatusReport} from './types.js';
+import type {AcademicCalendarEntry, AcademicCalendarGroup, AppUser, CanonicalEvent, SourceHealth, SourceStatusReport} from './types.js';
 
 export const offlineScheduleKey = 'catalyst-offline-schedule-v1';
 
@@ -6,6 +6,9 @@ interface SavedSchedule {
   user: AppUser;
   events: CanonicalEvent[];
   academicCalendar?: AcademicCalendarEntry[];
+  academicCalendarGroups?: AcademicCalendarGroup[];
+  academicCalendarGroupId?: string;
+  academicCalendarByGroup?: Record<string, AcademicCalendarEntry[]>;
   health: Record<string, SourceHealth>;
   statusReports: Record<string, SourceStatusReport>;
   expiresAt: number;
@@ -20,10 +23,20 @@ export function readOfflineSchedule(): SavedSchedule | undefined {
   } catch { /* Storage can be unavailable. */ }
 }
 
-export function saveOfflineSchedule({user, events, academicCalendar, health, statusReports, expiresAt}: SavedSchedule) {
+export function saveOfflineSchedule({user, events, academicCalendar, academicCalendarGroups, academicCalendarGroupId, academicCalendarByGroup, health, statusReports, expiresAt}: SavedSchedule) {
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
   try {
-    localStorage.setItem(offlineScheduleKey, JSON.stringify({user, events, academicCalendar: Array.isArray(academicCalendar) ? academicCalendar : [], health, statusReports, expiresAt}));
+    localStorage.setItem(offlineScheduleKey, JSON.stringify({
+      user,
+      events,
+      academicCalendar: Array.isArray(academicCalendar) ? academicCalendar : [],
+      academicCalendarGroups: Array.isArray(academicCalendarGroups) ? academicCalendarGroups : [],
+      academicCalendarGroupId: typeof academicCalendarGroupId === 'string' ? academicCalendarGroupId : 'ALL',
+      academicCalendarByGroup: academicCalendarByGroup && typeof academicCalendarByGroup === 'object' ? academicCalendarByGroup : {},
+      health,
+      statusReports,
+      expiresAt,
+    }));
   } catch { /* The online schedule remains usable if the browser cannot save it. */ }
 }
 

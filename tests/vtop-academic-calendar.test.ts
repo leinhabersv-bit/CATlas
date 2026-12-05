@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   VtopAcademicCalendarConnector,
   parseAcademicCalendarHtml,
+  parseCalendarClassGroups,
   resolveCalendarClassGroup,
   semesterCalendarMonths,
 } from '../src/connectors/vtop/academicCalendarConnector.js';
@@ -115,6 +116,24 @@ describe('VTOP Academic Calendar Connector', () => {
     expect(entries.map(e => `${e.date}:${e.type}`)).toEqual([
       '2026-12-25:holiday',
       '2027-02-10:instructional',
+    ]);
+  });
+
+  it('parses VTOP Academic Calendar classGroupId options (General Semester, Flexible, Research, etc.)', () => {
+    const html = `
+      <select name="classGroupId" id="classGroupId">
+        <option value="">-- Choose --</option>
+        <option value="ALL">General Semester</option>
+        <option value="ALL02">General Flexible</option>
+        <option value="ALL05">General Open Elective</option>
+        <option value="RS">Research</option>
+      </select>
+    `;
+    expect(parseCalendarClassGroups(html)).toEqual([
+      { id: 'ALL', label: 'General Semester' },
+      { id: 'ALL02', label: 'General Flexible' },
+      { id: 'ALL05', label: 'General Open Elective' },
+      { id: 'RS', label: 'Research' },
     ]);
   });
 

@@ -298,6 +298,36 @@ app.get(['/api/auth/session','/api/v1/session'], handleAsync(async (req: Request
   return res.json({ authenticated: true, user: session.user });
 }));
 
+app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Response) => {
+  const session = await loadSession(req);
+  if (!session) return res.status(401).json({ success: false, error: 'AUTH_REQUIRED' });
+  const rawGroup = typeof req.body?.classGroupId === 'string' ? req.body.classGroupId.trim() : '';
+  if (!rawGroup || !/^[A-Z0-9_-]{1,24}$/i.test(rawGroup)) {
+    return res.status(400).json({ success: false, error: 'INVALID_GROUP', message: 'Select a valid academic calendar option.' });
+  }
+  const vtop = getConnectors(session).vtop;
+  const vtopSession = vtop.getSession();
+  if (!vtopSession) {
+    return res.status(409).json({ success: false, error: 'VTOP_NOT_CONNECTED', message: 'Reconnect VTOP to load this academic calendar.' });
+  }
+  try {
+    const result = await vtop.syncAcademicCalendar(vtopSession, 10_000, rawGroup);
+    const store = sharedStorage();
+    if (store) {
+      await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session));
+    }
+    return res.json({
+      success: true,
+      classGroupId: result.groupId,
+      groups: result.groups,
+      entries: result.entries,
+      byGroup: result.byGroup,
+    });
+  } catch {
+    return res.status(502).json({ success: false, error: 'CALENDAR_FETCH_FAILED', message: 'Could not load that VTOP academic calendar right now.' });
+  }
+}));
+
 const logout = handleAsync(async (req: Request, res: Response) => {
   const {catalyst_session: token, catalyst_login: challenge} = parseCookie(req.headers.cookie);
   const store = sharedStorage();
@@ -370,6 +400,9 @@ app.get(['/api/workspace','/api/v1/workspace'], handleAsync(async (req: Request,
     expiresAt,
     events,
     academicCalendar:session.connectors?.vtop.getAcademicCalendar() ?? [],
+    academicCalendarGroups:session.connectors?.vtop.getAcademicCalendarGroups() ?? [],
+    academicCalendarGroupId:session.connectors?.vtop.getAcademicCalendarGroupId() ?? 'ALL',
+    academicCalendarByGroup:session.connectors?.vtop.getAcademicCalendarByGroup() ?? {},
     statusReports, health:personalHealth(session,data,statusReports),
     changes:data.getAllFieldChanges().filter(change=>visibleIds.has(change.eventId)),
     notifications:await visibleNotifications(session,data,visibleIds),

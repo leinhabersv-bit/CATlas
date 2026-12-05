@@ -13,8 +13,8 @@ import {
 } from '../types.js';
 import { RawExamItem, EventNormalizer } from '../../adapters/normalizer.js';
 import { VtopParser } from './vtopParser.js';
-import { AcademicCalendarEntry, CanonicalEvent } from '../../domain/types.js';
-import { VtopAcademicCalendarConnector } from './academicCalendarConnector.js';
+import { AcademicCalendarEntry, AcademicCalendarGroup, CanonicalEvent } from '../../domain/types.js';
+import { DEFAULT_CALENDAR_GROUPS, VtopAcademicCalendarConnector } from './academicCalendarConnector.js';
 import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup } from './vtopAuth.js';
 import {parsePortalAccount,readPortalAccounts,readMicrosoftEmail,PortalCredentialError} from './vtopPortalCredentials.js';
 
@@ -73,6 +73,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   private registrations: TimetableRegistration[] = [];
   private timetableVerified = false;
   private academicCalendar: AcademicCalendarEntry[] = [];
+  private academicCalendarGroups: AcademicCalendarGroup[] = [];
+  private academicCalendarGroupId = 'ALL';
+  private academicCalendarByGroup: Record<string, AcademicCalendarEntry[]> = {};
   private readonly calendarConnector = new VtopAcademicCalendarConnector();
 
   constructor() {}
@@ -83,6 +86,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     if (!preserveVerifiedTimetable) {
       this.timetableVerified = false; this.registrations = []; this.semesterId = undefined;
       this.semesters = []; this.preferredSemesterId = undefined; this.academicCalendar = [];
+      this.academicCalendarGroups = []; this.academicCalendarGroupId = 'ALL'; this.academicCalendarByGroup = {};
     }
     this.authExpired = false;
     this.lastErrorMessage = undefined;
@@ -119,6 +123,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   public exportState() {
     return {session:this.getSession(), report:this.getStatusReport(), registrations:this.registrations,
       academicCalendar:this.academicCalendar,
+      academicCalendarGroups:this.academicCalendarGroups,
+      academicCalendarGroupId:this.academicCalendarGroupId,
+      academicCalendarByGroup:this.academicCalendarByGroup,
       preferredSemesterId:this.preferredSemesterId, authenticated:this.authenticated, verifiedSession:this.verifiedSession, timetableVerified:this.timetableVerified};
   }
 
@@ -126,6 +133,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     this.session = state.session;
     this.registrations = state.registrations ?? [];
     this.academicCalendar = Array.isArray(state.academicCalendar) ? state.academicCalendar : [];
+    this.academicCalendarGroups = Array.isArray(state.academicCalendarGroups) ? state.academicCalendarGroups : [];
+    this.academicCalendarGroupId = typeof state.academicCalendarGroupId === 'string' && state.academicCalendarGroupId ? state.academicCalendarGroupId : 'ALL';
+    this.academicCalendarByGroup = state.academicCalendarByGroup && typeof state.academicCalendarByGroup === 'object' ? state.academicCalendarByGroup : {};
     this.timetableVerified = state.timetableVerified === true;
     this.preferredSemesterId = state.preferredSemesterId;
     this.verifiedSession = state.verifiedSession;
@@ -152,23 +162,73 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     return this.academicCalendar.map(entry => ({...entry}));
   }
 
-  /** Fetch Academics -> Academic Calendar for the automatically selected verified semester. */
-  public async syncAcademicCalendar(state: SourceAuthSession, timeoutMs = 8000): Promise<AcademicCalendarEntry[]> {
-    if (!this.semesterId || !state.cookies || !state.authorizedId || !state.csrfToken) return this.academicCalendar;
-    const entries = await this.calendarConnector.fetchSemesterCalendar(
-      (path, body, reqTimeout) => this.retryMenuOn404(path, state, body, reqTimeout),
-      {
-        semesterId: this.semesterId,
+  public getAcademicCalendarGroups(): AcademicCalendarGroup[] {
+    return (this.academicCalendarGroups.length ? this.academicCalendarGroups : DEFAULT_CALENDAR_GROUPS).map(g => ({...g}));
+  }
+
+  public getAcademicCalendarGroupId(): string {
+    return this.academicCalendarGroupId;
+  }
+
+  public getAcademicCalendarByGroup(): Record<string, AcademicCalendarEntry[]> {
+    const copy: Record<string, AcademicCalendarEntry[]> = {};
+    for (const [k, list] of Object.entries(this.academicCalendarByGroup)) {
+      if (Array.isArray(list)) copy[k] = list.map(entry => ({...entry}));
+    }
+    if (!copy[this.academicCalendarGroupId] && this.academicCalendar.length) {
+      copy[this.academicCalendarGroupId] = this.getAcademicCalendar();
+    }
+    return copy;
+  }
+
+  /** Fetch Academics -> Academic Calendar for the automatically selected verified semester and class group. */
+  public async syncAcademicCalendar(
+    state: SourceAuthSession,
+    timeoutMs = 8000,
+    requestedGroupId?: string
+  ): Promise<{ groupId: string; groups: AcademicCalendarGroup[]; entries: AcademicCalendarEntry[]; byGroup: Record<string, AcademicCalendarEntry[]> }> {
+    const post = (path: '/vtop/processViewCalendar' | '/vtop/academics/common/CalendarPreview', body: string, reqTimeout: number) =>
+      this.retryMenuOn404(path, state, body, reqTimeout);
+    if (!this.semesterId || !state.cookies || !state.authorizedId || !state.csrfToken) {
+      return {
+        groupId: this.academicCalendarGroupId,
+        groups: this.getAcademicCalendarGroups(),
+        entries: this.getAcademicCalendar(),
+        byGroup: this.getAcademicCalendarByGroup(),
+      };
+    }
+    if (!this.academicCalendarGroups.length) {
+      const discovered = await this.calendarConnector.discoverClassGroups(post, {
         authorizedId: state.authorizedId,
         csrfToken: state.csrfToken,
         timeoutMs,
-        deadlineAt: this.deadlineAt,
-      }
-    );
-    if (entries.length > 0 && this.session === state) {
-      this.academicCalendar = entries;
+      });
+      if (this.session === state) this.academicCalendarGroups = discovered;
     }
-    return this.academicCalendar;
+    const groups = this.getAcademicCalendarGroups();
+    const groupId = (requestedGroupId?.trim() || this.academicCalendarGroupId || groups[0]?.id || 'ALL');
+    const entries = await this.calendarConnector.fetchSemesterCalendar(post, {
+      semesterId: this.semesterId,
+      authorizedId: state.authorizedId,
+      csrfToken: state.csrfToken,
+      classGroupId: groupId,
+      availableGroups: groups,
+      timeoutMs,
+      deadlineAt: this.deadlineAt,
+    });
+    if (this.session === state) {
+      this.academicCalendarGroupId = groupId;
+      this.academicCalendarByGroup[groupId] = entries;
+      if (entries.length > 0 || !this.academicCalendar.length) {
+        this.academicCalendar = entries;
+      }
+    }
+    return {
+      groupId: this.academicCalendarGroupId,
+      groups: this.getAcademicCalendarGroups(),
+      entries,
+      byGroup: this.getAcademicCalendarByGroup(),
+    };
   }
 
   private requestTimeout(timeoutMs: number) {

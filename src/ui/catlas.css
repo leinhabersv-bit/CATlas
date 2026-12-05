@@ -474,6 +474,57 @@ html.dark {
   background: var(--warn-soft);
   color: var(--warn);
 }
+.catlas-acal-bar {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.catlas-acal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.catlas-acal-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.catlas-acal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s var(--ease-spring);
+}
+.catlas-acal-pill:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+.catlas-acal-pill[aria-pressed=true] {
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
+  color: var(--brand);
+}
+.catlas-acal-pill small {
+  font-family: var(--mono);
+  font-size: .7rem;
+  opacity: .8;
+}
 .sync-option, .classroom-group-link {
   transition: border-color .16s ease, background-color .16s ease, transform .16s var(--ease-spring), box-shadow .16s ease;
 }

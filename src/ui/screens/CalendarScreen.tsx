@@ -36,7 +36,25 @@ type CalendarItem = {
 };
 
 export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
-  const { events, academicCalendar = [], rooms, personalEvents = [], navigateTo, currentUser, sourceReports, classroomAction, syncJob, syncSource, isOffline, syncInProgress } = useApp();
+  const {
+    events,
+    academicCalendar = [],
+    academicCalendarGroups = [],
+    academicCalendarGroupId = 'ALL',
+    academicCalendarByGroup = {},
+    loadingAcademicGroup = null,
+    selectAcademicCalendarGroup,
+    rooms,
+    personalEvents = [],
+    navigateTo,
+    currentUser,
+    sourceReports,
+    classroomAction,
+    syncJob,
+    syncSource,
+    isOffline,
+    syncInProgress,
+  } = useApp();
   const examSync = sourceReports.vtop;
   const syncingExams = !isOffline && (syncJob?.source === 'vtop' || syncJob?.source === 'all');
   const needsReconnect = examSync?.status === 'auth_required';
@@ -95,14 +113,21 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   })));
   const ownEvents: CalendarItem[] = personalEvents.map(event => ({...event, origin:'personal',
     label:'Personal', link:event.submissionLink}));
-  const academicEvents: CalendarItem[] = academicCalendar.map(entry => ({
-    id: entry.id,
-    title: entry.title,
-    origin: 'academic',
-    date: entry.date,
-    label: `VTOP Academic Calendar · ${academicTypeLabels[entry.type]}${entry.category && entry.category !== 'General' ? ` (${entry.category})` : ''}`,
-    academicType: entry.type,
-  }));
+  const displayedAcademicEntries = academicCalendarGroupId === '__ALL_LOADED__'
+    ? [...new Map(Object.values(academicCalendarByGroup).flat().map(e => [e.id, e])).values()]
+    : (academicCalendarByGroup[academicCalendarGroupId] ?? academicCalendar);
+  const groupLabelById = new Map(academicCalendarGroups.map(g => [g.id, g.label]));
+  const academicEvents: CalendarItem[] = displayedAcademicEntries.map(entry => {
+    const groupLabel = entry.classGroupId ? groupLabelById.get(entry.classGroupId) : undefined;
+    return {
+      id: entry.id,
+      title: entry.title,
+      origin: 'academic',
+      date: entry.date,
+      label: `VTOP Academic Calendar${groupLabel ? ` · ${groupLabel}` : ''} · ${academicTypeLabels[entry.type]}${entry.category && entry.category !== 'General' ? ` (${entry.category})` : ''}`,
+      academicType: entry.type,
+    };
+  });
   const byDate = new Map<string, CalendarItem[]>();
   const calendarItems = [...officialEvents, ...classEvents, ...ownEvents, ...academicEvents];
   for (const item of calendarItems) {
@@ -111,7 +136,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     items.push(item);
     byDate.set(item.date, items);
   }
-  const holidayDates = new Set(academicCalendar.filter(e => e.type === 'holiday').map(e => e.date));
+  const holidayDates = new Set(displayedAcademicEntries.filter(e => e.type === 'holiday').map(e => e.date));
   const selectedEvents = byDate.get(selected) ?? [];
   const verifiedEmpty = sourceReports.vtop?.status === 'live_synced' && sourceReports.vtop.itemsDetected === 0;
   let emptyMessage = view === 'Agenda' ? 'No events match this filter.' : 'No events on this date.';
@@ -217,6 +242,45 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
           </button>
         ))}
       </div>
+
+      {(source === 'all' || source === 'academic') && academicCalendarGroups.length > 0 && (
+        <div className="catlas-acal-bar" role="region" aria-label="VTOP academic calendar options">
+          <div className="catlas-acal-header">
+            <span className="workspace-kicker">Academic calendar track</span>
+            {loadingAcademicGroup && <span className="text-xs text-[var(--brand)] font-semibold" role="status">Loading {groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…</span>}
+          </div>
+          <div className="catlas-acal-pills" role="group" aria-label="Select academic calendar group">
+            {academicCalendarGroups.map(group => {
+              const active = academicCalendarGroupId === group.id;
+              const cachedCount = academicCalendarByGroup[group.id]?.length;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  className="catlas-acal-pill"
+                  aria-pressed={active}
+                  disabled={loadingAcademicGroup !== null || (isOffline && !cachedCount)}
+                  onClick={() => void selectAcademicCalendarGroup(group.id)}
+                >
+                  <span>{group.label}</span>
+                  {cachedCount ? <small>{cachedCount}</small> : null}
+                </button>
+              );
+            })}
+            {Object.keys(academicCalendarByGroup).length > 1 && (
+              <button
+                type="button"
+                className="catlas-acal-pill"
+                aria-pressed={academicCalendarGroupId === '__ALL_LOADED__'}
+                disabled={loadingAcademicGroup !== null}
+                onClick={() => void selectAcademicCalendarGroup('__ALL_LOADED__')}
+              >
+                <span>All loaded</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {view === 'Agenda' ? (
         <div className="calendar-agenda">

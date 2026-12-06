@@ -144,8 +144,7 @@ html.dark {
 .workspace-sync-button,
 .workspace-connect-button,
 .workspace-sign-in button[type=submit],
-.classroom-primary,
-.calendar-toolbar .calendar-actions > .calendar-add-event {
+.classroom-primary {
   background: linear-gradient(180deg, color-mix(in srgb, var(--action) 94%, #fff), var(--action));
   color: var(--action-ink);
   border-color: transparent;
@@ -156,8 +155,7 @@ html.dark {
 .workspace-sync-button:hover:not(:disabled),
 .workspace-connect-button:hover:not(:disabled),
 .workspace-sign-in button[type=submit]:hover:not(:disabled),
-.classroom-primary:hover:not(:disabled),
-.calendar-toolbar .calendar-actions > .calendar-add-event:hover:not(:disabled) {
+.classroom-primary:hover:not(:disabled) {
   background: var(--action-hover);
   color: var(--action-ink);
   transform: translateY(-1px);
@@ -167,6 +165,26 @@ html.dark {
 .workspace-sync-button:active:not(:disabled),
 .workspace-connect-button:active:not(:disabled),
 .classroom-primary:active:not(:disabled) {
+  transform: translateY(0) scale(.985);
+}
+.calendar-toolbar .calendar-actions > .calendar-add-event {
+  background: var(--action);
+  color: var(--action-ink);
+  border: 1px solid transparent;
+  box-shadow: 0 4px 14px -3px color-mix(in srgb, var(--action) 55%, transparent), inset 0 1px 0 rgba(255,255,255,.22);
+  font-weight: 750;
+  padding-inline: 18px;
+  min-height: 44px;
+  border-radius: 12px;
+  transition: background-color .16s ease, transform .16s var(--ease-spring), box-shadow .18s ease;
+}
+.calendar-toolbar .calendar-actions > .calendar-add-event:hover:not(:disabled) {
+  background: var(--action-hover);
+  color: var(--action-ink);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px -4px color-mix(in srgb, var(--action) 65%, transparent);
+}
+.calendar-toolbar .calendar-actions > .calendar-add-event:active:not(:disabled) {
   transform: translateY(0) scale(.985);
 }
 
@@ -536,6 +554,38 @@ html.dark {
   border-color: color-mix(in srgb, var(--line) 90%, transparent);
   padding: 16px clamp(16px, 2.2vw, 24px);
 }
+.calendar-stepper {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border-color: color-mix(in srgb, var(--line) 92%, transparent);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.calendar-toolbar .calendar-actions .calendar-stepper button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: .84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease, transform .15s var(--ease-spring);
+}
+.calendar-toolbar .calendar-actions .calendar-stepper button svg {
+  flex: none;
+}
+.calendar-toolbar .calendar-actions .calendar-stepper button:hover:not(:disabled) {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.calendar-toolbar .calendar-actions .calendar-stepper button:active:not(:disabled) {
+  transform: scale(.97);
+}
 .sync-picker {
   border-radius: 18px;
 }
@@ -754,55 +804,48 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   }
 }
 .catlas-acal-bar {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 13px;
   border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
-.catlas-acal-header {
+.catlas-acal-control {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
 }
-.catlas-acal-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.catlas-acal-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border-radius: 999px;
+.catlas-acal-select {
+  min-height: 38px;
+  max-width: 100%;
+  padding: 6px 30px 6px 12px;
+  border-radius: 10px;
   border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--ink-2);
-  font-size: .8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s var(--ease-spring);
-}
-.catlas-acal-pill:hover:not(:disabled) {
-  border-color: var(--brand);
+  background-color: var(--surface-2);
   color: var(--ink);
-  transform: translateY(-1px);
+  font-size: .84rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
 }
-.catlas-acal-pill[aria-pressed=true] {
-  background: var(--brand-soft);
-  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
-  color: var(--brand);
+.catlas-acal-select:hover:not(:disabled) {
+  border-color: var(--brand);
 }
-.catlas-acal-pill small {
-  font-family: var(--mono);
-  font-size: .7rem;
-  opacity: .8;
+.catlas-acal-select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.catlas-acal-select:disabled {
+  opacity: .6;
+  cursor: not-allowed;
 }
 .sync-option, .classroom-group-link {
   transition: border-color .16s ease, background-color .16s ease, transform .16s var(--ease-spring), box-shadow .16s ease;
@@ -1009,9 +1052,9 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   .workspace-reconnect button { align-self: flex-start; }
   .catlas-update-notice { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
   .catlas-update-notice-actions { justify-content: flex-end; }
-  .catlas-acal-bar { padding: 12px; gap: 8px; border-radius: 13px; }
-  .catlas-acal-pills { gap: 6px; }
-  .catlas-acal-pill { min-height: 34px; padding: 5px 10px; font-size: .76rem; }
+  .catlas-acal-bar { padding: 10px 12px; gap: 8px; border-radius: 13px; }
+  .catlas-acal-select { flex: 1 1 180px; min-height: 40px; font-size: .82rem; }
+  .calendar-toolbar .calendar-actions .calendar-stepper button { min-height: 44px; padding-inline: 10px; gap: 4px; font-size: .82rem; }
   .calendar-toolbar { padding: 12px; border-radius: 14px; }
   .sync-picker { padding: 16px; border-radius: 16px; }
   .sync-option { min-height: 54px; padding: 9px 10px; gap: 10px; }

@@ -318,11 +318,11 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
           {view !== 'Agenda' && (
             <div className="calendar-stepper">
               <button type="button" aria-label={view === 'Week' ? 'Previous week' : 'Previous month'} onClick={() => movePeriod(-1)}>
-                <ChevronLeft size={17} aria-hidden="true"/>
+                <ChevronLeft size={16} aria-hidden="true"/><span>Prev</span>
               </button>
               <button type="button" onClick={() => setSelected(today)}>Today</button>
               <button type="button" aria-label={view === 'Week' ? 'Next week' : 'Next month'} onClick={() => movePeriod(1)}>
-                <ChevronRight size={17} aria-hidden="true"/>
+                <span>Next</span><ChevronRight size={16} aria-hidden="true"/>
               </button>
             </div>
           )}
@@ -364,41 +364,39 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
       </div>
 
       {(source === 'all' || source === 'academic') && (
-        <div className="catlas-acal-bar" role="region" aria-label="VTOP academic calendar options">
-          <div className="catlas-acal-header">
-            <span className="workspace-kicker">Academic calendar track</span>
-            {loadingAcademicGroup && <span className="text-xs text-[var(--brand)] font-semibold" role="status">Loading {groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…</span>}
+        <div className="catlas-acal-bar flex items-center justify-between gap-3 flex-wrap" role="region" aria-label="VTOP academic calendar options">
+          <div className="catlas-acal-control">
+            <label htmlFor="catlas-acal-select" className="workspace-kicker">Academic calendar</label>
+            <select
+              id="catlas-acal-select"
+              aria-label="Select academic calendar group"
+              className="catlas-acal-select"
+              value={academicCalendarGroupId || 'ALL'}
+              disabled={loadingAcademicGroup !== null}
+              onChange={e => {
+                if (typeof selectAcademicCalendarGroup === 'function' && e.target.value) {
+                  void selectAcademicCalendarGroup(e.target.value);
+                }
+              }}
+            >
+              {calendarGroups.map(group => {
+                const cachedCount = academicCalendarByGroup[group.id]?.length ?? 0;
+                return (
+                  <option key={group.id} value={group.id}>
+                    {cachedCount > 0 ? `${group.label} (${cachedCount})` : group.label}
+                  </option>
+                );
+              })}
+              {Object.keys(academicCalendarByGroup).length > 1 && (
+                <option value="__ALL_LOADED__">All loaded</option>
+              )}
+            </select>
           </div>
-          <div className="catlas-acal-pills" role="group" aria-label="Select academic calendar group">
-            {calendarGroups.map(group => {
-              const active = academicCalendarGroupId === group.id;
-              const cachedCount = academicCalendarByGroup[group.id]?.length;
-              return (
-                <button
-                  key={group.id}
-                  type="button"
-                  className="catlas-acal-pill"
-                  aria-pressed={active}
-                  disabled={loadingAcademicGroup !== null || (isOffline && !cachedCount)}
-                  onClick={() => { if (typeof selectAcademicCalendarGroup === 'function') void selectAcademicCalendarGroup(group.id); }}
-                >
-                  <span>{group.label}</span>
-                  {cachedCount ? <small>{cachedCount}</small> : null}
-                </button>
-              );
-            })}
-            {Object.keys(academicCalendarByGroup).length > 1 && (
-              <button
-                type="button"
-                className="catlas-acal-pill"
-                aria-pressed={academicCalendarGroupId === '__ALL_LOADED__'}
-                disabled={loadingAcademicGroup !== null}
-                onClick={() => { if (typeof selectAcademicCalendarGroup === 'function') void selectAcademicCalendarGroup('__ALL_LOADED__'); }}
-              >
-                <span>All loaded</span>
-              </button>
-            )}
-          </div>
+          {loadingAcademicGroup && (
+            <span className="text-xs text-[var(--brand)] font-semibold" role="status">
+              Loading {groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…
+            </span>
+          )}
         </div>
       )}
 

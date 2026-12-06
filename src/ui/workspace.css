@@ -448,8 +448,8 @@
 .calendar-agenda section > h2 {margin-bottom:7px; font-size:.88rem; color:var(--ink-2);}
 .calendar-event-meta {margin-top:2px; font-size:.79rem; color:var(--ink-2); line-height:1.45;}
 .calendar-event-note {margin-top:6px; font-size:.85rem; color:var(--ink-2); line-height:1.5;}
-.calendar-toolbar .calendar-actions > .calendar-add-event {min-height:40px; color:#221b56; background:#c8c4ff;}
-.calendar-toolbar .calendar-actions > .calendar-add-event:hover {background:#e0ddff;}
+.calendar-toolbar .calendar-actions > .calendar-add-event {min-height:44px; padding-inline:18px; border-radius:12px; font-weight:750; color:var(--action-ink,#ffffff); background:var(--action,#5145cd); box-shadow:0 4px 14px -3px color-mix(in srgb,var(--action,#5145cd) 55%,transparent);}
+.calendar-toolbar .calendar-actions > .calendar-add-event:hover:not(:disabled) {background:var(--action-hover,#4236b8); color:var(--action-ink,#ffffff); transform:translateY(-2px);}
 
 /* Ticket sizes for the dashboard and calendar */
 .event-card[data-density] {min-width:0; grid-template-columns:96px minmax(0,1fr); border-radius:15px; margin-bottom:0;}
@@ -506,7 +506,7 @@
   .calendar-toolbar h1 {font-size:clamp(1.33rem,5.75vw,1.75rem); overflow-wrap:anywhere;}
   .calendar-actions {display:contents;}
   .calendar-add-event {grid-column:2; grid-row:1;}
-  .calendar-toolbar .calendar-actions > .calendar-add-event {min-height:44px; padding-inline:8px;}
+  .calendar-toolbar .calendar-actions > .calendar-add-event {min-height:44px;}
   .calendar-add-event > span:first-child {margin-right:0;}
   .calendar-toolbar .calendar-stepper,.calendar-toolbar .calendar-view-switch {grid-column:1 / -1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr));}
   .calendar-toolbar .calendar-actions :is(.calendar-stepper,.calendar-view-switch) button,.calendar-filters button {min-height:44px;}
@@ -540,11 +540,9 @@
   .workspace-mobile {grid-template-columns:minmax(0,5fr) minmax(0,4fr);}
 }
 @media (min-width:375px) and (max-width:600px) {
-  .calendar-toolbar {grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);}
-  .calendar-toolbar > :first-child {grid-column:1 / -1; grid-row:1; padding-inline-end:114px;}
-  .calendar-toolbar .calendar-stepper {grid-column:1; grid-row:2;}
-  .calendar-toolbar .calendar-view-switch {grid-column:2; grid-row:2;}
-  .calendar-toolbar .calendar-actions :is(.calendar-stepper,.calendar-view-switch) button {padding-inline:2px; font-size:.8rem;}
+  .calendar-toolbar {grid-template-columns:minmax(0,1fr) auto;}
+  .calendar-toolbar > :first-child {grid-column:1 / -1; grid-row:1; padding-inline-end:140px;}
+  .calendar-toolbar .calendar-actions .calendar-view-switch button {padding-inline:6px; font-size:.82rem;}
   .calendar-add-event {justify-self:end;}
 }
 @media (max-width:360px) {

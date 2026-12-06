@@ -906,23 +906,37 @@ describe('React authentication state',()=>{
     expect(screen.getByTestId('events').textContent).toBe('0');
   });
 
-  it('renders all 8 VTOP calendar group pills even when workspace returns only All Groups', async () => {
+  it('renders all 8 VTOP calendar group options even when workspace returns only All Groups and selects another group', async () => {
     state.mockApp = null;
     window.history.replaceState(null, '', '/calendar?skipIntro=true');
+    const selectedGroups: string[] = [];
     try {
-      vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
         if (path === '/api/classrooms') return Response.json({ rooms: [], personalEvents: [] });
+        if (path === '/api/v1/academic-calendar') {
+          const body = JSON.parse(String(options?.body ?? '{}')) as { classGroupId?: string };
+          if (body.classGroupId) selectedGroups.push(body.classGroupId);
+          return Response.json({
+            success: true,
+            entries: [],
+            byGroup: { [body.classGroupId || 'ALL02']: [] },
+            groups: DEFAULT_CALENDAR_GROUPS,
+          });
+        }
         return Response.json({
           ...emptyWorkspace,
           academicCalendarGroups: [{ id: 'ALL', label: 'All Groups' }],
         });
       }));
       render(<AppProvider><App /></AppProvider>);
-      const groupBar = await screen.findByRole('group', { name: 'Select academic calendar group' });
+      const groupSelect = (await screen.findByRole('combobox', { name: 'Select academic calendar group' })) as HTMLSelectElement;
       await waitFor(() => {
-        const labels = within(groupBar).getAllByRole('button').map(btn => btn.textContent?.trim());
+        const labels = within(groupSelect).getAllByRole('option').map(opt => opt.textContent?.trim());
         expect(labels).toEqual(DEFAULT_CALENDAR_GROUPS.map(g => g.label));
       });
+      fireEvent.change(groupSelect, { target: { value: 'ALL02' } });
+      await waitFor(() => expect(selectedGroups).toContain('ALL02'));
+      expect(groupSelect.value).toBe('ALL02');
     } finally {
       window.history.replaceState(null, '', '/');
     }

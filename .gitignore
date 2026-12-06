@@ -2,7 +2,7 @@ node_modules/
 dist/
 backend/dist/
 public/dist/
-data/
+/data/
 .vercel/
 .wrangler/
 .agent/

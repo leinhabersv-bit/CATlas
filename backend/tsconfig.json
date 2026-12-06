@@ -6,5 +6,5 @@
     "noEmit": true
   },
   "include": ["./src/**/*.ts", "../src/**/*.ts"],
-  "exclude": ["../src/ui/**/*"]
+  "exclude": ["../src/ui/**/*", "./src/routes/login/**/*", "../src/connectors/vtop/bitmpas.ts"]
 }

@@ -92,6 +92,30 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(result.csrf).toBe('rotated-csrf');
   });
 
+  it('verifies the second official page when the first is only an application shell',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([
+      {body:'<main>Loading student workspace</main>'},
+      {headers:{'set-cookie':['JSESSIONID=rotated; Path=/vtop']},body:'<main>Loading student workspace</main>'},
+      {body:protectedPage},
+    ]);
+    const result=await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL');
+    expect(result).toMatchObject({success:true,authorizedID:'server-issued-id',csrf:'rotated-csrf'});
+    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/login','/vtop/open/page','/vtop/content']);
+    expect(requests[2]!.options.headers.Cookie).toBe('JSESSIONID=rotated');
+    expect(requests.filter(r=>r.options.method==='POST')).toHaveLength(1);
+  });
+
+  it('does not try the alternate official page when access is denied',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([
+      {body:'<main>Loading student workspace</main>'},
+      {body:'<main>Access denied</main>'},
+    ]);
+    expect((await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).success).toBe(false);
+    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/login','/vtop/open/page']);
+  });
+
   it('rejects wrong credentials even when the upstream returns HTTP 200',async()=>{
     sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
     upstream([{body:'<p>Invalid Login ID / Password</p>'}]);

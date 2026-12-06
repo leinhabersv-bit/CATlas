@@ -762,6 +762,101 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   box-shadow: var(--shadow-sm);
 }
 
+/* Sync breakdown details inside Sync modal */
+.sync-status-details {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.sync-status-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+  list-style: none;
+  cursor: pointer;
+  font-size: .82rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.sync-status-summary::-webkit-details-marker { display: none; }
+.sync-status-chevron {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform .18s var(--ease-spring);
+}
+.sync-status-details[open] .sync-status-chevron {
+  transform: rotate(180deg);
+}
+.sync-status-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.sync-status-row {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.sync-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sync-status-head strong {
+  font-size: .84rem;
+  font-weight: 750;
+  color: var(--ink);
+}
+.sync-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.sync-status-pill[data-tone=ok] {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.sync-status-pill[data-tone=warn] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.sync-status-pill[data-tone=neutral] {
+  background: color-mix(in srgb, var(--ink-3) 14%, transparent);
+  color: var(--ink-2);
+}
+.sync-status-counts {
+  margin: 0;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.sync-status-note {
+  margin: 0;
+  font-size: .76rem;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.sync-status-time {
+  margin: 0;
+  font-size: .73rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Classroom hero */
 .workspace .classroom-hero {
   background:
@@ -860,6 +955,9 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   .workspace-shortcut { padding: 13px; }
 }
 @media (max-width: 600px) {
+  .sync-picker { padding: 16px; }
+  .sync-status-row { padding: 8px 10px; }
+  .sync-status-head { gap: 6px; }
   .workspace-dashboard { gap: 16px; }
   .catlas-page-heading { align-items: center; }
   .catlas-page-heading h1 { font-size: 1.85rem; }

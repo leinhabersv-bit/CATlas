@@ -24,6 +24,18 @@ type DailySyncPreference = {available:boolean; enabled:boolean};
 type VtopChallengeResult = {success:boolean;sessionId?:string;captchaImage?:string;error?:string;interactiveChallenge?:boolean};
 type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean};
 
+const VERBOSE_SYNC_MESSAGE_RE = /empty schedule|^(?:(?:VTOP|LMS|VITOL)\s+(?:updated|verified an empty schedule|updated partially|session could not be verified|requires sign-in|temporarily unavailable|access denied|is rate limited|needs semester verification|response could not be read|is not connected|sync queued|is syncing)|Verified source sync completed for\b|All sources synced\.|VTOP authentication verified(?:;|,))/i;
+
+function isVerboseSyncMessage(message?: string): boolean {
+  return typeof message === 'string' && VERBOSE_SYNC_MESSAGE_RE.test(message.trim());
+}
+
+function hasSyncedSource(results?: Record<string, { state?: string }>): boolean {
+  return Object.values(results ?? {}).some(
+    result => result?.state === 'synchronized' || result?.state === 'verified_empty' || result?.state === 'partial'
+  );
+}
+
 interface AppContextType {
   activeScreen: ScreenId;
   navigateTo: (screen: ScreenId, params?: { eventId?: string; roomId?: string }) => void;
@@ -296,14 +308,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         finishedJob.current = watchedJob;
         setSyncJob(null);
-        const allOk = job.status === 'succeeded' && !Object.values(job.results ?? {}).some(result=>result.state!=='synchronized' && result.state!=='verified_empty');
-        const isVerboseSummary = typeof job.message === 'string' && /(?:updated\.|verified an empty schedule\.)/i.test(job.message);
-        setFeedbackMessage({
-          text: allOk
-            ? (!job.message || isVerboseSummary ? 'Sync successful' : job.message)
-            : (job.message || 'Sync could not be completed.'),
-          type: allOk ? 'success' : 'warning',
-        });
+        const results = Object.values(job.results ?? {});
+        const allOk = job.status === 'succeeded' && !results.some(result => result.state !== 'synchronized' && result.state !== 'verified_empty');
+        const anySynced = hasSyncedSource(job.results);
+        if (allOk || anySynced) {
+          setFeedbackMessage({ text: 'Synced.', type: 'success' });
+        } else {
+          const msg = typeof job.message === 'string' ? job.message.trim() : '';
+          setFeedbackMessage({
+            text: msg && !isVerboseSyncMessage(msg) ? msg : 'Sync finished — open Sync to check details.',
+            type: 'warning',
+          });
+        }
         void refreshData();
       } catch {
         if (!controller.signal.aborted) retry(8000);
@@ -361,20 +377,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFeedbackMessage(res.status===409?{text:data.message||'Another academic sync is already running.',type:'warning'}:null);
         return;
       }
-      if (data.success) {
-        const isVerboseSummary = typeof data.message === 'string' && /(?:updated\.|verified an empty schedule\.)/i.test(data.message);
+      const anySynced = Boolean(
+        data.partial ||
+        Object.keys(data.outcomes ?? {}).length > 0 ||
+        hasSyncedSource(data.results)
+      );
+      if (data.success || anySynced) {
         setFeedbackMessage({
-          text: !data.message || isVerboseSummary ? 'Sync successful' : data.message,
+          text: 'Synced.',
           type: 'success',
         });
         if (data.statusReports) setSourceReports(data.statusReports);
         if (data.health) setHealth(data.health);
         await refreshData();
       } else {
-        const reasons=Object.entries(data.failures || {}).map(([key,code])=>`${key.toUpperCase()}: ${data.statusReports?.[key]?.lastErrorMessage || code}`);
+        const msg = typeof data.message === 'string' ? data.message.trim() : '';
+        const err = typeof data.error === 'string' ? data.error.trim() : '';
         setFeedbackMessage({
-          text: data.message || data.error || `${Object.keys(data.outcomes || {}).length?'Some sources synced. ':''}${reasons.join(' • ') || 'Source synchronization could not be verified.'}`,
-          type: data.partial ? 'warning' : 'error',
+          text: msg && !isVerboseSyncMessage(msg)
+            ? msg
+            : err && !isVerboseSyncMessage(err)
+              ? err
+              : 'Sync finished — open Sync to check details.',
+          type: 'warning',
         });
         await refreshData();
       }
@@ -586,10 +611,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!verifiedCopy) clearOfflineSchedule();
         setWorkspaceExpiry(verifiedCopy?.expiresAt);
         const joiningClass = Boolean(invite.current);
-        setFeedbackMessage({
-          text: data.message || 'VTOP authentication verified.',
-          type: data.syncSuccess || data.syncJob || data.syncDeferred ? 'success' : 'warning',
-        });
+        const postLoginReports = (data.statusReports ?? (data.report ? { vtop: data.report } : {})) as Record<string, SourceStatusReport | undefined>;
+        const postLoginSyncedAny = Boolean(
+          data.syncSuccess ||
+          Object.values(postLoginReports).some(report => report?.status === 'live_synced') ||
+          hasSyncedSource(data.results)
+        );
+        const loginMessage = typeof data.message === 'string' ? data.message.trim() : '';
+        setFeedbackMessage(
+          data.syncDeferred || data.syncJob
+            ? {
+                text: loginMessage && !isVerboseSyncMessage(loginMessage) ? loginMessage : 'VTOP authentication verified.',
+                type: 'success',
+              }
+            : postLoginSyncedAny
+              ? { text: 'Synced.', type: 'success' }
+              : data.syncSuccess === false
+                ? {
+                    text: loginMessage && !isVerboseSyncMessage(loginMessage) ? loginMessage : 'Sync finished — open Sync to check details.',
+                    type: 'warning',
+                  }
+                : {
+                    text: loginMessage && !isVerboseSyncMessage(loginMessage) ? loginMessage : 'VTOP authentication verified.',
+                    type: 'success',
+                  }
+        );
         const studentUser: AppUser = {
           id: `user_${authedId.toLowerCase()}`,
           studentId: authedId,

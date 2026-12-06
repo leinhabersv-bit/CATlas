@@ -695,11 +695,126 @@ describe('React authentication state',()=>{
     fireEvent.click(screen.getByRole('button',{name:'LMS',exact:true}));
     await screen.findByRole('button',{name:'Waiting to sync'});
     await waitFor(()=>expect(fetchApi.mock.calls.some(([path])=>path==='/api/v1/sync/synthetic-job')).toBe(true));
-    expect(screen.queryByText('Sync successful')).toBeNull();
+    expect(screen.queryByText('Synced.')).toBeNull();
     releaseStatus();
-    await screen.findByText('Sync successful');
+    await screen.findByText('Synced.');
     fireEvent.click(screen.getByRole('button',{name:'Sync',exact:true}));
     await waitFor(()=>expect(document.querySelector('time')?.getAttribute('datetime')).toBe(completedAt));
+  });
+
+  it.each([
+    {
+      name: 'synchronous verified_empty response',
+      payload: {
+        success: true,
+        partial: false,
+        results: { vtop: { state: 'verified_empty' }, lms: { state: 'synchronized' } },
+        message: 'VTOP verified an empty schedule. LMS updated.',
+      },
+      status: 200,
+      expectedToast: 'Synced.',
+    },
+    {
+      name: 'partial synchronous sync response',
+      payload: {
+        success: false,
+        partial: true,
+        outcomes: { vtop: { added: 0, updated: 0 } },
+        results: { vtop: { state: 'verified_empty' }, lms: { state: 'upstream_unavailable' } },
+        message: 'VTOP verified an empty schedule. LMS temporarily unavailable.',
+      },
+      status: 200,
+      expectedToast: 'Synced.',
+    },
+    {
+      name: 'all-failed synchronous sync response',
+      payload: {
+        success: false,
+        partial: false,
+        outcomes: {},
+        results: {
+          vtop: { state: 'upstream_unavailable' },
+          lms: { state: 'upstream_unavailable', dependency: 'vtop' },
+        },
+        message: 'VTOP temporarily unavailable. LMS temporarily unavailable (requires access to VTOP).',
+      },
+      status: 502,
+      expectedToast: 'Sync finished — open Sync to check details.',
+    },
+  ])('shows concise sync toast for $name without dumping verbose empty-schedule text', async ({ payload, status, expectedToast }) => {
+    state.mockApp = null;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/v1/sync') return Response.json(payload, { status });
+      return Response.json(emptyWorkspace);
+    }));
+    render(<AppProvider><StateProbe/><SyncButton onReconnectVtop={vi.fn()}/></AppProvider>);
+    await waitFor(() => expect(screen.getByTestId('auth').textContent).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Sync', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }));
+    await screen.findByText(expectedToast);
+    expect(screen.queryByText(/verified an empty schedule/i)).toBeNull();
+  });
+
+  it('shows concise sync toast on async syncJob completion with verified_empty and partial results', async () => {
+    state.mockApp = null;
+    const job = { id: 'empty-job', source: 'all', status: 'queued' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/v1/sync') return Response.json({ job }, { status: 202 });
+      if (url === '/api/v1/sync/empty-job') {
+        return Response.json({
+          job: {
+            ...job,
+            status: 'succeeded',
+            message: 'VTOP verified an empty schedule. LMS temporarily unavailable.',
+            results: { vtop: { state: 'verified_empty' }, lms: { state: 'upstream_unavailable' } },
+          },
+        });
+      }
+      return Response.json(emptyWorkspace);
+    }));
+    render(<AppProvider><StateProbe/><SyncButton onReconnectVtop={vi.fn()}/></AppProvider>);
+    await waitFor(() => expect(screen.getByTestId('auth').textContent).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Sync', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }));
+    await screen.findByText('Synced.');
+    expect(screen.queryByText(/verified an empty schedule/i)).toBeNull();
+  });
+
+  it('displays What’s synced breakdown with per-source counts, calendar days, and status pills in SyncButton', () => {
+    state.mockApp.events = [
+      exam('e1', '2026-12-10'),
+      exam('e2', '2026-12-12'),
+      { ...exam('a1', '2026-12-14'), origin: 'lms', kind: 'da' },
+    ];
+    state.mockApp.academicCalendar = [
+      { date: '2026-12-01', label: 'Instructional day', dayType: 'instructional' },
+      { date: '2026-12-02', label: 'Instructional day', dayType: 'instructional' },
+      { date: '2026-12-03', label: 'Holiday', dayType: 'holiday' },
+    ];
+    state.mockApp.sourceReports = {
+      vtop: { status: 'live_synced', lastSuccessfulSyncAt: '2026-11-21T04:00:00Z' },
+      lms: { status: 'degraded', lastErrorMessage: 'LMS timed out.', lastSuccessfulSyncAt: '2026-11-21T03:00:00Z' },
+      vitol: { status: 'auth_required' },
+    };
+
+    render(<SyncButton onReconnectVtop={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sync', exact: true }));
+
+    const dialog = screen.getByRole('dialog', { name: 'What would you like to sync?' });
+    expect(within(dialog).getByText("What's synced")).toBeDefined();
+
+    const vtopRow = dialog.querySelector('.sync-status-row[data-source="vtop"]') as HTMLElement;
+    expect(within(vtopRow).getByText('2 exams · 3 calendar days')).toBeDefined();
+    expect(within(vtopRow).getByText('Synced')).toBeDefined();
+
+    const lmsRow = dialog.querySelector('.sync-status-row[data-source="lms"]') as HTMLElement;
+    expect(within(lmsRow).getByText('1 assignment')).toBeDefined();
+    expect(within(lmsRow).getByText('Note')).toBeDefined();
+    expect(within(lmsRow).getByText('LMS timed out.')).toBeDefined();
+
+    const vitolRow = dialog.querySelector('.sync-status-row[data-source="vitol"]') as HTMLElement;
+    expect(within(vitolRow).getByText('No quizzes')).toBeDefined();
+    expect(within(vitolRow).getByText('Reconnect')).toBeDefined();
   });
 
   it.each([

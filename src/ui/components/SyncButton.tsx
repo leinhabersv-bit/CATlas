@@ -1,7 +1,8 @@
 import React,{useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowRight, BookOpen, CalendarDays, GraduationCap, Loader2, RefreshCw} from 'lucide-react';
+import {ArrowRight, BookOpen, CalendarDays, ChevronDown, GraduationCap, Loader2, RefreshCw} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
+import type {SourceStatusReport} from '../types.js';
 import {Button} from './Button.js';
 import {Modal} from './Modal.js';
 import {LastSuccessfulSync} from './LastSuccessfulSync.js';
@@ -15,9 +16,24 @@ const options = [
 ] as const;
 
 type SyncSource = typeof options[number]['id'];
+type PortalSource = 'vtop' | 'lms' | 'vitol';
+
+function syncStatusPill(id: PortalSource, report?: SourceStatusReport, vtopConnected?: boolean) {
+  if (report?.status === 'auth_required') return { label: 'Reconnect', tone: 'warn' as const };
+  if (report?.status === 'degraded') return { label: 'Note', tone: 'warn' as const };
+  if (report?.status === 'live_synced' || report?.status === 'connected' || (id === 'vtop' && !report && vtopConnected)) {
+    return { label: 'Synced', tone: 'ok' as const };
+  }
+  return { label: 'Not connected', tone: 'neutral' as const };
+}
+
+function formatCount(count: number, singular: string, plural: string, empty: string) {
+  if (count === 0) return empty;
+  return `${count} ${count === 1 ? singular : plural}`;
+}
 
 export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)=>void}){
-  const {syncSource,syncJob,sourceReports,currentUser,isOffline,syncInProgress}=useApp();
+  const {syncSource,syncJob,sourceReports,currentUser,isOffline,syncInProgress,events = [],academicCalendar = []}=useApp();
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState<SyncSource|null>(null);
   const activeLabel = syncJob?.status === 'running' ? 'Syncing…' : 'Waiting to sync';
   const vtop = sourceReports.vtop;
@@ -29,6 +45,40 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
     setBusy(source);
     try{await syncSource(source);}finally{setBusy(null);setOpen(false);}
   };
+
+  const vtopCount = events.filter(e => e.origin === 'vtop').length;
+  const lmsCount = events.filter(e => e.origin === 'lms').length;
+  const vitolCount = events.filter(e => e.origin === 'vitol').length;
+  const calendarDays = academicCalendar.length;
+
+  const syncedSources = [
+    {
+      id: 'vtop' as const,
+      label: 'VTOP',
+      countText: calendarDays > 0
+        ? `${formatCount(vtopCount, 'exam', 'exams', 'No exams published')} · ${formatCount(calendarDays, 'calendar day', 'calendar days', '')}`
+        : formatCount(vtopCount, 'exam', 'exams', 'No exams published'),
+    },
+    {
+      id: 'lms' as const,
+      label: 'LMS',
+      countText: formatCount(lmsCount, 'assignment', 'assignments', 'No assignments'),
+    },
+    {
+      id: 'vitol' as const,
+      label: 'VITOL',
+      countText: formatCount(vitolCount, 'quiz', 'quizzes', 'No quizzes'),
+    },
+  ].map(item => {
+    const report = sourceReports[item.id];
+    return {
+      ...item,
+      pill: syncStatusPill(item.id, report, currentUser?.vtopConnected),
+      note: report?.lastErrorMessage,
+      lastSuccessfulSyncAt: report?.lastSuccessfulSyncAt,
+    };
+  });
+
   return <>
     <Button size="sm" variant="primary" className="workspace-sync-button" disabled={isOffline || syncInProgress || !!syncJob} leftIcon={<RefreshCw className={syncJob?.status === 'running' ? 'w-4 h-4 motion-safe:animate-spin' : 'w-4 h-4'} aria-hidden="true"/>} onClick={()=>setOpen(true)}>
       <span aria-live="polite">
@@ -73,6 +123,25 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
           );
         })}
       </div>
+      <details className="sync-status-details" open>
+        <summary className="sync-status-summary">
+          <span>What's synced</span>
+          <ChevronDown size={16} className="sync-status-chevron" aria-hidden="true"/>
+        </summary>
+        <ul className="sync-status-list">
+          {syncedSources.map(({id, label, countText, pill, note, lastSuccessfulSyncAt}) => (
+            <li key={id} className="sync-status-row" data-source={id}>
+              <div className="sync-status-head">
+                <strong>{label}</strong>
+                <span className="sync-status-pill" data-tone={pill.tone}>{pill.label}</span>
+              </div>
+              <p className="sync-status-counts">{countText}</p>
+              {note && <p className="sync-status-note">{note}</p>}
+              <p className="sync-status-time"><LastSuccessfulSync at={lastSuccessfulSyncAt}/></p>
+            </li>
+          ))}
+        </ul>
+      </details>
     </Modal>, document.body)}
   </>;
 }

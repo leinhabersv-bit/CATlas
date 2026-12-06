@@ -346,8 +346,15 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       const fetchCaptcha=vi.fn()
         .mockResolvedValueOnce(Response.json({success:false,error:'VTOP_INTERACTIVE_CHALLENGE'},{status:502}))
         .mockResolvedValueOnce(Response.json({success:true,sessionId:'synthetic',captchaImage:'data:image/png;base64,c3ludGhldGlj'}));
-      vi.stubGlobal('fetch',vi.fn(async(path:string)=>path==='/api/v1/login/challenge'
-        ? fetchCaptcha() : Response.json({error:'AUTH_REQUIRED'},{status:401})));
+      let loginBody: { syncAll?: boolean } | undefined;
+      vi.stubGlobal('fetch',vi.fn(async(path:string, options?:RequestInit)=>{
+        if (path==='/api/v1/login/challenge') return fetchCaptcha();
+        if (path==='/api/v1/login') {
+          loginBody = JSON.parse(String(options?.body ?? '{}'));
+          return Response.json({success:true,user:emptyWorkspace.user});
+        }
+        return Response.json({error:'AUTH_REQUIRED'},{status:401});
+      }));
       render(<AppProvider><App/></AppProvider>);
       fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       const official=await screen.findByRole('link',{name:'Open official VTOP',exact:true});
@@ -358,8 +365,13 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       expect(fetchCaptcha).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole('button',{name:'Enter CAPTCHA'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
+      expect(screen.getByRole('dialog',{name:'Sign in to CATlas'})).toBeDefined();
       expect(screen.queryByText(/VTOP requested a quick CAPTCHA check/)).toBeNull();
+      fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
+      fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
+      fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+      await waitFor(()=>expect(loginBody?.syncAll).toBe(true));
     } finally {
       window.history.replaceState(null,'','/');
     }
@@ -562,7 +574,7 @@ describe('React authentication state',()=>{
       render(<AppProvider><App/></AppProvider>);
       if (queued) {
         fireEvent.click(await screen.findByRole('button',{name:'Sync',exact:true}));
-        expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
+        await screen.findByRole('dialog',{name:'Sign in to CATlas'});
       } else {
         const vtopSection = await screen.findByRole('region',{name:'VTOP source'});
         fireEvent.click(within(vtopSection).getByRole('button',{name:'Enter CAPTCHA',exact:true}));
@@ -957,7 +969,6 @@ describe('React authentication state',()=>{
       fireEvent.click(await screen.findByRole('button', { name: 'Sync', exact: true }));
       fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }));
       await screen.findByRole('dialog', { name: 'Safety check — Enter CAPTCHA' });
-      expect(screen.getByText('One VTOP sign-in connects your academic sources.')).toBeDefined();
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       fireEvent.change(screen.getByLabelText('Registration number'), { target: { value: 'SYNTHETIC' } });
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });

@@ -233,7 +233,7 @@ export function App() {
         </nav>
       </aside>}
       <main className={showWorkspace?'workspace-content':'workspace-landing'} id="main-content" tabIndex={-1}>
-        <UpdateNotice busy={showLogin || !!syncJob || syncInProgress || showIntro}/>
+        <UpdateNotice busy={showLogin || !!syncJob || syncInProgress || showIntro} hidden={showIntro}/>
         {blockedLoginTarget && !isOffline && <aside className="workspace-note mb-4" aria-label="VTOP sign-in">
           <p role="status">For your safety, VTOP requested a quick CAPTCHA check — just enter the CAPTCHA to continue.</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">

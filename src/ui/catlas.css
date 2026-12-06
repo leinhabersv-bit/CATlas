@@ -54,7 +54,7 @@ html.dark {
   border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
   transition: background-color .2s ease, border-color .2s ease;
 }
-.workspace-header-inner { height: 66px; max-width: 1600px; }
+.workspace-header-inner { height: 66px; max-width: 1440px; padding-inline: clamp(16px, 3vw, 36px); }
 .workspace-brand {
   font-family: var(--display);
   font-size: 1.52rem;
@@ -73,7 +73,7 @@ html.dark {
 
 /* Sidebar navigation */
 .workspace-layout {
-  max-width: 1600px;
+  max-width: 1440px;
   grid-template-columns: 236px minmax(0, 1fr);
   min-height: calc(100dvh - 66px);
 }
@@ -176,10 +176,46 @@ html.dark {
   overflow-wrap: anywhere;
 }
 .workspace-reconnect {
-  border-color: var(--line);
+  border: 1px solid var(--line);
   border-left: 3px solid var(--warn);
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin-bottom: 18px;
   background: var(--surface);
   box-shadow: var(--shadow-sm);
+}
+.workspace-reconnect strong {
+  font-size: .92rem;
+  font-weight: 700;
+}
+.workspace-reconnect p {
+  font-size: .84rem;
+  color: var(--ink-2);
+  margin-top: 2px;
+  line-height: 1.45;
+}
+.catlas-update-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line));
+  border-left: 3px solid var(--brand);
+  background: color-mix(in srgb, var(--brand-soft) 34%, var(--surface));
+  box-shadow: var(--shadow-sm);
+}
+.catlas-update-notice strong {
+  font-size: .92rem;
+  font-weight: 700;
+}
+.catlas-update-notice-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 .workspace-toast {
   animation: catlas-toast-in .22s var(--ease-spring) both;
@@ -414,26 +450,28 @@ html.dark {
 .catlas-agenda-row:hover > svg { transform: translateX(2px); color: var(--brand); }
 
 /* Landing hero */
-.workspace-landing { max-width: 1240px; }
+.workspace-landing { max-width: 1440px; padding: clamp(16px, 3vw, 36px); }
 .workspace-landing-hero {
   border-radius: 22px;
-  min-height: 510px;
+  min-height: clamp(410px, 54vh, 470px);
   border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
   box-shadow: var(--shadow);
   overflow: hidden;
 }
 .workspace-landing-hero h1 {
   font-family: var(--display);
-  font-size: clamp(2.6rem, 5.7vw, 4.8rem);
-  letter-spacing: -.065em;
+  font-size: clamp(2.5rem, 5.2vw, 4.4rem);
+  letter-spacing: -.055em;
   font-weight: 800;
   line-height: 1.04;
 }
-.workspace-landing-intro { padding: clamp(26px, 5vw, 64px); }
+.workspace-landing-intro { padding: clamp(24px, 4vw, 48px); }
+.workspace-landing-actions { gap: 10px; }
+.workspace-landing-actions > button { min-height: 46px; }
 .catlas-landing-preview {
   display: grid;
   align-items: center;
-  padding: clamp(24px, 4vw, 48px);
+  padding: clamp(20px, 3.2vw, 36px);
   background:
     radial-gradient(400px 280px at 88% 8%, rgba(167, 158, 255, .36), transparent 68%),
     radial-gradient(280px 240px at 12% 96%, rgba(79, 224, 171, .16), transparent 65%),
@@ -443,25 +481,25 @@ html.dark {
 }
 .catlas-preview-shell {
   background: rgba(255, 255, 255, .07);
-  border: 1px solid rgba(255, 255, 255, .18);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  border: 0;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-radius: 18px;
-  padding: 24px;
+  padding: 20px;
   display: grid;
-  gap: 14px;
-  box-shadow: 0 24px 48px -20px rgba(0, 0, 0, .42);
+  gap: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14);
 }
-.catlas-preview-label { display: flex; align-items: center; gap: 9px; font-family: var(--display); font-size: 1.06rem; font-weight: 800; }
+.catlas-preview-label { display: flex; align-items: center; gap: 9px; font-family: var(--display); font-size: 1.04rem; font-weight: 800; }
 .catlas-preview-label span { margin-left: auto; font-size: .63rem; font-weight: 700; letter-spacing: .1em; color: #d5cfff; }
-.catlas-preview-shell h2 { font-family: var(--display); font-size: 1.72rem; font-weight: 800; letter-spacing: -.04em; }
+.catlas-preview-shell h2 { font-family: var(--display); font-size: 1.68rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .catlas-preview-card {
   display: flex;
   align-items: center;
   gap: 13px;
   background: var(--surface);
   color: var(--ink);
-  padding: 14px;
+  padding: 13px 14px;
   border-radius: 13px;
   min-width: 0;
   box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .35);
@@ -469,7 +507,7 @@ html.dark {
 }
 .catlas-preview-card:hover { transform: translateY(-2px); }
 .catlas-preview-card strong { font-size: .92rem; font-weight: 700; }
-.catlas-preview-card p { font-size: .79rem; color: var(--ink-2); }
+.catlas-preview-card p { font-size: .78rem; line-height: 1.35; color: var(--ink-2); }
 .workspace-landing-sources li {
   border-radius: 14px;
   box-shadow: var(--shadow-sm);
@@ -493,6 +531,18 @@ html.dark {
 .workspace .event-card .stub { border-right-style: solid; }
 .workspace .event-card .bars { display: none; }
 .workspace .event-card .event-title { font-family: var(--display); letter-spacing: -.028em; }
+.calendar-toolbar {
+  border-radius: 16px;
+  border-color: color-mix(in srgb, var(--line) 90%, transparent);
+  padding: 16px clamp(16px, 2.2vw, 24px);
+}
+.sync-picker {
+  border-radius: 18px;
+}
+.sync-option {
+  min-height: 58px;
+  border-radius: 12px;
+}
 .calendar-day {
   position: relative;
   min-height: 92px;
@@ -940,7 +990,7 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   .workspace-content { padding: 16px clamp(12px, 3.8vw, 24px) calc(var(--mobile-nav-height, 74px) + env(safe-area-inset-bottom, 0px) + 22px); }
   .workspace-content .workspace-panel { padding: clamp(15px, 3.6vw, 20px); }
   .workspace-content .classroom-tips { padding: 14px; }
-  .workspace-header-inner { height: 60px; padding-inline: 12px; }
+  .workspace-header-inner { height: 60px; padding-inline: 16px; }
   .workspace-brand { font-size: 1.35rem; }
   .workspace-header-actions { gap: 4px; }
   .workspace-header-actions .workspace-help-button span { display: none; }
@@ -955,7 +1005,16 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   .workspace-shortcut { padding: 13px; }
 }
 @media (max-width: 600px) {
-  .sync-picker { padding: 16px; }
+  .workspace-reconnect { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+  .workspace-reconnect button { align-self: flex-start; }
+  .catlas-update-notice { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+  .catlas-update-notice-actions { justify-content: flex-end; }
+  .catlas-acal-bar { padding: 12px; gap: 8px; border-radius: 13px; }
+  .catlas-acal-pills { gap: 6px; }
+  .catlas-acal-pill { min-height: 34px; padding: 5px 10px; font-size: .76rem; }
+  .calendar-toolbar { padding: 12px; border-radius: 14px; }
+  .sync-picker { padding: 16px; border-radius: 16px; }
+  .sync-option { min-height: 54px; padding: 9px 10px; gap: 10px; }
   .sync-status-row { padding: 8px 10px; }
   .sync-status-head { gap: 6px; }
   .workspace-dashboard { gap: 16px; }
@@ -969,16 +1028,18 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   .catlas-empty-exams-image { max-width: 100%; }
   .workspace-landing-hero { min-height: 0; }
   .catlas-landing-preview { padding: 16px; }
-  .catlas-preview-shell { padding: 16px; }
-  .workspace-landing-hero h1 { font-size: 2.9rem; }
+  .catlas-preview-shell { padding: 16px; gap: 10px; }
+  .catlas-preview-card { padding: 12px; gap: 11px; }
+  .catlas-preview-card p { font-size: .76rem; }
+  .workspace-landing-hero h1 { font-size: 2.65rem; }
   .workspace-landing-intro { padding: 24px; }
 }
 @media (max-width: 390px) {
-  .workspace-header-inner { gap: 5px; padding-inline: 8px; }
+  .workspace-header-inner { gap: 6px; padding-inline: 16px; }
   .workspace-brand { font-size: 1.14rem; gap: 5px; }
   .workspace-brand img { width: 28px; height: 28px; }
   .workspace-header-actions .workspace-icon-button,
-  .workspace-header-actions .workspace-help-button { min-width: 34px; width: 34px; padding: 4px; }
+  .workspace-header-actions .workspace-help-button { min-width: 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; }
   .workspace-sync-button { padding-inline: 8px; }
 }
 @media (max-width: 360px) { .classroom-entry-actions { grid-template-columns: minmax(0, 1fr); } }

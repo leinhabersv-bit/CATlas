@@ -21,7 +21,7 @@ function acknowledge(value:string){
   try{localStorage.setItem(acknowledgedKey,value);}catch{}
 }
 
-export function UpdateNotice({busy}:{busy:boolean}){
+export function UpdateNotice({busy,hidden}:{busy:boolean;hidden?:boolean}){
   const [notice,setNotice]=useState<Notice|null>(null);
   const [online,setOnline]=useState(()=>navigator.onLine);
   const [reloading,setReloading]=useState(false);
@@ -71,7 +71,7 @@ export function UpdateNotice({busy}:{busy:boolean}){
     document.addEventListener('visibilitychange',onResume);
     return()=>{stopped=true;window.clearInterval(timer);sw?.removeEventListener('controllerchange',onResume);window.removeEventListener('focus',onResume);window.removeEventListener('pageshow',onResume);window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);window.removeEventListener('storage',onStorage);document.removeEventListener('visibilitychange',onResume);};
   },[]);
-  if(!notice)return null;
+  if(hidden || !notice)return null;
   const available=notice.kind==='available';
   const update=()=>{
     if(!online||busy||reloading)return;
@@ -83,13 +83,13 @@ export function UpdateNotice({busy}:{busy:boolean}){
     location.replace(url.href);
   };
   return <aside role="status" aria-live="polite" aria-label={available?'CATlas update available':'CATlas updated'}
-    className="workspace-panel" style={{position:'fixed',top:'max(12px,env(safe-area-inset-top))',left:'50%',transform:'translateX(-50%)',width:'min(calc(100% - 24px),420px)',zIndex:10001,boxShadow:'0 12px 48px #0004',border:'1px solid var(--brand)'}}>
-    <div className="flex items-start gap-3">
+    className="workspace-panel catlas-update-notice">
+    <div className="flex items-start gap-3 min-w-0 flex-1">
       <span className="workspace-icon">{available?<Download size={20} aria-hidden="true"/>:<CheckCircle2 size={20} aria-hidden="true"/>}</span>
-      <div><strong>{available?'CATlas update available':'CATlas has been updated'}</strong>
-        <p className="mt-1 text-sm text-[var(--ink-2)]">{available?(busy?'Finish your current activity, then update.':!online?'Reconnect to install the latest version.':'A new version is ready. Update to get the latest improvements.'):'You are now using the latest version.'}</p></div>
+      <div className="min-w-0"><strong>{available?'CATlas update available':'CATlas has been updated'}</strong>
+        <p className="mt-0.5 text-sm text-[var(--ink-2)]">{available?(busy?'Finish your current activity, then update.':!online?'Reconnect to install the latest version.':'A new version is ready. Update to get the latest improvements.'):'You are now using the latest version.'}</p></div>
     </div>
-    <div className="mt-3 flex justify-end">
+    <div className="catlas-update-notice-actions">
       {available?<Button size="sm" variant="primary" disabled={busy||!online||reloading} onClick={update}>{reloading?'Updating…':'Update now'}</Button>:
         <Button size="sm" variant="primary" onClick={()=>{if(release){acknowledged.current=release;acknowledge(release);}setNotice(null);}}>Got it</Button>}
     </div>

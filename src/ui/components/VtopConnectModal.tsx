@@ -225,7 +225,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       maxWidth="md"
       className="workspace-sign-in"
     >
-      <div className="space-y-4 text-[var(--text)]">
+      <div className="space-y-3 text-[var(--text)]">
         {isSyncing ? (
           <div className="text-center py-8 space-y-4" role="status">
             <div className="w-16 h-16 rounded-full bg-[var(--brand-soft)] border border-[var(--line)] flex items-center justify-center text-[var(--brand)] mx-auto">
@@ -235,8 +235,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
           </div>
         ) : null}
         <div hidden={isSyncing}>
-          <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3.5">
-            {syncAll && <p className="workspace-note">One VTOP sign-in connects your academic sources.</p>}
+          <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3">
             <div>
               <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Registration number
@@ -247,36 +246,43 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 defaultValue={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="e.g. 21BCE1000"
-                className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] font-mono text-sm"
+                className="min-h-11 w-full px-3.5 py-2 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] font-mono text-sm"
                 required
               />
             </div>
 
             <div>
-              <label htmlFor="vtop-password" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                Password
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="vtop-password" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Password
+                </label>
+                {browserPasswordManager() && (
+                  <button
+                    type="button"
+                    disabled={isChoosingPassword}
+                    onClick={()=>void useSavedPassword()}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-[var(--border)] bg-[var(--card-overlay)] text-[var(--brand)] hover:bg-[var(--brand-soft)] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isChoosingPassword && <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true"/>}
+                    <span>Use saved password</span>
+                  </button>
+                )}
+              </div>
               <PasswordInput
                 id="vtop-password" name="password" autoComplete="current-password"
                 placeholder="Enter your official VTOP password"
-                className="min-h-11 w-full px-3.5 py-2.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] text-sm"
+                className="min-h-11 w-full px-3.5 py-2 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] text-sm"
                 required
               />
+              {passwordManagerMessage && <p role="status" className="mt-1.5 text-xs text-[var(--text-muted)]">{passwordManagerMessage}</p>}
             </div>
 
-            {browserPasswordManager() && (
-              <Button type="button" size="sm" variant="outline" isLoading={isChoosingPassword} onClick={()=>void useSavedPassword()}>
-                Use saved password
-              </Button>
-            )}
-            {passwordManagerMessage && <p role="status" className="text-xs text-[var(--text-muted)]">{passwordManagerMessage}</p>}
-
-            <div className="p-4 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] space-y-3">
-              <div className="flex items-start gap-3">
+            <div className="p-3.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] space-y-2.5">
+              <div className="flex items-start gap-2.5">
                 <span className="workspace-icon is-vtop"><ShieldCheck size={18} aria-hidden="true"/></span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{isReconnect ? 'Quick safety check' : 'VTOP sign-in'}</p>
-                  <p className="text-sm text-[var(--text-muted)]">{isReconnect
+                  <p className="font-semibold text-sm">{isReconnect ? 'Quick safety check' : 'VTOP sign-in'}</p>
+                  <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-snug">{isReconnect
                     ? 'We do this for your safety — just enter the CAPTCHA to continue.'
                     : 'Sign in with your VTOP registration number and password. CATlas connects your published LMS and VITOL accounts when available.'}</p>
                 </div>

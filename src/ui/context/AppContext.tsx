@@ -6,6 +6,7 @@ import {
   AcademicCalendarEntry,
   AcademicCalendarGroup,
   CanonicalEvent, 
+  DEFAULT_CALENDAR_GROUPS,
   EventFieldChange, 
   NotificationRecord, 
   SourceHealth, 
@@ -99,7 +100,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   
   const [events, setEvents] = useState<CanonicalEvent[]>([]);
   const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarEntry[]>([]);
-  const [academicCalendarGroups, setAcademicCalendarGroups] = useState<AcademicCalendarGroup[]>([]);
+  const [academicCalendarGroups, setAcademicCalendarGroups] = useState<AcademicCalendarGroup[]>(DEFAULT_CALENDAR_GROUPS);
   const [academicCalendarGroupId, setAcademicCalendarGroupId] = useState<string>('ALL');
   const [academicCalendarByGroup, setAcademicCalendarByGroup] = useState<Record<string, AcademicCalendarEntry[]>>({});
   const [loadingAcademicGroup, setLoadingAcademicGroup] = useState<string | null>(null);
@@ -179,7 +180,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearOfflineSchedule();
     setWorkspaceExpiry(undefined);
     setCurrentUser(null); setIsAuthenticated(false);
-    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups([]); setAcademicCalendarGroupId('ALL'); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
+    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); setAcademicCalendarGroupId('ALL'); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
     syncLock.current=false; setSyncInProgress(false);
@@ -220,7 +221,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveOfflineSchedule(data);
       setEvents(data.events);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
-      setAcademicCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : []);
+      setAcademicCalendarGroups(Array.isArray(data.academicCalendarGroups) && data.academicCalendarGroups.length > 0 ? data.academicCalendarGroups : DEFAULT_CALENDAR_GROUPS);
       setAcademicCalendarGroupId(typeof data.academicCalendarGroupId === 'string' ? data.academicCalendarGroupId : 'ALL');
       setAcademicCalendarByGroup(data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : {});
       setChanges(data.changes);
@@ -241,7 +242,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthenticated(true);
       setEvents(saved.events);
       setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
-      setAcademicCalendarGroups(Array.isArray(saved.academicCalendarGroups) ? saved.academicCalendarGroups : []);
+      setAcademicCalendarGroups(Array.isArray(saved.academicCalendarGroups) && saved.academicCalendarGroups.length > 0 ? saved.academicCalendarGroups : DEFAULT_CALENDAR_GROUPS);
       setAcademicCalendarGroupId(typeof saved.academicCalendarGroupId === 'string' ? saved.academicCalendarGroupId : 'ALL');
       setAcademicCalendarByGroup(saved.academicCalendarByGroup && typeof saved.academicCalendarByGroup === 'object' ? saved.academicCalendarByGroup : {});
       setHealth(saved.health);
@@ -408,10 +409,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) {
+        if (data?.error === 'VTOP_AUTH_EXPIRED') {
+          void refreshData();
+        }
         setFeedbackMessage({ text: data?.message || 'Could not load that VTOP academic calendar option.', type: 'warning' });
         return;
       }
-      if (Array.isArray(data.groups)) setAcademicCalendarGroups(data.groups);
+      if (Array.isArray(data.groups) && data.groups.length > 0) setAcademicCalendarGroups(data.groups);
       if (data.byGroup && typeof data.byGroup === 'object') setAcademicCalendarByGroup(data.byGroup);
       if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
     } catch {
@@ -457,6 +461,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange',onVisibilityChange);
     };
   }, [forgetWorkspace,refreshData]);
+
+  const vtopConfigured = sourceReports.vtop?.isConfigured === true;
+  const vtopStatus = sourceReports.vtop?.status;
+  useEffect(() => {
+    if (!isAuthenticated || isOffline || !vtopConfigured || vtopStatus === 'auth_required') return;
+    const epoch = authEpoch.current;
+    const intervalMs = 8 * 60 * 1000;
+    let lastKeepaliveAt = Date.now();
+    const ping = async () => {
+      if (document.hidden || epoch !== authEpoch.current) return;
+      lastKeepaliveAt = Date.now();
+      try {
+        const res = await fetch('/api/v1/vtop-keepalive', { method: 'POST', credentials: 'same-origin' });
+        if (epoch !== authEpoch.current) return;
+        const data = await res.json().catch(() => null);
+        if (data?.status === 'auth_required') {
+          void refreshData();
+        }
+      } catch {
+        // Ignore transient network errors silently.
+      }
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden && Date.now() - lastKeepaliveAt >= intervalMs) {
+        void ping();
+      }
+    };
+    const timer = window.setInterval(() => void ping(), intervalMs);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [isAuthenticated, isOffline, vtopConfigured, vtopStatus, refreshData]);
 
   useEffect(() => {
     if (!isAuthenticated || activeScreen !== 'updates' || !plannerAlertsEnabled) return;
@@ -550,7 +588,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const joiningClass = Boolean(invite.current);
         setFeedbackMessage({
           text: data.message || 'VTOP authentication verified.',
-          type: data.syncSuccess || data.syncJob ? 'success' : 'warning',
+          type: data.syncSuccess || data.syncJob || data.syncDeferred ? 'success' : 'warning',
         });
         const studentUser: AppUser = {
           id: `user_${authedId.toLowerCase()}`,

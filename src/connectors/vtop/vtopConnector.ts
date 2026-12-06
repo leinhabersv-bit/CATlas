@@ -14,7 +14,13 @@ import {
 import { RawExamItem, EventNormalizer } from '../../adapters/normalizer.js';
 import { VtopParser } from './vtopParser.js';
 import { AcademicCalendarEntry, AcademicCalendarGroup, CanonicalEvent } from '../../domain/types.js';
-import { DEFAULT_CALENDAR_GROUPS, VtopAcademicCalendarConnector } from './academicCalendarConnector.js';
+import {
+  DEFAULT_CALENDAR_GROUPS,
+  VtopAcademicCalendarConnector,
+  parseCalendarClassGroups,
+  parseCalendarSemesters,
+  resolveCalendarClassGroup,
+} from './academicCalendarConnector.js';
 import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup } from './vtopAuth.js';
 import {parsePortalAccount,readPortalAccounts,readMicrosoftEmail,PortalCredentialError} from './vtopPortalCredentials.js';
 
@@ -183,30 +189,125 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
   /** Fetch Academics -> Academic Calendar for the automatically selected verified semester and class group. */
   public async syncAcademicCalendar(
-    state: SourceAuthSession,
-    timeoutMs = 8000,
-    requestedGroupId?: string
+    inputState: SourceAuthSession,
+    timeoutMs = 12000,
+    requestedGroupId?: string,
+    discoverSemesterIfMissing = false
   ): Promise<{ groupId: string; groups: AcademicCalendarGroup[]; entries: AcademicCalendarEntry[]; byGroup: Record<string, AcademicCalendarEntry[]> }> {
-    const post = (path: '/vtop/processViewCalendar' | '/vtop/academics/common/CalendarPreview', body: string, reqTimeout: number) =>
-      this.retryMenuOn404(path, state, body, reqTimeout);
-    if (!this.semesterId || !state.cookies || !state.authorizedId || !state.csrfToken) {
-      return {
-        groupId: this.academicCalendarGroupId,
-        groups: this.getAcademicCalendarGroups(),
-        entries: this.getAcademicCalendar(),
-        byGroup: this.getAcademicCalendarByGroup(),
-      };
+    const cached = () => ({
+      groupId: this.academicCalendarGroupId,
+      groups: this.getAcademicCalendarGroups(),
+      entries: this.getAcademicCalendar(),
+      byGroup: this.getAcademicCalendarByGroup(),
+    });
+    const sessionMatches = !!this.session && (
+      this.session === inputState ||
+      (inputState.cookies === this.session.cookies && inputState.authorizedId === this.session.authorizedId)
+    );
+    const state = sessionMatches ? this.session! : inputState;
+    if (!state.cookies || !state.authorizedId || !state.csrfToken) {
+      return cached();
     }
+
+    const postWithAuthGuard = async (path: keyof typeof vtopPages, body: string, reqTimeout: number) => {
+      try {
+        return await this.retryMenuOn404(path, state, body, reqTimeout);
+      } catch (error) {
+        if (error instanceof VtopRequestError && error.code === 'AUTH_EXPIRED' && this.session === state) {
+          this.authExpired = true;
+          this.session = undefined;
+          this.lastErrorCode = 'AUTH_EXPIRED';
+          this.lastErrorMessage = error.message;
+        }
+        throw error;
+      }
+    };
+    const post = (path: '/vtop/processViewCalendar' | '/vtop/academics/common/CalendarPreview', body: string, reqTimeout: number) =>
+      postWithAuthGuard(path, body, reqTimeout);
+
+    if (!this.semesterId && discoverSemesterIfMissing) {
+      let semOptions: Array<{ id: string; label: string; selected: boolean }> = [];
+      try {
+        const previewBody = new URLSearchParams({
+          verifyMenu: 'true',
+          authorizedID: state.authorizedId,
+          _csrf: state.csrfToken,
+          nocache: Date.now().toString(),
+        }).toString();
+        const previewHtml = await postWithAuthGuard('/vtop/academics/common/CalendarPreview', previewBody, Math.min(timeoutMs, 8000));
+        const discoveredGroups = parseCalendarClassGroups(previewHtml);
+        if (this.session === state && discoveredGroups.length > 0) {
+          this.academicCalendarGroups = discoveredGroups;
+        }
+        semOptions = parseCalendarSemesters(previewHtml);
+      } catch {
+        if (this.authExpired) return cached();
+      }
+
+      if (!semOptions.length) {
+        try {
+          const ttBody = new URLSearchParams({
+            _csrf: state.csrfToken,
+            authorizedID: state.authorizedId,
+            verifyMenu: 'true',
+            x: Date.now().toString(),
+            nocache: Date.now().toString(),
+          }).toString();
+          const ttHtml = await postWithAuthGuard('/vtop/academics/common/StudentTimeTableChn', ttBody, Math.min(timeoutMs, 8000));
+          semOptions = parseCalendarSemesters(ttHtml);
+        } catch {
+          if (this.authExpired) return cached();
+        }
+      }
+
+      let resolvedSem: string | undefined;
+      if (semOptions.length > 1) {
+        try {
+          const dashBody = new URLSearchParams({
+            authorizedID: state.authorizedId,
+            _csrf: state.csrfToken,
+            x: new Date().toUTCString(),
+          }).toString();
+          const dashHtml = await postWithAuthGuard('/vtop/get/dashboard/current/semester/course/details', dashBody, Math.min(timeoutMs, 8000));
+          resolvedSem = VtopParser.currentSemester(dashHtml, semOptions);
+        } catch {
+          if (this.authExpired) return cached();
+        }
+      }
+      resolvedSem =
+        resolvedSem ||
+        semOptions.find(option => option.selected)?.id ||
+        semOptions.find(option => option.id === this.preferredSemesterId)?.id ||
+        semOptions[0]?.id;
+
+      if (this.session === state && resolvedSem) {
+        this.semesterId = resolvedSem;
+        if (!this.semesters.length) {
+          this.semesters = semOptions.map(({ id, label }) => ({ id, label }));
+        }
+      }
+    }
+
+    if (!this.semesterId || this.authExpired) {
+      return cached();
+    }
+
     if (!this.academicCalendarGroups.length) {
       const discovered = await this.calendarConnector.discoverClassGroups(post, {
         authorizedId: state.authorizedId,
         csrfToken: state.csrfToken,
         timeoutMs,
       });
+      if (this.authExpired) return cached();
       if (this.session === state) this.academicCalendarGroups = discovered;
     }
+
     const groups = this.getAcademicCalendarGroups();
-    const groupId = (requestedGroupId?.trim() || this.academicCalendarGroupId || groups[0]?.id || 'ALL');
+    const groupId = resolveCalendarClassGroup(
+      this.semesterId,
+      requestedGroupId?.trim() || this.academicCalendarGroupId || groups[0]?.id || 'ALL',
+      groups
+    );
     const entries = await this.calendarConnector.fetchSemesterCalendar(post, {
       semesterId: this.semesterId,
       authorizedId: state.authorizedId,
@@ -216,6 +317,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       timeoutMs,
       deadlineAt: this.deadlineAt,
     });
+    if (this.authExpired) {
+      return cached();
+    }
     if (this.session === state) {
       this.academicCalendarGroupId = groupId;
       this.academicCalendarByGroup[groupId] = entries;
@@ -229,6 +333,26 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       entries,
       byGroup: this.getAcademicCalendarByGroup(),
     };
+  }
+
+  public async keepAlive(timeoutMs = 8000): Promise<boolean> {
+    const state = this.session;
+    if (!state?.cookies || this.authExpired || this.syncing) return false;
+    this.syncing = true;
+    try {
+      await this.refreshAuthenticatedPage(state, timeoutMs);
+      return true;
+    } catch (error) {
+      if (error instanceof VtopRequestError && error.code === 'AUTH_EXPIRED' && this.session === state) {
+        this.authExpired = true;
+        this.session = undefined;
+        this.lastErrorCode = 'AUTH_EXPIRED';
+        this.lastErrorMessage = error.message;
+      }
+      return false;
+    } finally {
+      this.syncing = false;
+    }
   }
 
   private requestTimeout(timeoutMs: number) {

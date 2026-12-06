@@ -311,8 +311,18 @@ app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Resp
     return res.status(409).json({ success: false, error: 'VTOP_NOT_CONNECTED', message: 'Reconnect VTOP to load this academic calendar.' });
   }
   try {
-    const result = await vtop.syncAcademicCalendar(vtopSession, 10_000, rawGroup);
+    const result = await vtop.syncAcademicCalendar(vtopSession, 15_000, rawGroup, true);
     const store = sharedStorage();
+    if (vtop.getStatusReport().status === 'auth_required') {
+      if (store) {
+        await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
+      }
+      return res.status(409).json({
+        success: false,
+        error: 'VTOP_AUTH_EXPIRED',
+        message: 'Your VTOP session expired. Reconnect VTOP to load this calendar.',
+      });
+    }
     if (store) {
       await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session));
     }
@@ -326,6 +336,24 @@ app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Resp
   } catch {
     return res.status(502).json({ success: false, error: 'CALENDAR_FETCH_FAILED', message: 'Could not load that VTOP academic calendar right now.' });
   }
+}));
+
+app.post('/api/v1/vtop-keepalive', handleAsync(async (req: Request, res: Response) => {
+  const session = await loadSession(req);
+  if (!session) return res.status(401).json({ success: false, error: 'AUTH_REQUIRED' });
+  const store = sharedStorage();
+  if (store && await store.activeJob(session.user.studentId)) {
+    return res.json({ success: true, alive: true, busy: true });
+  }
+  const vtop = getConnectors(session).vtop;
+  if (!vtop.getSession()) {
+    return res.json({ success: true, alive: false });
+  }
+  const alive = await vtop.keepAlive(8000);
+  if (store) {
+    await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
+  }
+  return res.json({ success: true, alive, status: vtop.getStatusReport().status });
 }));
 
 const logout = handleAsync(async (req: Request, res: Response) => {
@@ -691,6 +719,12 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   // Exam-fetch failure is not login failure, and login success is not sync success.
   const syncResult=await connector.sync({studentId,deadlineAt:Date.now()+40_000});
   if (appSessions.get(token) !== session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+  if (syncResult.errorClassification !== 'AUTH_EXPIRED') {
+    const vtopSession = connector.getSession();
+    if (vtopSession) {
+      await connector.syncAcademicCalendar(vtopSession, 12_000).catch(() => {});
+    }
+  }
   if (syncResult.success) {
     detector.processBatch('vtop', syncResult.normalizedEvents, syncResult.isPartial, false);
   }
@@ -706,6 +740,10 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
     user,
     studentName: authRes.studentName,
     events,
+    academicCalendar: connector.getAcademicCalendar(),
+    academicCalendarGroups: connector.getAcademicCalendarGroups(),
+    academicCalendarGroupId: connector.getAcademicCalendarGroupId(),
+    academicCalendarByGroup: connector.getAcademicCalendarByGroup(),
     report: personalSourceStatus(session).vtop,
     health: personalHealth(session).vtop,
     statusReports:personalSourceStatus(session),
@@ -799,17 +837,17 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       }
       if (!await stillAuthorized()) return;
       results[key] = sourceResult(result);
+      if (key === 'vtop' && result.errorClassification !== 'AUTH_EXPIRED') {
+        const vtopSession = connectors.vtop.getSession();
+        if (vtopSession && Date.now() < deadlineAt - 2000) {
+          await connectors.vtop.syncAcademicCalendar(vtopSession, Math.min(16_000, Math.max(2000, deadlineAt - Date.now()))).catch(() => {});
+        }
+      }
       if (!result.success) {
         failures[key] = result.errorClassification ?? 'PARSER_ERROR';
         continue;
       }
       accept(key,result.normalizedEvents,result.isPartial);
-      if (key === 'vtop') {
-        const vtopSession = connectors.vtop.getSession();
-        if (vtopSession && Date.now() < deadlineAt - 2000) {
-          await connectors.vtop.syncAcademicCalendar(vtopSession, Math.min(8000, Math.max(1000, deadlineAt - Date.now()))).catch(() => {});
-        }
-      }
       successes++;
       if (result.isPartial) failures[key] = 'PARTIAL';
     } catch (error) {

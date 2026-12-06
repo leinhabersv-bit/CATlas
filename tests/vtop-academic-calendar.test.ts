@@ -1,5 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import https from 'node:https';
+import { EventEmitter } from 'node:events';
 import {
+  DEFAULT_CALENDAR_GROUPS,
   VtopAcademicCalendarConnector,
   parseAcademicCalendarHtml,
   parseCalendarClassGroups,
@@ -7,6 +10,10 @@ import {
   semesterCalendarMonths,
 } from '../src/connectors/vtop/academicCalendarConnector.js';
 import { VtopConnector } from '../src/connectors/vtop/vtopConnector.js';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('VTOP Academic Calendar Connector', () => {
   it('derives semester months accurately for Fall, Winter, and Summer semester IDs', () => {
@@ -155,5 +162,146 @@ describe('VTOP Academic Calendar Connector', () => {
     const second = new VtopConnector();
     second.restoreState(exported);
     expect(second.getAcademicCalendar()).toEqual(exported.academicCalendar);
+  });
+
+  it('parses VTOP real 2-span December 2026 cells with detail, category, and no_instructional type without tbody', () => {
+    const html = `
+      <h4>DECEMBER 2026</h4>
+      <table class="calendar-table">
+        <tr>
+          <td>
+            <span>2</span>
+            <span style="color:#008000">Instructional Day</span>
+            <span style="color:#B22222">(FID/ Working Day/ Add or Drop)</span>
+          </td>
+          <td>
+            <span>5</span>
+            <span>No Instructional Day</span>
+          </td>
+          <td>
+            <span>12</span>
+            <span>Instructional Day</span>
+            <span>(Working Day/ Monday Day Order)</span>
+          </td>
+          <td>
+            <span>20</span>
+            <span>Holiday</span>
+            <span>(Winter Vacation)</span>
+          </td>
+        </tr>
+      </table>
+    `;
+    const entries = parseAcademicCalendarHtml(html, 'CH20262705', '01-DEC-2026', 'ALL');
+    expect(entries).toHaveLength(4);
+    expect(entries[0]).toMatchObject({
+      date: '2026-12-02',
+      title: 'Instructional Day',
+      detail: '(FID/ Working Day/ Add or Drop)',
+      category: 'FID/ Working Day/ Add or Drop',
+      type: 'instructional',
+    });
+    expect(entries[1]).toMatchObject({
+      date: '2026-12-05',
+      title: 'No Instructional Day',
+      category: 'General',
+      type: 'no_instructional',
+    });
+    expect(entries[1]?.detail).toBeUndefined();
+    expect(entries[2]).toMatchObject({
+      date: '2026-12-12',
+      title: 'Instructional Day',
+      detail: '(Working Day/ Monday Day Order)',
+      category: 'Working Day/ Monday Day Order',
+      type: 'instructional',
+    });
+    expect(entries[3]).toMatchObject({
+      date: '2026-12-20',
+      title: 'Holiday',
+      detail: '(Winter Vacation)',
+      category: 'Winter Vacation',
+      type: 'holiday',
+    });
+  });
+
+  it('resolves all 8 official DEFAULT_CALENDAR_GROUPS via resolveCalendarClassGroup', () => {
+    expect(DEFAULT_CALENDAR_GROUPS.map(g => g.id)).toEqual([
+      'ALL', 'ALL02', 'ALL03', 'ALL05', 'ALL06', 'ALL08', 'ALL11', 'WEI',
+    ]);
+    for (const group of DEFAULT_CALENDAR_GROUPS) {
+      expect(resolveCalendarClassGroup('CH20262705', group.id)).toBe(group.id);
+    }
+    expect(resolveCalendarClassGroup('CH20262707', 'ALL08')).toBe('ALL');
+    expect(resolveCalendarClassGroup('CH20262705', 'UNKNOWN')).toBe('ALL');
+  });
+
+  it('auto-discovers CH20262705 from CalendarPreview when syncAcademicCalendar has discoverSemesterIfMissing = true', async () => {
+    vi.spyOn(https, 'request').mockImplementation(((options: any, callback: any) => {
+      const request = new EventEmitter() as any;
+      let body = '';
+      request.write = (chunk: string) => { body += chunk; };
+      request.destroy = vi.fn();
+      request.end = () => {
+        const path = String(options?.path || '');
+        const params = new URLSearchParams(body);
+        let replyBody = '';
+        if (path === '/vtop/academics/common/CalendarPreview') {
+          replyBody = `
+            <select name="semesterSubId">
+              <option value="CH20262701">Fall Semester 2026-27</option>
+              <option value="CH20262705" selected>Winter Semester 2026-27</option>
+            </select>
+            <select name="classGroupId">
+              <option value="ALL">General Semester</option>
+              <option value="ALL02">General Flexible</option>
+              <option value="WEI">Weekend Intra Semester</option>
+            </select>
+          `;
+        } else if (path === '/vtop/get/dashboard/current/semester/course/details') {
+          replyBody = '<div class="card-header">Current Semester Course Registration Details - WINSEM2026-27</div>';
+        } else if (path === '/vtop/processViewCalendar') {
+          const calDate = params.get('calDate');
+          const semSubId = params.get('semSubId');
+          if (semSubId === 'CH20262705' && calDate === '01-DEC-2026') {
+            replyBody = `
+              <h4>DECEMBER 2026</h4>
+              <table class="calendar-table">
+                <tr><td><span>2</span><span>Instructional Day</span><span>(FID/ Working Day/ Add or Drop)</span></td></tr>
+              </table>
+            `;
+          } else {
+            replyBody = `<h4>${calDate}</h4><table class="calendar-table"></table>`;
+          }
+        }
+        const response = new EventEmitter() as any;
+        response.statusCode = 200;
+        response.headers = {};
+        callback(response);
+        if (replyBody) response.emit('data', Buffer.from(replyBody));
+        response.emit('end');
+      };
+      return request;
+    }) as any);
+
+    const connector = new VtopConnector();
+    const session = {
+      source: 'vtop' as const,
+      cookies: 'JSESSIONID=test-session',
+      authorizedId: '24BCE1234',
+      csrfToken: 'csrf-123',
+      createdAt: new Date().toISOString(),
+    };
+    connector.setSession(session, false, true);
+    const result = await connector.syncAcademicCalendar(connector.getSession()!, 8000, 'ALL', true);
+    expect(result.groupId).toBe('ALL');
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({
+      date: '2026-12-02',
+      title: 'Instructional Day',
+      detail: '(FID/ Working Day/ Add or Drop)',
+      type: 'instructional',
+      semesterId: 'CH20262705',
+    });
+    expect(connector.getStatusReport().semesterId).toBe('CH20262705');
+    expect(connector.getAcademicCalendar()).toHaveLength(1);
   });
 });

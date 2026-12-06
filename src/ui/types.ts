@@ -1,10 +1,12 @@
-import { 
-  AcademicCalendarEntry,
-  AcademicCalendarGroup,
-  CanonicalEvent, 
-  EventFieldChange, 
-  NotificationRecord, 
-  SourceHealth 
+import {
+  DEFAULT_CALENDAR_GROUPS,
+  type AcademicCalendarEntry,
+  type AcademicCalendarEventType,
+  type AcademicCalendarGroup,
+  type CanonicalEvent,
+  type EventFieldChange,
+  type NotificationRecord,
+  type SourceHealth,
 } from '../domain/types.js';
 
 export interface AppUser {
@@ -74,4 +76,13 @@ export interface SourceStatusReport {
   itemsDetected: number;
 }
 
-export { AcademicCalendarEntry, AcademicCalendarGroup, CanonicalEvent, EventFieldChange, NotificationRecord, SourceHealth };
+export { DEFAULT_CALENDAR_GROUPS };
+export type {
+  AcademicCalendarEntry,
+  AcademicCalendarEventType,
+  AcademicCalendarGroup,
+  CanonicalEvent,
+  EventFieldChange,
+  NotificationRecord,
+  SourceHealth,
+};

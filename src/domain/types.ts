@@ -5,17 +5,29 @@
 
 export type EventOrigin = 'vtop' | 'lms' | 'vitol' | 'room';
 
-export type AcademicCalendarEventType = 'instructional' | 'holiday' | 'exam' | 'other';
+export type AcademicCalendarEventType = 'instructional' | 'holiday' | 'no_instructional' | 'exam' | 'other';
 
 export interface AcademicCalendarGroup {
   id: string;
   label: string;
 }
 
+export const DEFAULT_CALENDAR_GROUPS: AcademicCalendarGroup[] = [
+  { id: 'ALL', label: 'General Semester' },
+  { id: 'ALL02', label: 'General Flexible' },
+  { id: 'ALL03', label: 'General Freshers' },
+  { id: 'ALL05', label: 'General LAW' },
+  { id: 'ALL06', label: 'Flexible Freshers' },
+  { id: 'ALL08', label: 'Cohort LAW' },
+  { id: 'ALL11', label: 'Flexible Research' },
+  { id: 'WEI', label: 'Weekend Intra Semester' },
+];
+
 export interface AcademicCalendarEntry {
   id: string;
   date: string; // YYYY-MM-DD
   title: string;
+  detail?: string;
   type: AcademicCalendarEventType;
   category: string;
   color?: string;

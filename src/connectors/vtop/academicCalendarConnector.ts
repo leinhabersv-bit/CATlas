@@ -2,12 +2,13 @@ import { Window } from 'happy-dom';
 import { isVtopLoginMarkup } from './vtopAuth.js';
 import {
   DEFAULT_CALENDAR_GROUPS,
+  mergeCalendarGroups,
   type AcademicCalendarEntry,
   type AcademicCalendarEventType,
   type AcademicCalendarGroup,
 } from '../../domain/types.js';
 
-export { DEFAULT_CALENDAR_GROUPS };
+export { DEFAULT_CALENDAR_GROUPS, mergeCalendarGroups };
 export type { AcademicCalendarEntry, AcademicCalendarEventType, AcademicCalendarGroup };
 
 export const KNOWN_CALENDAR_GROUP_IDS = new Set([
@@ -282,12 +283,12 @@ export class VtopAcademicCalendarConnector {
       const parsedGroups = parseCalendarClassGroups(html);
       const semesters = parseCalendarSemesters(html);
       return {
-        groups: parsedGroups.length > 0 ? parsedGroups : DEFAULT_CALENDAR_GROUPS,
+        groups: mergeCalendarGroups(parsedGroups),
         semesters,
       };
     } catch {
       return {
-        groups: DEFAULT_CALENDAR_GROUPS,
+        groups: mergeCalendarGroups(),
         semesters: [],
       };
     }

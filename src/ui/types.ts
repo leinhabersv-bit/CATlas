@@ -1,5 +1,6 @@
 import {
   DEFAULT_CALENDAR_GROUPS,
+  mergeCalendarGroups,
   type AcademicCalendarEntry,
   type AcademicCalendarEventType,
   type AcademicCalendarGroup,
@@ -76,7 +77,7 @@ export interface SourceStatusReport {
   itemsDetected: number;
 }
 
-export { DEFAULT_CALENDAR_GROUPS };
+export { DEFAULT_CALENDAR_GROUPS, mergeCalendarGroups };
 export type {
   AcademicCalendarEntry,
   AcademicCalendarEventType,

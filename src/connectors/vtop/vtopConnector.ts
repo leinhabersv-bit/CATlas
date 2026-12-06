@@ -15,7 +15,7 @@ import { RawExamItem, EventNormalizer } from '../../adapters/normalizer.js';
 import { VtopParser } from './vtopParser.js';
 import { AcademicCalendarEntry, AcademicCalendarGroup, CanonicalEvent } from '../../domain/types.js';
 import {
-  DEFAULT_CALENDAR_GROUPS,
+  mergeCalendarGroups,
   VtopAcademicCalendarConnector,
   parseCalendarClassGroups,
   parseCalendarSemesters,
@@ -169,7 +169,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
   }
 
   public getAcademicCalendarGroups(): AcademicCalendarGroup[] {
-    return (this.academicCalendarGroups.length ? this.academicCalendarGroups : DEFAULT_CALENDAR_GROUPS).map(g => ({...g}));
+    return mergeCalendarGroups(this.academicCalendarGroups).map(g => ({...g}));
   }
 
   public getAcademicCalendarGroupId(): string {
@@ -237,7 +237,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         const previewHtml = await postWithAuthGuard('/vtop/academics/common/CalendarPreview', previewBody, Math.min(timeoutMs, 8000));
         const discoveredGroups = parseCalendarClassGroups(previewHtml);
         if (this.session === state && discoveredGroups.length > 0) {
-          this.academicCalendarGroups = discoveredGroups;
+          this.academicCalendarGroups = mergeCalendarGroups(discoveredGroups);
         }
         semOptions = parseCalendarSemesters(previewHtml);
       } catch {

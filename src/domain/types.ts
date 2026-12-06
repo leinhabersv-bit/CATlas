@@ -23,6 +23,61 @@ export const DEFAULT_CALENDAR_GROUPS: AcademicCalendarGroup[] = [
   { id: 'WEI', label: 'Weekend Intra Semester' },
 ];
 
+/**
+ * Merge VTOP-discovered or cached calendar groups with DEFAULT_CALENDAR_GROUPS.
+ * Ensures all 8 VTOP tracks are always available even when VTOP initially renders
+ * only a single placeholder `<option value="ALL">All Groups</option>` before a
+ * semester is selected, while preserving custom VTOP labels and extra groups.
+ */
+export function mergeCalendarGroups(groups?: AcademicCalendarGroup[]): AcademicCalendarGroup[] {
+  const validGroups: AcademicCalendarGroup[] = [];
+  const seen = new Set<string>();
+
+  if (Array.isArray(groups)) {
+    for (const group of groups) {
+      if (!group || typeof group.id !== 'string') continue;
+      const id = group.id.trim();
+      if (!id) continue;
+      const key = id.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const rawLabel = typeof group.label === 'string' ? group.label.trim() : '';
+      validGroups.push({ id, label: rawLabel || id });
+    }
+  }
+
+  if (validGroups.length === 0) {
+    return DEFAULT_CALENDAR_GROUPS.map(g => ({ ...g }));
+  }
+
+  if (validGroups.length === 1) {
+    const only = validGroups[0]!;
+    const onlyKey = only.id.toUpperCase();
+    const isGenericAll = onlyKey === 'ALL' && /^(?:all\s*groups?|all)$/i.test(only.label);
+    if (isGenericAll) {
+      return DEFAULT_CALENDAR_GROUPS.map(g => ({ ...g }));
+    }
+    const merged = DEFAULT_CALENDAR_GROUPS.map(def =>
+      def.id.toUpperCase() === onlyKey
+        ? { id: def.id, label: only.label || def.label }
+        : { ...def }
+    );
+    if (!DEFAULT_CALENDAR_GROUPS.some(def => def.id.toUpperCase() === onlyKey)) {
+      merged.push(only);
+    }
+    return merged;
+  }
+
+  const merged = [...validGroups];
+  for (const def of DEFAULT_CALENDAR_GROUPS) {
+    if (!seen.has(def.id.toUpperCase())) {
+      seen.add(def.id.toUpperCase());
+      merged.push({ ...def });
+    }
+  }
+  return merged;
+}
+
 export interface AcademicCalendarEntry {
   id: string;
   date: string; // YYYY-MM-DD

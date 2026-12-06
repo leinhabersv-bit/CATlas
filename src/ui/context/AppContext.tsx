@@ -7,6 +7,7 @@ import {
   AcademicCalendarGroup,
   CanonicalEvent, 
   DEFAULT_CALENDAR_GROUPS,
+  mergeCalendarGroups,
   EventFieldChange, 
   NotificationRecord, 
   SourceHealth, 
@@ -233,7 +234,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveOfflineSchedule(data);
       setEvents(data.events);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
-      setAcademicCalendarGroups(Array.isArray(data.academicCalendarGroups) && data.academicCalendarGroups.length > 0 ? data.academicCalendarGroups : DEFAULT_CALENDAR_GROUPS);
+      setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : undefined));
       setAcademicCalendarGroupId(typeof data.academicCalendarGroupId === 'string' ? data.academicCalendarGroupId : 'ALL');
       setAcademicCalendarByGroup(data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : {});
       setChanges(data.changes);
@@ -254,7 +255,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthenticated(true);
       setEvents(saved.events);
       setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
-      setAcademicCalendarGroups(Array.isArray(saved.academicCalendarGroups) && saved.academicCalendarGroups.length > 0 ? saved.academicCalendarGroups : DEFAULT_CALENDAR_GROUPS);
+      setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(saved.academicCalendarGroups) ? saved.academicCalendarGroups : undefined));
       setAcademicCalendarGroupId(typeof saved.academicCalendarGroupId === 'string' ? saved.academicCalendarGroupId : 'ALL');
       setAcademicCalendarByGroup(saved.academicCalendarByGroup && typeof saved.academicCalendarByGroup === 'object' ? saved.academicCalendarByGroup : {});
       setHealth(saved.health);
@@ -440,7 +441,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFeedbackMessage({ text: data?.message || 'Could not load that VTOP academic calendar option.', type: 'warning' });
         return;
       }
-      if (Array.isArray(data.groups) && data.groups.length > 0) setAcademicCalendarGroups(data.groups);
+      if (Array.isArray(data.groups) && data.groups.length > 0) setAcademicCalendarGroups(mergeCalendarGroups(data.groups));
       if (data.byGroup && typeof data.byGroup === 'object') setAcademicCalendarByGroup(data.byGroup);
       if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
     } catch {

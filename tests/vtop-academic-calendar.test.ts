@@ -3,6 +3,7 @@ import https from 'node:https';
 import { EventEmitter } from 'node:events';
 import {
   DEFAULT_CALENDAR_GROUPS,
+  mergeCalendarGroups,
   VtopAcademicCalendarConnector,
   parseAcademicCalendarHtml,
   parseCalendarClassGroups,
@@ -303,5 +304,39 @@ describe('VTOP Academic Calendar Connector', () => {
     });
     expect(connector.getStatusReport().semesterId).toBe('CH20262705');
     expect(connector.getAcademicCalendar()).toHaveLength(1);
+  });
+
+  it('returns all 8 VTOP groups when CalendarPreview only contains All Groups and preserves custom groups', async () => {
+    const connector = new VtopAcademicCalendarConnector();
+    const singleGroupHtml = `
+      <select name="classGroupId" id="classGroupId">
+        <option value="ALL">All Groups</option>
+      </select>
+    `;
+    const singleMeta = await connector.discoverPreviewMetadata(async () => singleGroupHtml, {
+      authorizedId: '24BCE1234',
+      csrfToken: 'csrf-token',
+    });
+    expect(singleMeta.groups).toEqual(DEFAULT_CALENDAR_GROUPS);
+
+    const withCustomHtml = `
+      <select name="classGroupId" id="classGroupId">
+        <option value="ALL">General Semester</option>
+        <option value="ALL02">General Flexible (Updated)</option>
+        <option value="RS">Research</option>
+      </select>
+    `;
+    const customMeta = await connector.discoverPreviewMetadata(async () => withCustomHtml, {
+      authorizedId: '24BCE1234',
+      csrfToken: 'csrf-token',
+    });
+    expect(customMeta.groups.map(g => g.id)).toEqual([
+      'ALL', 'ALL02', 'RS', 'ALL03', 'ALL05', 'ALL06', 'ALL08', 'ALL11', 'WEI',
+    ]);
+    expect(customMeta.groups.find(g => g.id === 'ALL02')?.label).toBe('General Flexible (Updated)');
+    expect(customMeta.groups.find(g => g.id === 'RS')?.label).toBe('Research');
+
+    expect(mergeCalendarGroups([{ id: 'all', label: 'ALL' }])).toEqual(DEFAULT_CALENDAR_GROUPS);
+    expect(mergeCalendarGroups([{ id: 'ALL02', label: 'General Flexible (Updated)' }]).find(g => g.id === 'ALL02')?.label).toBe('General Flexible (Updated)');
   });
 });

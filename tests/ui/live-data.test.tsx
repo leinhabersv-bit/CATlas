@@ -16,6 +16,7 @@ import {ExamDetailScreen} from '../../src/ui/screens/ExamDetailScreen.js';
 import {AppProvider,useApp} from '../../src/ui/context/AppContext.js';
 import {App} from '../../src/ui/App.js';
 import {TUTORIAL_KEY} from '../../src/ui/components/AppTutorial.js';
+import {DEFAULT_CALENDAR_GROUPS} from '../../src/ui/types.js';
 import {offlineScheduleKey} from '../../src/ui/offlineSchedule.js';
 
 const state=vi.hoisted(()=>({mockApp:null as any}));
@@ -856,5 +857,27 @@ describe('React authentication state',()=>{
     release({...emptyWorkspace,events:[exam('stale','2026-12-12')]});
     await new Promise(resolve=>setTimeout(resolve,0));
     expect(screen.getByTestId('events').textContent).toBe('0');
+  });
+
+  it('renders all 8 VTOP calendar group pills even when workspace returns only All Groups', async () => {
+    state.mockApp = null;
+    window.history.replaceState(null, '', '/calendar?skipIntro=true');
+    try {
+      vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+        if (path === '/api/classrooms') return Response.json({ rooms: [], personalEvents: [] });
+        return Response.json({
+          ...emptyWorkspace,
+          academicCalendarGroups: [{ id: 'ALL', label: 'All Groups' }],
+        });
+      }));
+      render(<AppProvider><App /></AppProvider>);
+      const groupBar = await screen.findByRole('group', { name: 'Select academic calendar group' });
+      await waitFor(() => {
+        const labels = within(groupBar).getAllByRole('button').map(btn => btn.textContent?.trim());
+        expect(labels).toEqual(DEFAULT_CALENDAR_GROUPS.map(g => g.label));
+      });
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 });

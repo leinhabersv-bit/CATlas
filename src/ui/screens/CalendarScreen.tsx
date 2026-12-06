@@ -9,7 +9,7 @@ import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 import { PlannerEventForm } from '../components/PlannerEventForm.js';
 import type { PersonalEvent } from '../../domain/classrooms.js';
 import { getExamTiming, isVisibleOfficialExam } from '../../domain/examVisibility.js';
-import { DEFAULT_CALENDAR_GROUPS, type AcademicCalendarEntry, type AcademicCalendarEventType } from '../types.js';
+import { mergeCalendarGroups, type AcademicCalendarEntry, type AcademicCalendarEventType } from '../types.js';
 
 const views = ['Month', 'Week', 'Agenda'] as const;
 const sources = [
@@ -178,7 +178,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   const displayedAcademicEntries = academicCalendarGroupId === '__ALL_LOADED__'
     ? [...new Map(Object.values(academicCalendarByGroup).flat().map(e => [e.id, e])).values()]
     : (academicCalendarByGroup[academicCalendarGroupId] ?? academicCalendar);
-  const calendarGroups = academicCalendarGroups.length > 0 ? academicCalendarGroups : DEFAULT_CALENDAR_GROUPS;
+  const calendarGroups = mergeCalendarGroups(academicCalendarGroups);
   const autoLoadedGroups = useRef(new Set<string>());
   const targetAcademicGroupId = academicCalendarGroupId || 'ALL';
   useEffect(() => {

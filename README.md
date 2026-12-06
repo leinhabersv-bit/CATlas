@@ -18,7 +18,13 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs an inde
 .
 ├── .env.example            # Environment variable template
 ├── api/                    # Vercel serverless entrypoint & queue workers (backend, sync-worker, exam-push-worker)
-├── backend/                # Backend Express entrypoint & TypeScript config
+├── backend/
+│   ├── src/
+│   │   ├── lib/            # Typed service facades for VTOP, academic calendar, LMS, VITOL, storage, diffing, push
+│   │   ├── routes/         # Modular route descriptors, status router, and backendRoutes manifest
+│   │   ├── types/          # Re-exported domain and connector TypeScript contracts
+│   │   └── server.ts       # Backend Express entrypoint & route manifest re-export
+│   └── tsconfig.json       # Backend TypeScript configuration
 ├── infra/
 │   └── cloudflare-pages/   # Cloudflare Pages reverse proxy worker (_worker.js)
 ├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/, catlas-intro.html)

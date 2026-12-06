@@ -9,3 +9,4 @@ UniCC-main/
 references/
 *.log
 .env*
+!.env.example

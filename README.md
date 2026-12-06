@@ -10,19 +10,14 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs an inde
 - **Collaborative Classrooms & Personal Planner**: Moderated class rooms for shared deadlines alongside personal reminders and events.
 - **PWA Offline Shell & Push Notifications**: Vite-generated service worker (`sw.js`) caches the app shell for offline schedule access and supports Web Push alerts for schedule/seating changes.
 
-*(Note: Microsoft Teams is retired and no longer an active source; see [docs/architecture/microsoft-teams.md](docs/architecture/microsoft-teams.md).)*
+*(Note: Microsoft Teams is retired and no longer an active source.)*
 
 ## Directory Structure
 
 ```text
 .
+├── .env.example            # Environment variable template
 ├── api/                    # Vercel serverless entrypoint & queue workers (backend, sync-worker, exam-push-worker)
-├── docs/
-│   ├── README.md           # Documentation index
-│   ├── architecture/       # System design, API contract, storage/sync specs, threat model
-│   ├── design/             # Design system & screen specs
-│   ├── prompts/            # Historical execution prompts
-│   └── reports/            # Stage completion, recovery, and verification reports
 ├── infra/
 │   └── cloudflare-pages/   # Cloudflare Pages reverse proxy worker (_worker.js)
 ├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/, catlas-intro.html)
@@ -31,8 +26,7 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs an inde
 │   ├── api-regression.mjs          # HTTP API regression suite
 │   ├── connector-regression.mjs    # VTOP/Moodle connector regression suite
 │   ├── import-repository.ts        # Local JSON-to-PostgreSQL migration helper
-│   ├── offline-worker.js           # Service worker template compiled by Vite
-│   └── dev/                        # Ad-hoc debugging, screenshot, and handshake scripts
+│   └── offline-worker.js           # Service worker template compiled by Vite
 ├── src/
 │   ├── adapters/           # Upstream-to-canonical event normalizers
 │   ├── connectors/         # Direct VTOP, LMS, VITOL, Moodle, and legacy Microsoft connectors
@@ -72,7 +66,7 @@ npm run dev
 
 ## Environment Variables
 
-Local development defaults to file-backed/in-memory storage without external services. For shared PostgreSQL deployment and push notifications:
+Copy `.env.example` to `.env` when configuring PostgreSQL or Web Push. Local development defaults to file-backed/in-memory storage without external services. For shared PostgreSQL deployment and push notifications:
 
 | Variable | Purpose |
 | --- | --- |
@@ -88,10 +82,3 @@ Local development defaults to file-backed/in-memory storage without external ser
 
 - **Vercel** (`vercel.json`): Serves static assets from `public/dist` and routes `/api/*` to `api/backend.ts`, with queue consumers on `api/sync-worker.ts` (`catalyst-sync`) and `api/exam-push-worker.ts` (`catalyst-exam-push`), plus a daily cron at `0 0 * * *` (`Asia/Kolkata`).
 - **Cloudflare Pages** (`infra/cloudflare-pages/_worker.js`): Reverse proxy that enforces HTTPS, blocks cross-origin `/api/*` requests, strips forwarded headers, and proxies traffic to the Vercel deployment.
-
-## Key Documentation
-
-- [Documentation Index](docs/README.md)
-- [Independent API v1 Contract](docs/architecture/31_INDEPENDENT_API.md)
-- [Shared Storage & Background Sync](docs/architecture/29_SHARED_STORAGE_AND_SYNC.md)
-- [UniCC Integration & Recovery Report](docs/reports/RECOVERY_REPORT.md)

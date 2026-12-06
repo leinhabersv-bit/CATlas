@@ -1,2 +1,10 @@
 export type * from './domain.js';
 export type * from './connectors.js';
+export type * from './data/calendar.js';
+export type * from './data/classrooms.js';
+export type * from './data/exams.js';
+export type * from './data/lms.js';
+export type * from './data/login.js';
+export type * from './data/notifications.js';
+export type * from './data/sync.js';
+export type * from './data/vitol.js';

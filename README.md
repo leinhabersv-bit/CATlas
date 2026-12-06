@@ -20,9 +20,19 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs an inde
 ├── api/                    # Vercel serverless entrypoint & queue workers (backend, sync-worker, exam-push-worker)
 ├── backend/
 │   ├── src/
-│   │   ├── lib/            # Typed service facades for VTOP, academic calendar, LMS, VITOL, storage, diffing, push
-│   │   ├── routes/         # Modular route descriptors, status router, and backendRoutes manifest
-│   │   ├── types/          # Re-exported domain and connector TypeScript contracts
+│   │   ├── lib/
+│   │   │   ├── clients/    # VTOPClient, LMSClient, VitolClient, MicrosoftClient, storage
+│   │   │   ├── academicCalendar.ts
+│   │   │   ├── changeDetector.ts
+│   │   │   ├── examPush.ts
+│   │   │   └── syncResult.ts
+│   │   ├── routes/
+│   │   │   ├── login/      # Attended-CAPTCHA VTOP auth route exports (login.ts)
+│   │   │   ├── notifications/ # Push & notification route descriptors (config, status, subscribe, unsubscribe, test)
+│   │   │   └── *.ts        # Modular route descriptors (status, auth, workspace, calendar, sync, FetchLMSdata, FetchVitoldata, sources, classrooms, examPush, notifications, index)
+│   │   ├── types/
+│   │   │   ├── data/       # Domain & connector type exports (calendar, classrooms, exams, lms, login, notifications, sync, vitol)
+│   │   │   └── *.ts        # Aggregated domain & connector TypeScript contracts
 │   │   └── server.ts       # Backend Express entrypoint & route manifest re-export
 │   └── tsconfig.json       # Backend TypeScript configuration
 ├── infra/

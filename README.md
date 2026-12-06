@@ -1,82 +1,97 @@
-# CATlas — Academic deadline tracker & independent API
+# CATlas
 
-CATlas is an exam, assignment and quiz tracker for VIT Chennai. Its own Express API communicates directly with VTOP, LMS and VITOL using user-authorized sessions. It does not send credentials or sessions to AmazeCC or UniCC. Mandatory personal VTOP timetable matching is enforced for new official imports. No attendance, grades or unrelated features are exposed by the new API.
+Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs an independent React PWA + Express/Vercel API that connects directly to VTOP, LMS, and VITOL using user-authorized sessions—without forwarding credentials or cookies to third-party servers.
 
-## Run locally
+## Features
 
-Node.js 22 or later, then:
+- **VTOP Exams & Seating**: Syncs CAT/FAT exam schedules, slots, venues, seat locations, and seat numbers, with timetable verification enforced before official imports.
+- **8-Track VTOP Academic Calendar**: Syncs VTOP academic calendar events across all 8 semester tracks (`ALL`, `ALL02`, `ALL03`, `ALL05`, `ALL06`, `ALL08`, `ALL11`, `WEI`) with Month, Week, and Agenda views.
+- **LMS & VITOL Assessments**: Imports Moodle assignments and VITOL quizzes using conservative course/faculty matching against the student's verified VTOP timetable.
+- **Collaborative Classrooms & Personal Planner**: Moderated class rooms for shared deadlines alongside personal reminders and events.
+- **PWA Offline Shell & Push Notifications**: Vite-generated service worker (`sw.js`) caches the app shell for offline schedule access and supports Web Push alerts for schedule/seating changes.
+
+*(Note: Microsoft Teams is retired and no longer an active source; see [docs/architecture/microsoft-teams.md](docs/architecture/microsoft-teams.md).)*
+
+## Directory Structure
+
+```text
+.
+├── api/                    # Vercel serverless entrypoint & queue workers (backend, sync-worker, exam-push-worker)
+├── docs/
+│   ├── README.md           # Documentation index
+│   ├── architecture/       # System design, API contract, storage/sync specs, threat model
+│   ├── design/             # Design system & screen specs
+│   ├── prompts/            # Historical execution prompts
+│   └── reports/            # Stage completion, recovery, and verification reports
+├── infra/
+│   └── cloudflare-pages/   # Cloudflare Pages reverse proxy worker (_worker.js)
+├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/, catlas-intro.html)
+├── public/                 # Built frontend output (public/dist) and fallback index.html
+├── scripts/
+│   ├── api-regression.mjs          # HTTP API regression suite
+│   ├── connector-regression.mjs    # VTOP/Moodle connector regression suite
+│   ├── import-repository.ts        # Local JSON-to-PostgreSQL migration helper
+│   ├── offline-worker.js           # Service worker template compiled by Vite
+│   └── dev/                        # Ad-hoc debugging, screenshot, and handshake scripts
+├── src/
+│   ├── adapters/           # Upstream-to-canonical event normalizers
+│   ├── connectors/         # Direct VTOP, LMS, VITOL, Moodle, and legacy Microsoft connectors
+│   ├── domain/             # Shared domain types, classroom RBAC, and exam visibility rules
+│   ├── engine/             # Sync orchestrator, change detector, and notification generator
+│   ├── persistence/        # Local JSON & PostgreSQL repositories, session store, queue lease
+│   ├── ui/                 # React 19 + Tailwind CSS v4 frontend
+│   ├── pageRoute.ts        # Client/server route matching
+│   └── server.ts           # Express API server & /api/v1 handlers
+└── tests/                  # Vitest unit, connector, and UI test suites
+```
+
+## Getting Started
+
+Requires **Node.js 22+**.
 
 ```bash
 npm ci
-npm run typecheck
-npm run test:connectors
-npm test
-npm run build
 npm run dev
 ```
 
-Run only the API (with optional `.env` loaded):
+- Frontend dev server: `http://127.0.0.1:5173` (proxies `/api` to `http://localhost:3000`)
+- API status endpoint: `http://localhost:3000/api/v1/status`
 
-```bash
-npm run api:build
-npm run api:start
-```
+## Scripts
 
-Default address: `http://localhost:3000/api/v1/status`. The Vite dev frontend normally uses port 5173 and proxies `/api` to the local API. Existing clients can still use the legacy route paths.
+| Script | Purpose |
+| --- | --- |
+| `npm run dev` | Run Express API (`tsx watch`) and Vite dev server concurrently |
+| `npm run dev:server` / `npm run dev:ui` | Run API or Vite frontend individually |
+| `npm run typecheck` | Run TypeScript checks for `tsconfig.json` and `tsconfig.vercel.json` |
+| `npm test` | Run Vitest unit and UI tests |
+| `npm run test:connectors` | Build server and run `connector-regression.mjs` + `api-regression.mjs` |
+| `npm run build` | Build frontend (`public/dist/`) and compile server (`dist/`) |
+| `npm run api:build` / `npm run api:start` | Compile and start the API server standalone (loads `.env` if present) |
+| `npm run db:import` | Inspect or migrate local repository JSON into PostgreSQL |
 
-Local default uses a local academic repository and in-memory sessions. For shared deployment configure `DATABASE_URL` and `CATALYST_SESSION_KEY` securely; see `docs/29_SHARED_STORAGE_AND_SYNC.md`. Do not use real credentials in development fixtures. No third-party connector server is needed. Queue-backed sync requires its configured worker.
+## Environment Variables
 
-See `docs/31_INDEPENDENT_API.md` for the endpoint contract, security model, tests, known limitations, and live acceptance gate. See `docs/30_CONNECTOR_RECOVERY.md` for the preceding connector repair.
+Local development defaults to file-backed/in-memory storage without external services. For shared PostgreSQL deployment and push notifications:
 
----
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Local API server port (default `3000`) |
+| `DATABASE_URL` | Pooled PostgreSQL connection string (required in Vercel/shared mode) |
+| `CATALYST_SESSION_KEY` | Base64-encoded 32-byte key for encrypting persisted sessions |
+| `CRON_SECRET` | Secret authenticating Vercel's `/api/internal/daily-sync` cron route |
+| `CATALYST_ALLOW_DAILY_SYNC` | Set `true` to enable scheduled daily background sync |
+| `CATALYST_LOCAL_WORKER` | Set `true` to run the queue worker locally against PostgreSQL |
+| `CATALYST_PUSH_PUBLIC_KEY` / `CATALYST_PUSH_PRIVATE_KEY` | VAPID key pair for Web Push notifications |
 
-## Historical planning README (superseded)
+## Deployment
 
-The text below is historical; its Stage 0 freeze has been superseded by the owner's explicit implementation authorization.
+- **Vercel** (`vercel.json`): Serves static assets from `public/dist` and routes `/api/*` to `api/backend.ts`, with queue consumers on `api/sync-worker.ts` (`catalyst-sync`) and `api/exam-push-worker.ts` (`catalyst-exam-push`), plus a daily cron at `0 0 * * *` (`Asia/Kolkata`).
+- **Cloudflare Pages** (`infra/cloudflare-pages/_worker.js`): Reverse proxy that enforces HTTPS, blocks cross-origin `/api/*` requests, strips forwarded headers, and proxies traffic to the Vercel deployment.
 
-# Exam Tracker — Antigravity Stage 0 Workspace
+## Key Documentation
 
-**Status:** Stage 0 / research and architecture only. **No application implementation is authorized yet.**
-
-This is an import-ready workspace for an original VIT Chennai exam/deadline tracker. It contains the user's reference archives and the initial, grounded planning constraints. It intentionally contains no application code, dependencies, API keys or production credentials.
-
-## Begin in Antigravity
-
-1. Extract this ZIP outside a public Git repository, then open its `ExamTracker_Antigravity_Stage0` directory in Antigravity.
-2. Select Planning mode (if offered by your installed version).
-3. Open `docs/START_HERE_ANTIGRAVITY_PROMPT.md` and paste the prompt into the Antigravity agent.
-4. Have the agent **read** `AGENTS.md`, all seed docs, and both reference ZIPs (or safely extract them under a temporary folder, outside app source). Inspect the eight .ts files too.
-5. Review the generated architecture, feasibility and Stage 0 acceptance checklist. **Do not authorize implementation until the Stage 0 gate is satisfied.**
-
-The `/references/` directory is ignored by Git. Don't publish or deploy those archives; they are third-party code whose reuse permissions and security posture must be assessed. The smaller TypeScript uploads duplicate files in UniCC; they are not newer implementations.
-
-## Product in one sentence
-
-An installable, notification-first calendar that checks VTOP, VITOL and LMS for exams, seating, CAT/FAT changes, quizzes and DA/project deadlines, and lets students share optional class-created deadlines through moderated rooms.
-
-## Rules of truth and trust
-
-- A source parser existing is **not** proof that live VTOP, LMS or VITOL works today. No real sign-in or external provider access has been tested here.
-- Background sync is a **design goal**, conditional on permission and reliable unattended source authentication. Respect university access policies. The UniCC-derived optional image field prefill runs only during a student-initiated sign-in; interactive challenges and OTP remain official-portal-only. Verify that university policy permits prefill before production rollout.
-- Distinguish last verified data from new data, and never turn an upstream fetch failure into a false cancellation.
-- No real student credentials, session cookies, personal seat details or PII in prompts, code, fixtures, logs, screenshots or public repositories.
-- Existing repositories contain patterns that require redesign; do not transplant their auth/security approach.
-
-## Contents
-
-- `AGENTS.md` — project-scoped instructions (does not change Antigravity's global skills/rules).
-- `docs/00...07...` — seed product, source, event, permissions and planning documents.
-- `docs/START_HERE_ANTIGRAVITY_PROMPT.md` — first task for the agent.
-- `references/` — the supplied full ZIP archives, eight original .ts uploads and prior technical reviews. Treat as untrusted input.
-
-## Stage 0 deliverable
-
-A reviewable plan, complete reference audit, per-source authentication feasibility matrix, secure architecture, normalized event/database schemas, room permissions, notification/sync design, UI flows, roadmap, test strategy and explicit unresolved blockers. Stage 1 begins only after explicit approval.
-
-
-## Recovery branch
-See `RECOVERY_REPORT.md` for UniCC integration, UI/session fixes, validation limits and remaining release gates.
-
-## Retired integration
-
-Microsoft Teams is not an active CATlas source. Historical implementation remains in the repository for reference; no Microsoft OAuth routes are registered.
+- [Documentation Index](docs/README.md)
+- [Independent API v1 Contract](docs/architecture/31_INDEPENDENT_API.md)
+- [Shared Storage & Background Sync](docs/architecture/29_SHARED_STORAGE_AND_SYNC.md)
+- [UniCC Integration & Recovery Report](docs/reports/RECOVERY_REPORT.md)

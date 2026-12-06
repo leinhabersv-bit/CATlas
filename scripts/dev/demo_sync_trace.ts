@@ -9,14 +9,14 @@
  * 5. Conservative Deletion Verification (No false cancellations on network errors)
  */
 
-import { AcademicEventRepository } from '../src/persistence/repository.js';
-import { NotificationGenerator } from '../src/engine/notificationGenerator.js';
-import { ChangeDetector } from '../src/engine/changeDetector.js';
-import { EventNormalizer } from '../src/adapters/normalizer.js';
-import { VtopParser } from '../src/connectors/vtop/vtopParser.js';
-import { VtopConnector } from '../src/connectors/vtop/vtopConnector.js';
-import { LmsConnector } from '../src/connectors/lms/lmsConnector.js';
-import { VitolConnector } from '../src/connectors/vitol/vitolConnector.js';
+import { AcademicEventRepository } from '../../src/persistence/repository.js';
+import { NotificationGenerator } from '../../src/engine/notificationGenerator.js';
+import { ChangeDetector } from '../../src/engine/changeDetector.js';
+import { EventNormalizer } from '../../src/adapters/normalizer.js';
+import { VtopParser } from '../../src/connectors/vtop/vtopParser.js';
+import { VtopConnector } from '../../src/connectors/vtop/vtopConnector.js';
+import { LmsConnector } from '../../src/connectors/lms/lmsConnector.js';
+import { VitolConnector } from '../../src/connectors/vitol/vitolConnector.js';
 
 async function runDemonstrationTrace() {
   console.log('======================================================================');

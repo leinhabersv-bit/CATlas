@@ -340,7 +340,9 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
             ? syncJob.status === 'running' ? 'Syncing…' : syncJob.message || 'Waiting to sync…'
             : <LastSuccessfulSync at={examSync?.lastSuccessfulSyncAt}/>}
           {!isOffline && !syncingExams && (needsReconnect || examSync?.lastErrorMessage) && <span className="block mt-1">
-            {needsReconnect ? 'VTOP requires a new sign-in.' : 'Latest sync failed.'}
+            {(needsReconnect || examSync?.lastErrorCode === 'AUTH_EXPIRED' || examSync?.lastErrorCode === 'SESSION_UNVERIFIED')
+              ? 'We do this for your safety — just enter the CAPTCHA to refresh.'
+              : 'Latest sync failed.'}
             {events.some(event=>event.origin === 'vtop') && ' Showing saved exams.'}
           </span>}
           {academicCalendar.length > 0 && <span className="block mt-1 text-xs text-[var(--ink-2)]">Academic calendar synced · {academicCalendar.length} entries</span>}
@@ -348,7 +350,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
         {!isOffline && !syncJob && !syncInProgress && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
           <button type="button" className="workspace-text-link"
             onClick={needsReconnect || needsConnection ? onReconnectVtop : ()=>void syncSource('vtop')}>
-            {needsReconnect ? 'Reconnect VTOP' : needsConnection ? 'Connect VTOP' : 'Retry VTOP sync'}
+            {needsReconnect ? 'Enter CAPTCHA' : needsConnection ? 'Connect VTOP' : 'Retry VTOP sync'}
           </button>}
       </div>
 

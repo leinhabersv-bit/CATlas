@@ -26,7 +26,7 @@ function retryHint(report?: import('../types.js').SourceStatusReport) {
 }
 
 function sourceLabel(report?: import('../types.js').SourceStatusReport) {
-  if (report?.status === 'auth_required') return 'Sign-in required';
+  if (report?.status === 'auth_required') return 'Safety check';
   if (report?.lastErrorCode === 'SESSION_UNVERIFIED') return 'Session unverified';
   if (report?.lastErrorCode === 'RATE_LIMITED') return 'Rate limited';
   if (report?.lastErrorCode === 'ACCESS_DENIED') return 'Access denied';
@@ -102,7 +102,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     const status = sourceReports[sourceKey]?.status ?? (sourceKey === 'vtop' && canSyncVtop ? 'connected' : 'unconfigured');
     const label = {
       live_synced:'LIVE SYNCED', connected:'READY TO SYNC', unconfigured:'NOT CONNECTED',
-      auth_required:'SIGN-IN NEEDED', degraded:'NEEDS ATTENTION',
+      auth_required:'SAFETY CHECK', degraded:'NEEDS ATTENTION',
     }[status];
     const tone = {
       live_synced:'ok', connected:'info', unconfigured:'neutral', auth_required:'warn', degraded:'bad',
@@ -196,7 +196,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         {!vtopSyncActive && (needsVtopReconnect ? <p role="status" className="workspace-note">
-          Reconnect VTOP to update your exams. Your saved exams are still available.
+          We do this for your safety — just enter the CAPTCHA to update your exams. Your saved exams are still available.
         </p> : sourceReports.vtop?.lastErrorMessage && <p role="status" className="workspace-note">{sourceReports.vtop.lastErrorMessage}</p>)}
         {retryHint(sourceReports.vtop) && <p role="status" className="workspace-note">{retryHint(sourceReports.vtop)}</p>}
         {sourceReports.vtop?.registrationVerified && (
@@ -223,10 +223,10 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null}
             onClick={canSyncVtop ? ()=>void syncSource('vtop') : ()=>onOpenVtop()}
           >
-            {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Reconnect VTOP' : 'Connect VTOP'}
+            {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Enter CAPTCHA' : 'Connect VTOP'}
           </Button>
           {canSyncVtop && sourceReports.vtop?.lastErrorCode === 'SESSION_UNVERIFIED' &&
-            <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop()}>Reconnect VTOP</Button>}
+            <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop()}>Enter CAPTCHA</Button>}
           <Button
             size="sm"
             variant="ghost"
@@ -290,7 +290,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={() => syncSource('lms')}>
             Sync LMS Deadlines
           </Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>{needsVtopReconnect || sourceReports.lms?.status === 'auth_required' ? 'Enter CAPTCHA via VTOP' : 'Reconnect through VTOP'}</Button>
           <Button size="sm" variant="ghost" isLoading={disconnecting === 'lms'} disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>void handleDisconnect('lms')}>Disconnect LMS</Button>
         </div>
       </section>
@@ -345,7 +345,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={() => syncSource('vitol')}>
             Sync VITOL Quizzes
           </Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>Reconnect through VTOP</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>{needsVtopReconnect || sourceReports.vitol?.status === 'auth_required' ? 'Enter CAPTCHA via VTOP' : 'Reconnect through VTOP'}</Button>
           <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy || !canSyncVtop || disconnecting !== null} onClick={()=>void loadPublishedAccounts()}>Choose VTOP-published account</Button>
           <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy || disconnecting !== null} onClick={()=>{setVitolMessage('');setVitolLogin(true);}}>Connect VITOL directly</Button>
           <Button size="sm" variant="ghost" isLoading={disconnecting === 'vitol'} disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>void handleDisconnect('vitol')}>Disconnect VITOL</Button>

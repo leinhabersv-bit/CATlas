@@ -259,5 +259,30 @@ describe('UI Components Unit Tests', () => {
         else Reflect.deleteProperty(navigator, 'credentials');
       }
     });
+
+    it('uses reassuring safety check copy when currentUser.vtopConnected is true and first-time copy otherwise', async () => {
+      appState.mockApp = {
+        currentUser: { studentId: '21BCE1000', vtopConnected: true },
+        fetchVtopCaptcha: vi.fn().mockResolvedValue({
+          success: true,
+          sessionId: 'sess-reconnect',
+          captchaImage: 'data:image/png;base64,c3ludGhldGlj',
+        }),
+        loginVtop: vi.fn(),
+      };
+
+      const view = render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+      await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
+      expect(screen.getByRole('heading', { name: 'Safety check — Enter CAPTCHA' })).toBeDefined();
+      expect(screen.getByText('Quick safety check')).toBeDefined();
+      expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to continue.')).toBeDefined();
+      expect(screen.getByRole('button', { name: 'Verify CAPTCHA' })).toBeDefined();
+
+      appState.mockApp.currentUser = { studentId: '21BCE1000', vtopConnected: false };
+      view.rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+      expect(screen.getByRole('heading', { name: 'Sign in to CATlas' })).toBeDefined();
+      expect(screen.getByText('VTOP sign-in')).toBeDefined();
+      expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
+    });
   });
 });

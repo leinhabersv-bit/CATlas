@@ -33,6 +33,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   onChallenge,
 }) => {
   const { currentUser, fetchVtopCaptcha, loginVtop } = useApp();
+  const isReconnect = Boolean(currentUser?.vtopConnected);
 
   const captchaRequest = useRef(0);
   const loginInProgress = useRef(false);
@@ -220,7 +221,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       closeDisabled={isSyncing}
-      title="Sign in to CATlas"
+      title={isReconnect ? 'Safety check — Enter CAPTCHA' : 'Sign in to CATlas'}
       maxWidth="md"
       className="workspace-sign-in"
     >
@@ -274,8 +275,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               <div className="flex items-start gap-3">
                 <span className="workspace-icon is-vtop"><ShieldCheck size={18} aria-hidden="true"/></span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">VTOP sign-in</p>
-                  <p className="text-sm text-[var(--text-muted)]">Sign in with your VTOP registration number and password. CATlas connects your published LMS and VITOL accounts when available.</p>
+                  <p className="font-semibold">{isReconnect ? 'Quick safety check' : 'VTOP sign-in'}</p>
+                  <p className="text-sm text-[var(--text-muted)]">{isReconnect
+                    ? 'We do this for your safety — just enter the CAPTCHA to continue.'
+                    : 'Sign in with your VTOP registration number and password. CATlas connects your published LMS and VITOL accounts when available.'}</p>
                 </div>
               </div>
               {captchaImage && <div className="grid gap-2">
@@ -301,7 +304,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 Cancel
               </Button>
               <Button type="submit" variant="primary" isLoading={isSyncing} disabled={!sessionId || isPreparingSignIn || isSyncing || isChoosingPassword}>
-                Sign in
+                {isReconnect ? 'Verify CAPTCHA' : 'Sign in'}
               </Button>
             </div>
           </form>

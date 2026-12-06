@@ -37,6 +37,37 @@ function hasSyncedSource(results?: Record<string, { state?: string }>): boolean 
   );
 }
 
+function needsSyncCaptcha(params: {
+  statusReports?: Record<string, SourceStatusReport | undefined>;
+  failures?: unknown;
+  results?: Record<string, { state?: string; code?: string } | undefined>;
+}): boolean {
+  if (params.statusReports?.vtop?.status === 'auth_required') return true;
+  const failureCodes = Array.isArray(params.failures)
+    ? params.failures
+    : params.failures && typeof params.failures === 'object'
+      ? Object.values(params.failures as Record<string, unknown>)
+      : [];
+  if (failureCodes.some(code => code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED')) return true;
+  return Object.values(params.results ?? {}).some(
+    result => result?.state === 'sign_in_required' || result?.code === 'AUTH_EXPIRED' || result?.code === 'CAPTCHA_REQUIRED'
+  );
+}
+
+function vtopRequiresCaptcha(params: {
+  statusReports?: Record<string, SourceStatusReport | undefined>;
+  failures?: unknown;
+  results?: Record<string, { state?: string; code?: string } | undefined>;
+}): boolean {
+  if (params.statusReports?.vtop?.status === 'auth_required') return true;
+  if (params.failures && typeof params.failures === 'object' && !Array.isArray(params.failures)) {
+    const code = (params.failures as Record<string, unknown>).vtop;
+    if (code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED') return true;
+  }
+  const vtopResult = params.results?.vtop;
+  return vtopResult?.state === 'sign_in_required' || vtopResult?.code === 'AUTH_EXPIRED' || vtopResult?.code === 'CAPTCHA_REQUIRED';
+}
+
 interface AppContextType {
   activeScreen: ScreenId;
   navigateTo: (screen: ScreenId, params?: { eventId?: string; roomId?: string }) => void;
@@ -73,6 +104,7 @@ interface AppContextType {
   syncSource: (source?: 'vtop' | 'lms' | 'vitol' | 'all', semesterId?: string) => Promise<void>;
   syncJob: SyncJobView | null;
   syncInProgress: boolean;
+  captchaPromptCount: number;
   dailySync: DailySyncPreference;
   setDailySync: (enabled:boolean)=>Promise<void>;
   markNotificationRead: (id: string) => void;
@@ -127,6 +159,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const syncLock = useRef(false);
   const [syncInProgress,setSyncInProgress]=useState(false);
   const [syncJob, setSyncJob] = useState<SyncJobView | null>(null);
+  const [captchaPromptCount, setCaptchaPromptCount] = useState(0);
   const [dailySync, setDailySyncPreference] = useState<DailySyncPreference>({available:false,enabled:false});
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'warning' | 'error' | 'info' } | null>(null);
   
@@ -312,8 +345,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const results = Object.values(job.results ?? {});
         const allOk = job.status === 'succeeded' && !results.some(result => result.state !== 'synchronized' && result.state !== 'verified_empty');
         const anySynced = hasSyncedSource(job.results);
+        const captchaNeeded = needsSyncCaptcha({ results: job.results });
+        const vtopCaptcha = vtopRequiresCaptcha({ results: job.results });
         if (allOk || anySynced) {
           setFeedbackMessage({ text: 'Synced.', type: 'success' });
+          if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+        } else if (captchaNeeded) {
+          setFeedbackMessage({
+            text: 'We do this for your safety — just enter the CAPTCHA to sync.',
+            type: 'info',
+          });
+          setCaptchaPromptCount(count => count + 1);
         } else {
           const msg = typeof job.message === 'string' ? job.message.trim() : '';
           setFeedbackMessage({
@@ -383,13 +425,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Object.keys(data.outcomes ?? {}).length > 0 ||
         hasSyncedSource(data.results)
       );
+      const captchaNeeded = needsSyncCaptcha({ statusReports: data.statusReports, failures: data.failures, results: data.results });
+      const vtopCaptcha = vtopRequiresCaptcha({ statusReports: data.statusReports, failures: data.failures, results: data.results });
       if (data.success || anySynced) {
         setFeedbackMessage({
           text: 'Synced.',
           type: 'success',
         });
+        if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
         if (data.statusReports) setSourceReports(data.statusReports);
         if (data.health) setHealth(data.health);
+        await refreshData();
+      } else if (captchaNeeded) {
+        setFeedbackMessage({
+          text: 'We do this for your safety — just enter the CAPTCHA to sync.',
+          type: 'info',
+        });
+        setCaptchaPromptCount(count => count + 1);
         await refreshData();
       } else {
         const msg = typeof data.message === 'string' ? data.message.trim() : '';
@@ -848,6 +900,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncSource,
         syncInProgress,
         syncJob,
+        captchaPromptCount,
         dailySync,
         setDailySync,
         disconnectSource,

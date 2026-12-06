@@ -51,16 +51,23 @@ export function App() {
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
   const [blockedLoginTarget,setBlockedLoginTarget]=useState<'vtop'|'all'|null>(null);
   const showLogin=loginTarget!==null;
-  const openSyncLogin=(syncAll=false)=>{
+  const openSyncLogin=useCallback((syncAll=false)=>{
     setBlockedLoginTarget(null);
     setLoginTarget(syncAll?'all':'vtop');
-  };
+  },[]);
   const openLogin=()=>openSyncLogin(true);
   const connectAccount=()=>openSyncLogin(true);
   const closeIntro=useCallback(()=>setShowIntro(false),[]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const toast=useRef<HTMLDivElement>(null);
-  const {activeScreen,navigateTo,isAuthenticated,isOffline,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob}=useApp();
+  const {activeScreen,navigateTo,isAuthenticated,isOffline,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
+  const lastCaptchaPrompt=useRef(captchaPromptCount);
+  useEffect(()=>{
+    if (captchaPromptCount>lastCaptchaPrompt.current) {
+      lastCaptchaPrompt.current=captchaPromptCount;
+      if (isAuthenticated && !isOffline && !showLogin) openSyncLogin(true);
+    }
+  },[captchaPromptCount,isAuthenticated,isOffline,showLogin,openSyncLogin]);
   useEffect(()=>{
     if (feedbackMessage?.type !== 'success') return;
     const timer=window.setTimeout(()=>{
@@ -228,16 +235,16 @@ export function App() {
       <main className={showWorkspace?'workspace-content':'workspace-landing'} id="main-content" tabIndex={-1}>
         <UpdateNotice busy={showLogin || !!syncJob || syncInProgress || showIntro}/>
         {blockedLoginTarget && !isOffline && <aside className="workspace-note mb-4" aria-label="VTOP sign-in">
-          <p role="status">VTOP requested an extra security check for this sign-in attempt.</p>
+          <p role="status">For your safety, VTOP requested a quick CAPTCHA check — just enter the CAPTCHA to continue.</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button type="button" size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Try again</Button>
+            <Button type="button" size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Enter CAPTCHA</Button>
             <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
             <Button size="sm" variant="ghost" onClick={()=>setBlockedLoginTarget(null)}>Dismiss</Button>
           </div>
         </aside>}
         {isAuthenticated && !isOffline && vtopNeedsSignIn && !blockedLoginTarget && <aside className="workspace-reconnect" role="status">
-          <div><strong>VTOP needs reconnection</strong><p>Your saved exams and coursework are still available.</p></div>
-          <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={connectAccount}>Reconnect</Button>
+          <div><strong>Quick safety check</strong><p>We do this for your safety — just enter the CAPTCHA to continue. Your saved exams and coursework are still available.</p></div>
+          <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={connectAccount}>Enter CAPTCHA</Button>
         </aside>}
         {isAuthenticated && isOffline && <div className="workspace-offline">
           <WifiOff size={20} aria-hidden="true"/>

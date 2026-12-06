@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Bell,BookOpen,Building2,CalendarDays,CircleHelp,ClipboardList,Download,GraduationCap,LayoutDashboard,LogOut,Moon,Settings,Sun,Users,WifiOff,X} from 'lucide-react';
+import {AlertTriangle,Bell,BookOpen,Building2,CalendarDays,CheckCircle2,CircleHelp,ClipboardList,Download,GraduationCap,Info,LayoutDashboard,LogOut,Moon,Settings,Sun,Users,WifiOff,X} from 'lucide-react';
 import {useApp} from './context/AppContext.js';
 import {LandingScreen} from './screens/LandingScreen.js';
 import {DashboardScreen,ExamsScreen} from './screens/DashboardScreen.js';
@@ -185,6 +185,11 @@ export function App() {
         setLoginTarget(null);
       }}/>
     {feedbackMessage && <div ref={toast} className="workspace-toast" data-tone={feedbackMessage.type}>
+      <span className="catlas-toast-icon" aria-hidden="true">
+        {feedbackMessage.type==='success' ? <CheckCircle2 size={18}/>
+          : feedbackMessage.type==='info' ? <Info size={18}/>
+          : <AlertTriangle size={18}/>}
+      </span>
       <span role={feedbackMessage.type==='error' || feedbackMessage.type==='warning' ? 'alert' : 'status'}>{feedbackMessage.text}</span>
       <button type="button" className="workspace-icon-button" onClick={clearFeedback} aria-label="Dismiss feedback"><X size={17}/></button>
     </div>}

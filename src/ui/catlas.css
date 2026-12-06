@@ -183,8 +183,41 @@ html.dark {
 }
 .workspace-toast {
   animation: catlas-toast-in .22s var(--ease-spring) both;
-  border-radius: 13px;
+  border-radius: 14px;
+  padding: 8px 10px 8px 12px;
+  gap: 10px;
+  font-weight: 600;
   box-shadow: var(--shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.catlas-toast-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+.workspace-toast[data-tone=success] {
+  border-color: color-mix(in srgb, var(--ok) 55%, var(--line));
+  background: color-mix(in srgb, var(--ok-soft) 40%, var(--surface));
+}
+.workspace-toast[data-tone=success] .catlas-toast-icon {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.workspace-toast[data-tone=warning] .catlas-toast-icon {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.workspace-toast[data-tone=error] .catlas-toast-icon {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.workspace-toast[data-tone=info] .catlas-toast-icon {
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 /* Dashboard */

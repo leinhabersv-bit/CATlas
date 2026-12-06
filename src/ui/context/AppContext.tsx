@@ -295,9 +295,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         finishedJob.current = watchedJob;
         setSyncJob(null);
+        const allOk = job.status === 'succeeded' && !Object.values(job.results ?? {}).some(result=>result.state!=='synchronized' && result.state!=='verified_empty');
+        const isVerboseSummary = typeof job.message === 'string' && /(?:updated\.|verified an empty schedule\.)/i.test(job.message);
         setFeedbackMessage({
-          text:job.message || (job.status === 'succeeded' ? job.source === 'all' ? 'All sources synced.' : `${job.source.toUpperCase()} synced.` : 'Sync could not be completed.'),
-          type:job.status === 'succeeded' && !Object.values(job.results ?? {}).some(result=>result.state!=='synchronized' && result.state!=='verified_empty') ? 'success' : 'warning',
+          text: allOk
+            ? (!job.message || isVerboseSummary ? 'Sync successful' : job.message)
+            : (job.message || 'Sync could not be completed.'),
+          type: allOk ? 'success' : 'warning',
         });
         void refreshData();
       } catch {
@@ -357,8 +361,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       if (data.success) {
+        const isVerboseSummary = typeof data.message === 'string' && /(?:updated\.|verified an empty schedule\.)/i.test(data.message);
         setFeedbackMessage({
-          text: data.message || (source === 'all' ? 'All sources synced.' : `${source.toUpperCase()} synced.`),
+          text: !data.message || isVerboseSummary ? 'Sync successful' : data.message,
           type: 'success',
         });
         if (data.statusReports) setSourceReports(data.statusReports);

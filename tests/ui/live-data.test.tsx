@@ -695,9 +695,9 @@ describe('React authentication state',()=>{
     fireEvent.click(screen.getByRole('button',{name:'LMS',exact:true}));
     await screen.findByRole('button',{name:'Waiting to sync'});
     await waitFor(()=>expect(fetchApi.mock.calls.some(([path])=>path==='/api/v1/sync/synthetic-job')).toBe(true));
-    expect(screen.queryByText('LMS synced.')).toBeNull();
+    expect(screen.queryByText('Sync successful')).toBeNull();
     releaseStatus();
-    await screen.findByText('LMS synced.');
+    await screen.findByText('Sync successful');
     fireEvent.click(screen.getByRole('button',{name:'Sync',exact:true}));
     await waitFor(()=>expect(document.querySelector('time')?.getAttribute('datetime')).toBe(completedAt));
   });

@@ -18,6 +18,7 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs an inde
 .
 ├── .env.example            # Environment variable template
 ├── api/                    # Vercel serverless entrypoint & queue workers (backend, sync-worker, exam-push-worker)
+├── backend/                # Backend Express entrypoint & TypeScript config
 ├── infra/
 │   └── cloudflare-pages/   # Cloudflare Pages reverse proxy worker (_worker.js)
 ├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/, catlas-intro.html)

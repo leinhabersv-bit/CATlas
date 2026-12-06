@@ -40,7 +40,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       constructor(data:{id:string;password:string}) { this.id=data.id; this.password=data.password; }
     }
     const saved=new FakePasswordCredential({id:'SYNTHETIC',password:'synthetic password'});
-    const get=vi.fn().mockResolvedValue(saved);
+    const get=vi.fn(async(options?:{mediation?:string})=>options?.mediation==='required'?saved:null);
     const store=vi.fn().mockResolvedValue(undefined);
     const prior=Object.getOwnPropertyDescriptor(navigator,'credentials');
     vi.stubGlobal('PasswordCredential',FakePasswordCredential);
@@ -51,7 +51,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     try {
       render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={vi.fn()}/>);
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      expect(get).not.toHaveBeenCalled();
+      expect(get).toHaveBeenCalledExactlyOnceWith({password:true,mediation:'silent'});
       for (let attempt=1;attempt<=2;attempt++) {
         fireEvent.click(screen.getByRole('button',{name:'Use saved password'}));
         await screen.findByText('Saved sign-in filled. Complete the VTOP check to continue.');

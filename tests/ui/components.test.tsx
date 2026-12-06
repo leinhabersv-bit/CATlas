@@ -6,14 +6,24 @@ import { SeatingCard } from '../../src/ui/components/SeatingCard.js';
 import { SourceHealthPill } from '../../src/ui/components/SourceHealthPill.js';
 import { ProvenanceBadge, StatusBadge } from '../../src/ui/components/Badge.js';
 import { DiffViewer } from '../../src/ui/components/DiffViewer.js';
+import { VtopConnectModal } from '../../src/ui/components/VtopConnectModal.js';
+
+const appState = vi.hoisted(() => ({ mockApp: null as any }));
+vi.mock('../../src/ui/context/AppContext.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/ui/context/AppContext.js')>();
+  return { ...actual, useApp: () => appState.mockApp || actual.useApp() };
+});
 
 describe('UI Components Unit Tests', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    appState.mockApp = null;
   });
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
+    appState.mockApp = null;
   });
 
   describe('SeatingCard Component', () => {
@@ -150,6 +160,104 @@ describe('UI Components Unit Tests', () => {
       expect(screen.getByText(/Exam Date/i)).toBeDefined();
       expect(screen.getByText('2026-11-26')).toBeDefined();
       expect(screen.getByText('2026-11-30')).toBeDefined();
+    });
+  });
+
+  describe('VtopConnectModal Component', () => {
+    it('prefills currentUser.studentId on initial open and after closing and reopening', async () => {
+      appState.mockApp = {
+        currentUser: { studentId: '21BCE1000' },
+        fetchVtopCaptcha: vi.fn().mockResolvedValue({
+          success: true,
+          sessionId: 'sess-1',
+          captchaImage: 'data:image/png;base64,c3ludGhldGlj',
+        }),
+        loginVtop: vi.fn(),
+      };
+
+      const { rerender } = render(
+        <VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />
+      );
+      await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
+      expect(screen.getByLabelText<HTMLInputElement>('Registration number').value).toBe('21BCE1000');
+
+      rerender(<VtopConnectModal isOpen={false} onChallenge={vi.fn()} onClose={vi.fn()} />);
+      rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+      await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
+      expect(screen.getByLabelText<HTMLInputElement>('Registration number').value).toBe('21BCE1000');
+    });
+
+    it('supports silent Credential Management API autofill on open and focuses CAPTCHA when loaded', async () => {
+      class FakePasswordCredential {
+        readonly type = 'password';
+        readonly id: string;
+        readonly password: string;
+        constructor(data: { id: string; password: string }) {
+          this.id = data.id;
+          this.password = data.password;
+        }
+      }
+      const saved = new FakePasswordCredential({ id: '22BCE2048', password: 'secret-pass' });
+      const get = vi.fn().mockResolvedValue(saved);
+      const prior = Object.getOwnPropertyDescriptor(navigator, 'credentials');
+      vi.stubGlobal('PasswordCredential', FakePasswordCredential);
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get, store: vi.fn() } });
+
+      appState.mockApp = {
+        currentUser: null,
+        fetchVtopCaptcha: vi.fn().mockResolvedValue({
+          success: true,
+          sessionId: 'sess-2',
+          captchaImage: 'data:image/png;base64,c3ludGhldGlj',
+        }),
+        loginVtop: vi.fn(),
+      };
+
+      try {
+        render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+        await screen.findByText('Saved sign-in filled. Complete the VTOP check to continue.');
+        expect(get).toHaveBeenCalledWith({ password: true, mediation: 'silent' });
+        expect(screen.getByLabelText<HTMLInputElement>('Registration number').value).toBe('22BCE2048');
+        expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('secret-pass');
+        const captchaInput = await screen.findByLabelText<HTMLInputElement>('CAPTCHA characters');
+        await waitFor(() => expect(document.activeElement).toBe(captchaInput));
+      } finally {
+        if (prior) Object.defineProperty(navigator, 'credentials', prior);
+        else Reflect.deleteProperty(navigator, 'credentials');
+      }
+    });
+
+    it('ignores errors silently when silent Credential Management API lookup rejects', async () => {
+      class FakePasswordCredential {
+        readonly type = 'password';
+        readonly id = '';
+        readonly password = '';
+      }
+      const get = vi.fn().mockRejectedValue(new Error('Not supported'));
+      const prior = Object.getOwnPropertyDescriptor(navigator, 'credentials');
+      vi.stubGlobal('PasswordCredential', FakePasswordCredential);
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get, store: vi.fn() } });
+
+      appState.mockApp = {
+        currentUser: { studentId: '23BCE0101' },
+        fetchVtopCaptcha: vi.fn().mockResolvedValue({
+          success: true,
+          sessionId: 'sess-3',
+          captchaImage: 'data:image/png;base64,c3ludGhldGlj',
+        }),
+        loginVtop: vi.fn(),
+      };
+
+      try {
+        render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+        await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
+        expect(get).toHaveBeenCalledWith({ password: true, mediation: 'silent' });
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByLabelText<HTMLInputElement>('Registration number').value).toBe('23BCE0101');
+      } finally {
+        if (prior) Object.defineProperty(navigator, 'credentials', prior);
+        else Reflect.deleteProperty(navigator, 'credentials');
+      }
     });
   });
 });

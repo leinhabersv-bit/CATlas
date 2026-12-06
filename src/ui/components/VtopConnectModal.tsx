@@ -71,14 +71,49 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }
   };
 
+  const fillSavedCredential = (form: HTMLFormElement, saved: BrowserPasswordCredential | null) => {
+    const usernameInput = form.elements.namedItem('username');
+    const passwordInput = form.elements.namedItem('password');
+    if (saved?.type === 'password' && usernameInput instanceof HTMLInputElement && passwordInput instanceof HTMLInputElement) {
+      usernameInput.value = saved.id;
+      passwordInput.value = saved.password;
+      setUsername(saved.id);
+      setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
+      captchaInputRef.current?.focus();
+      return true;
+    }
+    return false;
+  };
+
   useEffect(() => {
+    let cancelled = false;
     if (isOpen) {
+      const initialUsername = currentUser?.studentId || '';
       setIsSyncing(false);
       setIsChoosingPassword(false);
       setPasswordManagerMessage('');
       setErrorMessage(null);
-      setUsername(currentUser?.studentId || '');
+      const form = signInForm.current;
+      const usernameInput = form?.elements.namedItem('username');
+      if (usernameInput instanceof HTMLInputElement && !usernameInput.value) {
+        usernameInput.value = initialUsername;
+      }
+      setUsername(usernameInput instanceof HTMLInputElement && usernameInput.value ? usernameInput.value : initialUsername);
       void prepareSignIn();
+
+      const manager = browserPasswordManager();
+      if (manager && form) {
+        void (async () => {
+          try {
+            const options: CredentialRequestOptions & { password: boolean } = { password: true, mediation: 'silent' };
+            const saved = await manager.credentials.get(options) as BrowserPasswordCredential | null;
+            if (cancelled || signInForm.current !== form) return;
+            fillSavedCredential(form, saved);
+          } catch {
+            // Ignore silently when mediation:'silent' is unsupported or no credential is stored.
+          }
+        })();
+      }
     } else {
       captchaRequest.current++;
       setUsername('');
@@ -86,8 +121,25 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       setCaptchaStr('');
       setCaptchaImage(null);
     }
-    return () => { captchaRequest.current++; };
+    return () => {
+      cancelled = true;
+      captchaRequest.current++;
+    };
   }, [isOpen, currentUser?.studentId]);
+
+  useEffect(() => {
+    if (!isOpen || !captchaImage || !signInForm.current) return;
+    const usernameInput = signInForm.current.elements.namedItem('username');
+    const passwordInput = signInForm.current.elements.namedItem('password');
+    if (
+      usernameInput instanceof HTMLInputElement &&
+      passwordInput instanceof HTMLInputElement &&
+      usernameInput.value.trim() &&
+      passwordInput.value
+    ) {
+      captchaInputRef.current?.focus();
+    }
+  }, [isOpen, captchaImage]);
 
   const useSavedPassword = async () => {
     const manager = browserPasswordManager();
@@ -99,15 +151,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       const options: CredentialRequestOptions & {password: boolean} = {password:true, mediation:'required'};
       const saved = await manager.credentials.get(options) as BrowserPasswordCredential | null;
       if (signInForm.current !== form) return;
-      const usernameInput = form.elements.namedItem('username');
-      const passwordInput = form.elements.namedItem('password');
-      if (saved?.type === 'password' && usernameInput instanceof HTMLInputElement && passwordInput instanceof HTMLInputElement) {
-        usernameInput.value = saved.id;
-        passwordInput.value = saved.password;
-        setUsername(saved.id);
-        setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
-        captchaInputRef.current?.focus();
-      } else {
+      if (!fillSavedCredential(form, saved)) {
         setPasswordManagerMessage('Enter your VTOP sign-in details or choose a saved password.');
       }
     } catch {

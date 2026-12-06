@@ -4,5 +4,8 @@ public/dist/
 data/
 .vercel/
 .wrangler/
+.agent/
+UniCC-main/
+references/
 *.log
 .env*

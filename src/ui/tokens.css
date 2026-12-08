@@ -847,29 +847,48 @@ a:focus-visible {
   .count .u {
     margin: 0;
   }
+}
+
+@media (max-width: 720px) {
   .event-card {
-    grid-template-columns: 1fr;
+    grid-template-columns: 68px minmax(0, 1fr);
   }
   .stub {
-    flex-direction: row;
-    gap: 12px;
-    justify-content: flex-start;
-    padding: 12px 20px;
-    border-right: none;
-    border-bottom: 2px dashed var(--line);
+    flex-direction: column;
+    justify-content: center;
+    padding: 10px 6px;
+    border-right: 2px dashed var(--line);
+    border-bottom: 0;
   }
   .stub::before,
   .stub::after {
-    display: none;
+    width: 14px;
+    height: 14px;
+    right: -8px;
+  }
+  .stub::before {
+    top: -8px;
+  }
+  .stub::after {
+    bottom: -8px;
   }
   .stub .day {
-    font-size: 2rem;
+    font-size: 1.55rem;
+    line-height: 1;
+  }
+  .stub .mon {
+    font-size: 0.72rem;
+  }
+  .stub .wk {
+    font-size: 0.68rem;
   }
   .stub .bars {
-    display: none;
+    height: 12px;
+    width: 68%;
+    margin-top: 6px;
   }
   .ticket {
-    padding: 16px 20px 20px;
+    padding: 10px 12px;
   }
 }
 

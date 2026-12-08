@@ -546,9 +546,12 @@ html.dark {
   border-color: color-mix(in srgb, var(--brand) 48%, var(--line));
   box-shadow: var(--shadow-hover);
 }
-.workspace .event-card .stub { border-right-style: solid; }
-.workspace .event-card .bars { display: none; }
+.workspace .event-card .stub { border-right: 2px dashed var(--line); }
+.workspace .event-card .bars { height: 14px; margin-top: 8px; opacity: 0.28; }
 .workspace .event-card .event-title { font-family: var(--display); letter-spacing: -.028em; }
+@media (max-width: 720px) {
+  .workspace .event-card .bars { height: 12px; width: 68%; margin-top: 6px; }
+}
 .calendar-toolbar {
   border-radius: 16px;
   border-color: color-mix(in srgb, var(--line) 90%, transparent);

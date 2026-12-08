@@ -486,22 +486,26 @@
   .calendar-markers {display:none;}
   .calendar-day-count {display:grid; place-items:center; min-width:17px; height:15px; padding-inline:3px; border-radius:999px; background:var(--brand-soft); color:var(--brand); font-size:.68rem; font-weight:750; line-height:1;}
   .calendar-day[aria-pressed=true] .calendar-day-count {box-shadow:inset 0 0 0 1px currentColor;}
-  .event-card[data-density=calendar] .event-meta {grid-template-columns:repeat(2,minmax(0,1fr));}
-  .event-card:is([data-density=dashboard],[data-portal-work]) {grid-template-columns:49px minmax(0,1fr); border-radius:13px;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .stub {padding:12px 2px; flex-direction:column; justify-content:flex-start; gap:3px; border-bottom:0; border-right:1px dashed var(--line);}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .stub .day {font-size:1.65rem;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .stub .mon {font-size:.69rem;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .stub .wk {display:none;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .ticket {padding:11px;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .event-header {display:grid; gap:4px;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .event-title {font-size:1.05rem; overflow-wrap:anywhere;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .chips {gap:3px; margin-bottom:3px;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .chip {padding:1px 6px; font-size:.65rem;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .status-badge {justify-self:start; max-width:100%; font-size:.68rem;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .event-meta {grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-top:8px; padding-top:7px;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .meta-val {font-size:.83rem;}
-  .event-card:is([data-density=dashboard],[data-portal-work]) .meta-val .sub {font-size:.72rem;}
-  .event-card[data-density=dashboard] .event-actions .workspace-text-link {min-height:44px;}
+  .event-card:is(.event-card,[data-density=dashboard],[data-portal-work]) {grid-template-columns:68px minmax(0,1fr); border-radius:14px;}
+  .event-card[data-density=calendar] {grid-template-columns:58px minmax(0,1fr);}
+  .event-card:is(.event-card,[data-density=dashboard],[data-portal-work]):not([data-density=calendar]) .stub {padding:10px 6px; flex-direction:column; justify-content:center; gap:2px; border-right:2px dashed var(--line); border-bottom:0;}
+  .event-card:is(.event-card,[data-density=dashboard],[data-portal-work]):not([data-density=calendar]) .stub .day {font-size:1.55rem; line-height:1;}
+  .event-card:is(.event-card,[data-density=dashboard],[data-portal-work]):not([data-density=calendar]) .stub .mon {font-size:.72rem;}
+  .event-card:is(.event-card,[data-density=dashboard],[data-portal-work]):not([data-density=calendar]) .stub .wk {display:block; font-size:.68rem;}
+  .event-card:is(.event-card,[data-density=dashboard],[data-portal-work]):not([data-density=calendar]) .stub .bars {height:12px; width:68%; margin-top:6px;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .ticket {padding:10px 12px;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .event-header {display:flex; align-items:flex-start; justify-content:space-between; gap:6px;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .event-header > div {min-width:0; flex:1;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .event-title {font-size:.98rem; line-height:1.25; overflow-wrap:anywhere;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .chips {gap:4px; margin-bottom:4px;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .chip {padding:1px 6px; font-size:.68rem;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .status-badge {font-size:.68rem; padding:3px 7px; flex-shrink:0; white-space:nowrap;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .event-meta {grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 10px; margin-top:8px; padding-top:7px;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .meta-label {font-size:.68rem;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .meta-val {font-size:.82rem; line-height:1.28;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .meta-val .sub {font-size:.72rem;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .event-actions {margin-top:6px; padding-top:0;}
+  .event-card:is(.event-card,[data-density],[data-portal-work]) .event-actions .workspace-text-link {min-height:36px; font-size:.8rem;}
   .calendar-toolbar {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px 8px; padding:11px;}
   .calendar-toolbar h1 {font-size:clamp(1.33rem,5.75vw,1.75rem); overflow-wrap:anywhere;}
   .calendar-actions {display:contents;}

@@ -1146,4 +1146,19 @@ describe('React authentication state',()=>{
     expect(screen.getByText('VTOP session degraded')).toBeDefined();
     expect(screen.queryByText('Exam moved')).toBeNull();
   });
+
+  it('preserves confirmed empty schedule and deadlines copy on DashboardScreen when lastSuccessfulSyncAt exists despite auth_required', () => {
+    const lastSuccessfulSyncAt = '2026-11-21T04:00:00Z';
+    state.mockApp.events = [];
+    state.mockApp.sourceReports = {
+      vtop: { status: 'auth_required', lastSuccessfulSyncAt },
+      lms: { status: 'auth_required', lastSuccessfulSyncAt },
+      vitol: { status: 'auth_required', lastSuccessfulSyncAt },
+    };
+    render(<DashboardScreen onOpenVtop={vi.fn()} />);
+    expect(screen.getByText('There are no exams, Yay!')).toBeDefined();
+    expect(screen.getByText('No upcoming exams in your saved schedule.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Enter CAPTCHA' })).toBeDefined();
+    expect(screen.getByText('No upcoming deadlines in your synced data.')).toBeDefined();
+  });
 });

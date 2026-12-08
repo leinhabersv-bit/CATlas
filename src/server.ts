@@ -203,7 +203,7 @@ function personalSourceStatus(session: AppSession, data = repository, events = v
 
 function moodleStatus(report: ReturnType<LmsConnector['getStatusReport']>, semesterId?: string) {
   const checked=report.courseCheckSemester===semesterId ? report : {...report,courseAvailability:undefined,enrolledCourseCount:undefined,courseCheckSemester:undefined};
-  if (!report.semesterId || report.semesterId === semesterId) return checked;
+  if (!semesterId || !report.semesterId || report.semesterId === semesterId) return checked;
   return {...checked, status: checked.lastErrorMessage ? checked.status : report.isConfigured ? 'connected' : 'unconfigured', matchedCourses: undefined, itemsDetected: 0};
 }
 
@@ -216,16 +216,17 @@ function visibleEvents(session: AppSession, data = repository) {
     if(event.origin==='vtop') return true;
     if(event.origin==='lms'||event.origin==='vitol'){
       if (event.semesterVerification === 'unverified' && !event.semesterId) return true;
-      const verifiedSemester=semester || connectors[event.origin].getStatusReport().semesterId;
+      const source=connectors[event.origin];
+      const report=source.getStatusReport();
+      if (!semester && !report.lastSuccessfulSyncAt) return true;
+      const verifiedSemester=semester || report.semesterId;
       if(!verifiedSemester || event.semesterId!==verifiedSemester) return false;
       const timetable=connectors.vtop.getVerifiedTimetable();
       if(timetable && !event.classId.split(' / ').every(classId=>timetable.registrations.some(row=>row.classId===classId && row.courseCode===event.courseCode && row.faculty===event.faculty))) return false;
-      const source=connectors[event.origin];
       // Only display assessments which this source actually verified. Preserve the
       // verified set on partial/error syncs; never expose arbitrary saved records.
       if(source.hasVerifiedAssignment(event.sourceEventId,verifiedSemester)) return true;
       // Legacy VITOL snapshots recorded the matched course list rather than IDs.
-      const report=source.getStatusReport();
       return event.origin==='vitol' && report.semesterId===verifiedSemester && !!report.matchedCourses?.some(course=>course.classId===event.classId && course.courseCode===event.courseCode && course.faculty===event.faculty);
     }
     return true;

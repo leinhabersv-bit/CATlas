@@ -727,7 +727,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSyncJob(data.syncJob ?? null);
         setIsOffline(false);
         if (data.events) setEvents(data.events);
-        else if (!sameAccount) setEvents(verifiedCopy?.events ?? []);
+        else if (verifiedCopy) {
+          setEvents(verifiedCopy.events);
+          setAcademicCalendar(Array.isArray(verifiedCopy.academicCalendar) ? verifiedCopy.academicCalendar : []);
+          setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(verifiedCopy.academicCalendarGroups) ? verifiedCopy.academicCalendarGroups : undefined));
+          setAcademicCalendarGroupId(typeof verifiedCopy.academicCalendarGroupId === 'string' ? verifiedCopy.academicCalendarGroupId : 'ALL');
+          setAcademicCalendarByGroup(verifiedCopy.academicCalendarByGroup && typeof verifiedCopy.academicCalendarByGroup === 'object' ? verifiedCopy.academicCalendarByGroup : {});
+        } else if (!sameAccount) {
+          setEvents([]);
+          setAcademicCalendar([]);
+          setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS);
+          setAcademicCalendarGroupId('ALL');
+          setAcademicCalendarByGroup({});
+        }
         if (!sameAccount) {setChanges([]);setNotifications([]);setPlannerAlertsEnabled(false);}
         const previousReports = {...(sameAccount ? sourceReports : verifiedCopy?.statusReports)};
         delete previousReports.vtop;

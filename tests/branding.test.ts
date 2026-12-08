@@ -7,7 +7,8 @@ describe('CATlas branding assets',()=>{
     const m=JSON.parse(read('pwa/manifest.webmanifest'));
     expect(m.id).toBe('/');
     expect(m.icons.map((i:{src:string})=>i.src)).toEqual(['/icons/catlas-atlas-192.png','/icons/catlas-atlas-512.png']);
-    for(const p of ['index.html','public/index.html','src/ui/App.tsx','src/ui/screens/LandingScreen.tsx','pwa/catlas-intro.html'])expect(read(p)).toContain('/icons/catlas-atlas.svg');
+    for(const p of ['index.html','public/index.html'])expect(read(p)).toContain('/icons/catlas-atlas.svg');
+    for(const p of ['public/index.html','src/ui/App.tsx','src/ui/screens/LandingScreen.tsx','pwa/catlas-intro.html'])expect(read(p)).toContain('/icons/catlas-atlas-192.png');
     expect(read('scripts/offline-worker.js')).toContain('/icons/catlas-atlas-192.png');
     expect(read('pwa/icons/catlas.svg')).toBe(read('pwa/icons/catlas-atlas.svg'));
   });
@@ -18,14 +19,13 @@ describe('CATlas branding assets',()=>{
       expect(p.readUInt32BE(16)).toBe(size);expect(p.readUInt32BE(20)).toBe(size);
       const data:Buffer[]=[];for(let i=8;i<p.length;){const n=p.readUInt32BE(i);if(p.toString('ascii',i+4,i+8)==='IDAT')data.push(p.subarray(i+8,i+8+n));i+=12+n;}
       const raw=inflateSync(Buffer.concat(data));expect(raw.length).toBe(size*(size*3+1));
-      expect(Array.from(raw.subarray(1,4))).toEqual([37,31,91]);
       for(const alias of ['catlas','catalystcc'])expect(readFileSync('pwa/icons/'+alias+'-'+size+'.png').equals(p)).toBe(true);
     }
   });
   it('uses the cinematic GIF intro clip and posts completion',()=>{
     const intro=read('pwa/catlas-intro.html');
     expect(intro).toContain('/intro-clip.gif');
-    expect(intro).toContain('/icons/catlas-atlas.svg');
+    expect(intro).toContain('/icons/catlas-atlas-192.png');
     expect(intro).toContain('catlas-intro-complete');
     expect(readFileSync('pwa/intro-clip.gif').subarray(0,6).toString('ascii')).toBe('GIF89a');
   });

@@ -964,7 +964,7 @@ describe('React authentication state',()=>{
     expect(screen.getByTestId('events').textContent).toBe('0');
   });
 
-  it('renders combined academic calendar entries without any track switcher dropdown', async () => {
+  it('defaults to General Semester, lists only General-category tracks, and switches to General Flexible', async () => {
     state.mockApp = null;
     window.history.replaceState(null, '', '/calendar?skipIntro=true');
     try {
@@ -999,11 +999,24 @@ describe('React authentication state',()=>{
         });
       }));
       render(<AppProvider><App /></AppProvider>);
-      await screen.findByText('Academic calendar synced · 2 entries');
-      expect(screen.queryByRole('combobox', { name: 'Select academic calendar group' })).toBeNull();
+      await screen.findByText('Academic calendar synced · 1 entries');
+
+      const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Select academic calendar group' });
+      expect(select.value).toBe('ALL');
+      const optionLabels = [...select.options].map(option => option.textContent);
+      expect(optionLabels).toEqual(['General Semester', 'General Flexible', 'General Freshers', 'General LAW']);
+      expect(optionLabels).not.toContain('Flexible Freshers');
+      expect(optionLabels).not.toContain('Cohort LAW');
+      expect(optionLabels).not.toContain('Flexible Research');
+      expect(optionLabels).not.toContain('Weekend Intra Semester');
+
       fireEvent.click(screen.getByRole('button', { name: 'Agenda', exact: true }));
       expect(screen.getByText('First Instructional Day')).toBeDefined();
-      expect(screen.getByText('Flexible Track Workshop')).toBeDefined();
+      expect(screen.queryByText('Flexible Track Workshop')).toBeNull();
+
+      fireEvent.change(select, { target: { value: 'ALL02' } });
+      await screen.findByText('Flexible Track Workshop');
+      expect(screen.queryByText('First Instructional Day')).toBeNull();
     } finally {
       window.history.replaceState(null, '', '/');
     }
@@ -1163,7 +1176,7 @@ describe('React authentication state',()=>{
     expect(screen.getByText('No upcoming deadlines in your synced data.')).toBeDefined();
   });
 
-  it('auto-loads __ALL_GROUPS__ when other tracks are missing and displays all tracks on date click', async () => {
+  it('auto-loads ALL when empty and switches between General-category tracks via dropdown', async () => {
     const selectAcademicCalendarGroup = vi.fn().mockResolvedValue(undefined);
     const entryGeneral = {
       id: 'acal-all-1',
@@ -1183,21 +1196,32 @@ describe('React authentication state',()=>{
       semesterId: 'CH20262705',
       classGroupId: 'ALL02',
     };
-    state.mockApp.academicCalendar = [entryGeneral];
+    state.mockApp.academicCalendar = [];
     state.mockApp.academicCalendarGroups = DEFAULT_CALENDAR_GROUPS;
-    state.mockApp.academicCalendarByGroup = { ALL: [entryGeneral] };
+    state.mockApp.academicCalendarGroupId = 'ALL';
+    state.mockApp.academicCalendarByGroup = {};
     state.mockApp.selectAcademicCalendarGroup = selectAcademicCalendarGroup;
     state.mockApp.loadingAcademicGroup = null;
 
     const view = render(<CalendarScreen onReconnectVtop={vi.fn()} />);
-    await waitFor(() => expect(selectAcademicCalendarGroup).toHaveBeenCalledWith('__ALL_GROUPS__'));
-    expect(screen.queryByRole('combobox', { name: 'Select academic calendar group' })).toBeNull();
+    await waitFor(() => expect(selectAcademicCalendarGroup).toHaveBeenCalledWith('ALL'));
+    expect(selectAcademicCalendarGroup).not.toHaveBeenCalledWith('__ALL_GROUPS__');
 
-    state.mockApp.loadingAcademicGroup = '__ALL_GROUPS__';
+    const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Select academic calendar group' });
+    expect(select.value).toBe('ALL');
+    expect([...select.options].map(option => option.textContent)).toEqual([
+      'General Semester',
+      'General Flexible',
+      'General Freshers',
+      'General LAW',
+    ]);
+
+    state.mockApp.loadingAcademicGroup = 'ALL';
     view.rerender(<CalendarScreen onReconnectVtop={vi.fn()} />);
-    expect(screen.getByText('Loading all academic calendar tracks…')).toBeDefined();
+    expect(screen.getByText('Loading General Semester…')).toBeDefined();
 
     state.mockApp.loadingAcademicGroup = null;
+    state.mockApp.academicCalendar = [entryGeneral];
     state.mockApp.academicCalendarByGroup = {
       ALL: [entryGeneral],
       ALL02: [entryFlexible],
@@ -1207,8 +1231,16 @@ describe('React authentication state',()=>{
     fireEvent.click(screen.getByRole('button', { name: /Inspect 2026-11-24/ }));
     const details = screen.getByRole('region', { name: 'Selected date' });
     expect(within(details).getByText('Regular Classes Begin')).toBeDefined();
-    expect(within(details).getByText('Flexible Course Review')).toBeDefined();
+    expect(within(details).queryByText('Flexible Course Review')).toBeNull();
     expect(within(details).getByText(/General Semester/)).toBeDefined();
+
+    fireEvent.change(select, { target: { value: 'ALL02' } });
+    expect(selectAcademicCalendarGroup).toHaveBeenCalledWith('ALL02');
+
+    state.mockApp.academicCalendarGroupId = 'ALL02';
+    view.rerender(<CalendarScreen onReconnectVtop={vi.fn()} />);
+    expect(within(details).getByText('Flexible Course Review')).toBeDefined();
+    expect(within(details).queryByText('Regular Classes Begin')).toBeNull();
     expect(within(details).getByText(/General Flexible/)).toBeDefined();
   });
 

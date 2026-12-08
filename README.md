@@ -1,16 +1,16 @@
 # CATlas
 
-Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs an independent React PWA + Express/Vercel API that connects directly to VTOP, LMS, and VITOL using user-authorized sessions—without forwarding credentials or cookies to third-party servers.
+Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs independent React PWA + Express/Vercel API that connects directly to VTOP, LMS, and VITOL using user-authorized sessions—without forwarding credentials or cookies to third-party servers.
 
 ## Features
 
 - **VTOP Exams & Seating**: Syncs CAT/FAT exam schedules, slots, venues, seat locations, and seat numbers, with timetable verification enforced before official imports.
 - **8-Track VTOP Academic Calendar**: Syncs VTOP academic calendar events across all 8 semester tracks (`ALL`, `ALL02`, `ALL03`, `ALL05`, `ALL06`, `ALL08`, `ALL11`, `WEI`) with Month, Week, and Agenda views.
-- **LMS & VITOL Assessments**: Imports Moodle assignments and VITOL quizzes using conservative course/faculty matching against the student's verified VTOP timetable.
+- **LMS & VITOL Assessments**: Imports Moodle assignments and VITOL quizzes using conservative course/faculty matching against student's verified VTOP timetable.
 - **Collaborative Classrooms & Personal Planner**: Moderated class rooms for shared deadlines alongside personal reminders and events.
-- **PWA Offline Shell & Push Notifications**: Vite-generated service worker (`sw.js`) caches the app shell for offline schedule access and supports Web Push alerts for schedule/seating changes.
+- **PWA Offline Shell & Push Notifications**: Vite-generated service worker (`sw.js`) caches app shell for offline schedule access and supports Web Push alerts for schedule/seating changes.
 
-*(Note: Microsoft Teams is retired and no longer an active source.)*
+*(Note: Microsoft Teams is retired and no longer active source.)*
 
 ## Directory Structure
 
@@ -78,7 +78,7 @@ npm run dev
 | `npm test` | Run Vitest unit and UI tests |
 | `npm run test:connectors` | Build server and run `connector-regression.mjs` + `api-regression.mjs` |
 | `npm run build` | Build frontend (`public/dist/`) and compile server (`dist/`) |
-| `npm run api:build` / `npm run api:start` | Compile and start the API server standalone (loads `.env` if present) |
+| `npm run api:build` / `npm run api:start` | Compile and start API server standalone (loads `.env` if present) |
 | `npm run db:import` | Inspect or migrate local repository JSON into PostgreSQL |
 
 ## Environment Variables
@@ -92,10 +92,10 @@ Copy `.env.example` to `.env` when configuring PostgreSQL or Web Push. Local dev
 | `CATALYST_SESSION_KEY` | Base64-encoded 32-byte key for encrypting persisted sessions |
 | `CRON_SECRET` | Secret authenticating Vercel's `/api/internal/daily-sync` cron route |
 | `CATALYST_ALLOW_DAILY_SYNC` | Set `true` to enable scheduled daily background sync |
-| `CATALYST_LOCAL_WORKER` | Set `true` to run the queue worker locally against PostgreSQL |
+| `CATALYST_LOCAL_WORKER` | Set `true` to run queue worker locally against PostgreSQL |
 | `CATALYST_PUSH_PUBLIC_KEY` / `CATALYST_PUSH_PRIVATE_KEY` | VAPID key pair for Web Push notifications |
 
 ## Deployment
 
-- **Vercel** (`vercel.json`): Serves static assets from `public/dist` and routes `/api/*` to `api/backend.ts`, with queue consumers on `api/sync-worker.ts` (`catalyst-sync`) and `api/exam-push-worker.ts` (`catalyst-exam-push`), plus a daily cron at `0 0 * * *` (`Asia/Kolkata`).
-- **Cloudflare Pages** (`infra/cloudflare-pages/_worker.js`): Reverse proxy that enforces HTTPS, blocks cross-origin `/api/*` requests, strips forwarded headers, and proxies traffic to the Vercel deployment.
+- **Vercel** (`vercel.json`): Serves static assets from `public/dist` and routes `/api/*` to `api/backend.ts`, with queue consumers on `api/sync-worker.ts` (`catalyst-sync`) and `api/exam-push-worker.ts` (`catalyst-exam-push`), plus daily cron at `0 0 * * *` (`Asia/Kolkata`).
+- **Cloudflare Pages** (`infra/cloudflare-pages/_worker.js`): Reverse proxy that enforces HTTPS, blocks cross-origin `/api/*` requests, strips forwarded headers, and proxies traffic to Vercel deployment.

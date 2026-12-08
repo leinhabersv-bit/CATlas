@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useState} from 'react';
 import noExamsImage from '../assets/no-exams-yay.webp';
 import {ArrowRight, CalendarDays, ClipboardList, GraduationCap, Clock, MapPin} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
@@ -24,13 +24,37 @@ function examCountdown(startsOn?: string): string | undefined {
   return `In ${days} days`;
 }
 
-function ExamGroups({upcoming,past,compact=false,onOpenVtop}:{upcoming:CanonicalEvent[];past:CanonicalEvent[];compact?:boolean;onOpenVtop?:()=>void}) {
+const PAST_CATEGORY_ORDER = ['CAT I', 'CAT II', 'CAT', 'FAT', 'Lab', 'Other'] as const;
+
+export function pastExamCategory(event: CanonicalEvent): string {
+  const title = event.title || '';
+  if (/\bcat\s*(?:-|–)?\s*(?:1|i)\b/i.test(title)) return 'CAT I';
+  if (/\bcat\s*(?:-|–)?\s*(?:2|ii)\b/i.test(title)) return 'CAT II';
+  if (event.kind === 'cat' || /\bcat\b/i.test(title)) return 'CAT';
+  if (event.kind === 'fat' || /\bfat\b/i.test(title)) return 'FAT';
+  if ((event.kind as string) === 'lab' || /\blab\b/i.test(title)) return 'Lab';
+  return 'Other';
+}
+
+function ExamGroups({upcoming,past,allPast,compact=false,onOpenVtop}:{upcoming:CanonicalEvent[];past:CanonicalEvent[];allPast:CanonicalEvent[];compact?:boolean;onOpenVtop?:()=>void}) {
   const {navigateTo,sourceReports,isOffline,syncJob}=useApp();
+  const [showAllPast,setShowAllPast]=useState(false);
+  const [pastCategory,setPastCategory]=useState('All');
   const vtop=sourceReports.vtop;
   const needsSignIn=vtop?.status==='auth_required' || vtop?.status==='unconfigured';
   const cards=(list:CanonicalEvent[])=>list.map(event=><ExamTicketCard key={event.id} event={event} density={compact ? 'dashboard' : undefined}>
     <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exam-detail',{eventId:event.id})}>Exam details and seating <ArrowRight size={15}/></button>
   </ExamTicketCard>);
+  const categoryCounts=new Map<string,number>();
+  for (const event of allPast) {
+    const category=pastExamCategory(event);
+    categoryCounts.set(category,(categoryCounts.get(category) ?? 0)+1);
+  }
+  const categoryOptions=PAST_CATEGORY_ORDER.filter(cat=>categoryCounts.has(cat));
+  const activeCategory=pastCategory==='All' || categoryCounts.has(pastCategory) ? pastCategory : 'All';
+  const displayedPast=showAllPast
+    ? allPast.filter(event=>activeCategory==='All' || pastExamCategory(event)===activeCategory)
+    : past;
   return <>
     <section aria-label="Upcoming exams" className="workspace-panel workspace-exam-panel">
       <div className="workspace-section-heading">
@@ -41,15 +65,27 @@ function ExamGroups({upcoming,past,compact=false,onOpenVtop}:{upcoming:Canonical
         : needsSignIn ? <div className="workspace-note flex flex-wrap items-center justify-between gap-2">
           <p>{isOffline ? 'Go online to check for new exams.' : 'Sign in to VTOP to check for new exams.'}</p>
           {!isOffline && onOpenVtop && !syncJob && <button type="button" className="workspace-text-link" onClick={onOpenVtop}>
-            {vtop?.status==='auth_required' ? 'Reconnect VTOP' : 'Connect VTOP'}
+            {vtop?.status==='auth_required' ? 'Enter CAPTCHA' : 'Connect VTOP'}
           </button>}
         </div> : <p className="workspace-note">{sourceReports.vtop?.lastErrorMessage ||
           (sourceReports.vtop?.status==='live_synced'?'No upcoming exams were returned.':'Sync VTOP to check for upcoming exams.')}</p>}
     </section>
-    {past.length>0 && <section aria-label="Recent past exams" className="workspace-panel">
-      <details open={!compact}>
-        <summary className="workspace-disclosure">Recent past exams <span>{past.length}</span></summary>
-        <div className="mt-4 space-y-3">{cards(past)}</div>
+    {(past.length>0 || allPast.length>0) && <section aria-label="Recent past exams" className="workspace-panel">
+      <details open={!compact || showAllPast}>
+        <summary className="workspace-disclosure">Recent past exams <span>{showAllPast ? allPast.length : past.length}</span></summary>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          {!showAllPast && <p className="text-xs text-[var(--ink-2)]">{past.length===0 ? 'No exams in the past month. Exams from the past month are shown by default.' : 'Exams from the past month are shown.'}</p>}
+          {allPast.length>0 && <button type="button" className="workspace-text-link" onClick={()=>setShowAllPast(v=>{if(v)setPastCategory('All');return !v;})}>
+            {showAllPast ? 'Show past month only' : `View all past exams by category (${allPast.length})`}
+          </button>}
+        </div>
+        {showAllPast && <div className="calendar-filters mt-3" role="group" aria-label="Filter past exams by category">
+          <button type="button" aria-pressed={activeCategory==='All'} onClick={()=>setPastCategory('All')}>All ({allPast.length})</button>
+          {categoryOptions.map(category=><button key={category} type="button" aria-pressed={activeCategory===category} onClick={()=>setPastCategory(category)}>
+            {category} ({categoryCounts.get(category)})
+          </button>)}
+        </div>}
+        {displayedPast.length>0 && <div className="mt-4 space-y-3">{cards(displayedPast)}</div>}
       </details>
     </section>}
   </>;
@@ -62,10 +98,12 @@ function useExamGroups() {
     const timing=getExamTiming(event);
     return timing==='past' || timing==='completed';
   };
+  const sortDesc=(a:CanonicalEvent,b:CanonicalEvent)=>(b.startsOn || '').localeCompare(a.startsOn || '');
   return {
     upcoming:exams.filter(event=>!isPast(event) && event.status!=='cancelled')
       .sort((a,b)=>`${a.startsOn} ${a.startsAt || ''}`.localeCompare(`${b.startsOn} ${b.startsAt || ''}`)),
-    past:exams.filter(event=>isRecentPastExam(event)).sort((a,b)=>(b.startsOn || '').localeCompare(a.startsOn || '')),
+    past:exams.filter(event=>isRecentPastExam(event)).sort(sortDesc),
+    allPast:exams.filter(isPast).sort(sortDesc),
   };
 }
 

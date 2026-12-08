@@ -343,10 +343,36 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(pastSection.querySelector('[data-event-id="future"]')).toBeNull();
     expect(screen.getByRole('heading',{name:'Upcoming exams',exact:true})).toBeDefined();
   });
-  it('hides exams older than 1 calendar month from Recent past exams while keeping exams within 1 month',()=>{
-    state.mockApp.events=[exam('recent-boundary','2026-10-21'),exam('stale-past','2026-10-20'),exam('future','2026-11-25')];
+  it('hides exams older than 1 calendar month by default and reveals all past exams with category filters on toggle',()=>{
+    state.mockApp.events=[
+      exam('recent-boundary','2026-10-21'),
+      {...exam('stale-past','2026-10-20'),kind:'fat',title:'Synthetic FAT'},
+      exam('future','2026-11-25'),
+    ];
     render(<DashboardScreen/>);
     const pastSection=screen.getByRole('region',{name:'Recent past exams'});
+    expect(within(pastSection).getByText('Exams from the past month are shown.')).toBeDefined();
+    expect(pastSection.querySelector('[data-event-id="recent-boundary"]')).not.toBeNull();
+    expect(pastSection.querySelector('[data-event-id="stale-past"]')).toBeNull();
+
+    fireEvent.click(within(pastSection).getByRole('button',{name:'View all past exams by category (2)'}));
+    expect(pastSection.querySelector('[data-event-id="recent-boundary"]')).not.toBeNull();
+    expect(pastSection.querySelector('[data-event-id="stale-past"]')).not.toBeNull();
+    const filterGroup=within(pastSection).getByRole('group',{name:'Filter past exams by category'});
+    const fatBtn=within(filterGroup).getByRole('button',{name:'FAT (1)'});
+    const cat1Btn=within(filterGroup).getByRole('button',{name:'CAT I (1)'});
+    expect(within(filterGroup).getByRole('button',{name:'All (2)'})).toBeDefined();
+
+    fireEvent.click(fatBtn);
+    expect(pastSection.querySelector('[data-event-id="stale-past"]')).not.toBeNull();
+    expect(pastSection.querySelector('[data-event-id="recent-boundary"]')).toBeNull();
+
+    fireEvent.click(cat1Btn);
+    expect(pastSection.querySelector('[data-event-id="recent-boundary"]')).not.toBeNull();
+    expect(pastSection.querySelector('[data-event-id="stale-past"]')).toBeNull();
+
+    fireEvent.click(within(pastSection).getByRole('button',{name:'Show past month only'}));
+    expect(within(pastSection).getByText('Exams from the past month are shown.')).toBeDefined();
     expect(pastSection.querySelector('[data-event-id="recent-boundary"]')).not.toBeNull();
     expect(pastSection.querySelector('[data-event-id="stale-past"]')).toBeNull();
   });
@@ -623,7 +649,7 @@ describe('React authentication state',()=>{
       await screen.findByRole('heading',{name:'Your academic dashboard',exact:true});
       expect(screen.getByText('Quick safety check')).toBeDefined();
       expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to continue. Your saved exams and coursework are still available.')).toBeDefined();
-      expect(screen.getByRole('button',{name:'Enter CAPTCHA',exact:true})).toBeDefined();
+      expect(screen.getAllByRole('button',{name:'Enter CAPTCHA',exact:true})).toHaveLength(2);
       expect(screen.getByRole('button',{name:'Sync',exact:true})).toBeDefined();
       expect(screen.queryByRole('button',{name:'Sign in with VTOP'})).toBeNull();
       expect(window.location.pathname).toBe('/dashboard');

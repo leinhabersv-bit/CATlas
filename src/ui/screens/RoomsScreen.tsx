@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import toothless from '../assets/toothless-classroom.webp';
+import classroomBuddy from '../assets/classroom-buddy.jpg';
 import {ArrowRight, Link2, Plus, Users} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {Modal} from '../components/Modal.js';
@@ -51,12 +51,12 @@ export function RoomsScreen() {
     </div>
     <section className="workspace-panel classroom-tips" aria-labelledby="classroom-tips-title">
       <div className="classroom-tips-portrait">
-        <img src={toothless} alt="Toothless looking curiously at you" width={512} height={512} decoding="async"/>
+        <img src={classroomBuddy} alt="Happy golden retriever smiling at you" className="object-cover" width={590} height={428} decoding="async"/>
       </div>
       <div className="classroom-tips-copy">
-        <p className="workspace-kicker">Your classroom guide</p>
-        <h2 id="classroom-tips-title">Toothless’s tips</h2>
-        <p className="classroom-tips-intro">Don't let deadlines sneak up on your squad.</p>
+        <p className="workspace-kicker">Your study buddy</p>
+        <h2 id="classroom-tips-title">Classroom tips</h2>
+        <p className="classroom-tips-intro">Fetch deadlines together so your squad never misses a due date.</p>
         <ol className="classroom-tips-steps">
           <li><strong>Create or join.</strong> Make a class group or use an invite link or code.</li>
           <li><strong>Invite your classmates.</strong> Open the group and tap Share invite.</li>

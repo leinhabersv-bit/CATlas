@@ -29,12 +29,12 @@ describe('CATlas branding assets',()=>{
 });
 
 describe('Classroom guide and workspace layout',()=>{
-  it('uses the supplied full-size classroom portrait instead of the old thumbnail',()=>{
+  it('uses the classroom buddy portrait instead of the old toothless assets',()=>{
     const s=read('src/ui/screens/RoomsScreen.tsx');
-    expect(s).toContain('toothless-classroom.webp');expect(s).toContain('width={512} height={512}');
-    expect(s).toContain('classroom-tips-copy');expect(s).not.toContain('toothless-tips.webp');
-    const b=readFileSync('src/ui/assets/toothless-classroom.webp');
-    expect(b.toString('ascii',0,4)).toBe('RIFF');expect(b.toString('ascii',8,12)).toBe('WEBP');
+    expect(s).toContain('classroom-buddy.jpg');expect(s).toContain('width={590} height={428}');
+    expect(s).toContain('classroom-tips-copy');expect(s).not.toContain('toothless-classroom.webp');expect(s).not.toContain('toothless-tips.webp');
+    const b=readFileSync('src/ui/assets/classroom-buddy.jpg');
+    expect(b.subarray(0,3)).toEqual(Buffer.from([0xff,0xd8,0xff]));
   });
   it('keeps classroom actions and shared workspace responsive',()=>{
     expect(read('src/ui/workspace.css')).toContain('.classroom-tips-portrait');

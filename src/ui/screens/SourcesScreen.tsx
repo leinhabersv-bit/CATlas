@@ -26,6 +26,17 @@ function retryHint(report?: import('../types.js').SourceStatusReport) {
   return at ? `Portal cooldown active — retry available at ${at}.` : undefined;
 }
 
+const INTERNAL_PORTAL_DIAGNOSTICS = /VTOP account discovery is required|Some course or calendar details|Using the current and next month|no confirmed VTOP semester match|could not be refreshed|VTOP timetable unavailable|Sync again to continue reading|Source not connected/i;
+
+function renderPortalNote(label: string, report?: import('../types.js').SourceStatusReport) {
+  if (report?.status === 'auth_required') {
+    return <p role="status" className="workspace-note">We do this for your safety — just enter the CAPTCHA to refresh.</p>;
+  }
+  const msg = report?.lastErrorMessage;
+  if (!msg || INTERNAL_PORTAL_DIAGNOSTICS.test(msg)) return null;
+  return <p role="alert" className="workspace-note text-[var(--warn)]">{label}: {msg}</p>;
+}
+
 function sourceLabel(report?: import('../types.js').SourceStatusReport) {
   if (report?.status === 'auth_required') return 'Safety check';
   if (report?.lastErrorCode === 'SESSION_UNVERIFIED') return 'Session unverified';
@@ -302,8 +313,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           </div>
         </div>
 
-        {sourceReports.lms?.status==='live_synced' && sourceReports.lms.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in LMS.</p>}
-        {sourceReports.lms?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">LMS: {sourceReports.lms.lastErrorMessage}</p>}
+        {renderPortalNote('LMS', sourceReports.lms)}
         {retryHint(sourceReports.lms) && <p role="status" className="workspace-note">{retryHint(sourceReports.lms)}</p>}
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -358,8 +368,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           </div>
         </div>
 
-        {sourceReports.vitol?.status==='live_synced' && sourceReports.vitol.courseAvailability==='empty' && <p className="workspace-note">No courses are currently enrolled in VITOL.</p>}
-        {sourceReports.vitol?.lastErrorMessage && <p role="alert" className="workspace-note text-[var(--warn)]">VITOL: {sourceReports.vitol.lastErrorMessage}</p>}
+        {renderPortalNote('VITOL', sourceReports.vitol)}
         {retryHint(sourceReports.vitol) && <p role="status" className="workspace-note">{retryHint(sourceReports.vitol)}</p>}
 
         <div className="flex flex-wrap items-center gap-2 pt-2">

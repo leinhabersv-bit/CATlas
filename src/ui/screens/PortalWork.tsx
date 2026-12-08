@@ -11,7 +11,13 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
   const title=isLms?'LMS assignments':'VITOL quizzes';
   const report=sourceReports[source];
   const vtopStatus=sourceReports.vtop?.status;
-  const statusMessage=report?.lastErrorMessage || ((!report?.isConfigured && (vtopStatus==='auth_required' || vtopStatus==='unconfigured')) ? 'We do this for your safety — just enter the CAPTCHA to refresh. Previously retrieved work is retained.' : undefined);
+  const statusMessage =
+    report?.status === 'auth_required' ||
+    (!report?.isConfigured && (vtopStatus === 'auth_required' || vtopStatus === 'unconfigured'))
+      ? 'We do this for your safety — just enter the CAPTCHA to refresh.'
+      : report?.lastErrorCode === 'RATE_LIMITED'
+        ? 'Please wait a moment and try syncing again.'
+        : undefined;
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)
     .sort((a,b)=>{

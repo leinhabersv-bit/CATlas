@@ -809,7 +809,22 @@ describe('React authentication state',()=>{
   it('shows reassuring CAPTCHA message in PortalWork when VTOP requires auth', () => {
     state.mockApp.sourceReports = { vtop: { status: 'auth_required' }, lms: { isConfigured: false } };
     render(<PortalWork source="lms" />);
-    expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to refresh. Previously retrieved work is retained.')).toBeDefined();
+    expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to refresh.')).toBeDefined();
+  });
+
+  it('hides diagnostic lastErrorMessage strings in PortalWork and falls back to clean empty copy', () => {
+    state.mockApp.events = [];
+    state.mockApp.sourceReports = {
+      vtop: { status: 'live_synced' },
+      lms: { status: 'degraded', isConfigured: true, lastErrorMessage: 'Some course or calendar details could not be verified.' },
+      vitol: { status: 'degraded', isConfigured: true, lastErrorMessage: 'VTOP account discovery is required. Source not connected' },
+    };
+    const view = render(<PortalWork source="lms" />);
+    expect(screen.queryByText(/Some course or calendar details/)).toBeNull();
+    expect(screen.getByText('There are no assignments yet.')).toBeDefined();
+    view.rerender(<PortalWork source="vitol" />);
+    expect(screen.queryByText(/VTOP account discovery is required/)).toBeNull();
+    expect(screen.getByText('There are no quizzes yet.')).toBeDefined();
   });
 
   it('shows concise sync toast on async syncJob completion with verified_empty and partial results', async () => {

@@ -175,7 +175,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       const activity=this.id==='lms'?'assign':'quiz';
       const budget=Math.min(options.deadlineAt ?? Infinity,Date.now()+95_000);
       const timeout=()=>Math.max(1,Math.min(options.timeoutMs??8000,8000,budget-Date.now()));
-      let partial=false, fallback=false, unmatched=0, detailFailures=0;
+      let partial=false, fallback=false, unmatched=0;
       const checkBudget=()=>{if(Date.now()>=budget)throw new MoodleError('NETWORK_TIMEOUT','Source synchronization exceeded its time budget.');};
       checkBudget();
       let nextCalendarPage=this.calendarContinuation;
@@ -232,13 +232,13 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       const moduleMatches = new Map<string, NonNullable<typeof timetable>['registrations'][number]>();
       for(const candidate of candidates.slice(0,60)) {
         if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
-        if(Date.now()>=budget){partial=true;detailFailures++;if(!fallback)enriched.push(candidate);continue;}
+        if(Date.now()>=budget){partial=true;if(!fallback)enriched.push(candidate);continue;}
         const url=candidate.submissionUrl && officialActivityUrl(candidate.submissionUrl,this.host,activity);
         if(!url){if(!fallback)enriched.push(candidate);partial=true;continue;}
         try {
           const details=await client.activity(session,url,activity,timeout());
           if (candidate.classId && candidate.classId!==`COURSE-${details.courseId}`) {
-            partial=true;detailFailures++;
+            partial=true;
             if (!fallback) enriched.push(candidate);
             continue;
           }
@@ -246,7 +246,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           const moduleId = new URL(url).searchParams.get('id')!;
           const item={...candidate,source:this.id,sourceEventId:`${this.id}:${this.host}:activity:${activity}:${moduleId}`,courseCode,courseName:details.courseName,classId:`COURSE-${details.courseId}`,submissionUrl:candidate.submissionUrl,isCompleted:details.isCompleted,
             ...(this.id==='lms'?{assignmentName:details.title,deadline:details.deadline??candidate.deadline}:{quizTitle:details.title,opensAt:details.opensAt??candidate.opensAt,dueDate:details.deadline??candidate.dueDate})};
-          if(this.id==='lms'?!item.deadline:!item.opensAt&&!item.dueDate){partial=true;detailFailures++;continue;}
+          if(this.id==='lms'?!item.deadline:!item.opensAt&&!item.dueDate){partial=true;continue;}
           enriched.push(item);
           const enrolledCourse = relevant.find(course=>course.id===details.courseId);
           if (enrolledCourse && !matched.has(details.courseId)) {
@@ -264,11 +264,10 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           if (error instanceof MoodleError && error.code === 'RATE_LIMITED') {
             partial=true;
             this.retryAfterAt=error.retryAfterAt;
-            detailFailures += candidates.length - enriched.length;
             if (!fallback) enriched.push(...candidates.slice(candidates.indexOf(candidate)));
             break;
           }
-          partial=true;detailFailures++;
+          partial=true;
           if(!fallback)enriched.push(candidate);
         }
       }
@@ -290,7 +289,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       this.syncedSemester=timetable?.semesterId ?? this.syncedSemester;
       for(const event of normalizedEvents)if(event.semesterVerification==='verified')this.verifiedAssignmentIds.add(event.sourceEventId);
       if(!partial){this.lastSuccessfulSyncAt=new Date().toISOString();this.retryAfterAt=undefined;}
-      this.lastErrorMessage=partial?[fallback?'Using the current and next month of the portal calendar.':'',unmatched?`${unmatched} personal assessments have no confirmed VTOP semester match.`:'',detailFailures?`${detailFailures} assessment details could not be refreshed.`:'',!timetable?'VTOP timetable unavailable; semester not confirmed.':'',nextCalendarPage?'Sync again to continue reading the calendar.':'',!fallback&&!unmatched&&!detailFailures&&timetable&&!nextCalendarPage?'Some course or calendar details could not be verified.':''].filter(Boolean).join(' '):undefined;
+      this.lastErrorMessage=undefined;
       this.lastErrorCode=unmatched ? 'SEMESTER_UNVERIFIED' : undefined;
       this.status=partial?'degraded':'live_synced';this.itemsDetected=normalizedEvents.length;
       return {source:this.id,success:true,items,normalizedEvents,isPartial:partial,sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};

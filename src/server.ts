@@ -869,7 +869,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       const known = error instanceof MoodleError || error instanceof PortalCredentialError;
       const code = (known ? error.code : 'PARSER_ERROR') as ConnectorErrorCode;
       const message = known ? error.message : 'University connection could not be verified.';
-      if (key !== 'vtop') connectors[key].recordFailure(code,dependency ? 'VTOP account discovery is required. ' + message : message, known ? error.retryAfterAt : undefined);
+      if (key !== 'vtop') connectors[key].recordFailure(code,dependency ? 'We do this for your safety — just enter the CAPTCHA to refresh.' : message, known ? error.retryAfterAt : undefined);
       results[key] = failedSource(code,new Date().toISOString(),dependency);
       failures[key] = code;
     }

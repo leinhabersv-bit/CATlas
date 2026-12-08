@@ -4,7 +4,7 @@ import {ArrowRight, CalendarDays, ClipboardList, GraduationCap, Clock, MapPin} f
 import {useApp} from '../context/AppContext.js';
 import {ExamTicketCard} from '../components/ExamTicketCard.js';
 import {PortalWork} from './PortalWork.js';
-import {getExamTiming,isVisibleOfficialExam} from '../../domain/examVisibility.js';
+import {getExamTiming,isRecentPastExam,isVisibleOfficialExam} from '../../domain/examVisibility.js';
 import {parseValidDate,safeFormatDate} from '../format.js';
 import type {CanonicalEvent} from '../types.js';
 
@@ -65,7 +65,7 @@ function useExamGroups() {
   return {
     upcoming:exams.filter(event=>!isPast(event) && event.status!=='cancelled')
       .sort((a,b)=>`${a.startsOn} ${a.startsAt || ''}`.localeCompare(`${b.startsOn} ${b.startsAt || ''}`)),
-    past:exams.filter(isPast).sort((a,b)=>(b.startsOn || '').localeCompare(a.startsOn || '')),
+    past:exams.filter(event=>isRecentPastExam(event)).sort((a,b)=>(b.startsOn || '').localeCompare(a.startsOn || '')),
   };
 }
 

@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {isVisibleOfficialExam,getExamTiming,publishedExamSession} from '../src/domain/examVisibility.js';
+import {isVisibleOfficialExam,isRecentPastExam,getExamTiming,publishedExamSession} from '../src/domain/examVisibility.js';
 const official=(startsOn?:string)=>({origin:'vtop' as const,startsOn});
 describe('Official examination visibility',()=>{
   const now=new Date('2026-11-20T18:30:00Z'); // November 21 in India
@@ -33,5 +33,15 @@ describe('Official examination visibility',()=>{
     expect(publishedExamSession('FN')).toBe('Forenoon (FN)');
     expect(publishedExamSession('AN')).toBe('Afternoon (AN)');
     expect(publishedExamSession()).toBe('Not published');
+  });
+  it('filters recent past exams to 1 calendar month back with safe month-end and year rollover handling',()=>{
+    expect(isRecentPastExam(official('2026-10-21'),now)).toBe(true);
+    expect(isRecentPastExam(official('2026-10-20'),now)).toBe(false);
+    expect(isRecentPastExam(official('2027-02-28'),new Date('2027-03-31T05:00:00Z'))).toBe(true);
+    expect(isRecentPastExam(official('2027-02-27'),new Date('2027-03-31T05:00:00Z'))).toBe(false);
+    expect(isRecentPastExam(official('2025-12-15'),new Date('2026-01-15T05:00:00Z'))).toBe(true);
+    expect(isRecentPastExam(official('2026-11-22'),now)).toBe(false);
+    expect(isRecentPastExam({origin:'vtop',startsOn:'2026-11-21',startsAt:'09:30',endsAt:'12:30'},new Date('2026-11-21T05:00:00Z'))).toBe(false);
+    expect(isRecentPastExam({origin:'vtop',startsOn:'2026-11-21',startsAt:'09:30',endsAt:'12:30'},new Date('2026-11-21T07:00:00Z'))).toBe(true);
   });
 });

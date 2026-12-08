@@ -343,6 +343,13 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(pastSection.querySelector('[data-event-id="future"]')).toBeNull();
     expect(screen.getByRole('heading',{name:'Upcoming exams',exact:true})).toBeDefined();
   });
+  it('hides exams older than 1 calendar month from Recent past exams while keeping exams within 1 month',()=>{
+    state.mockApp.events=[exam('recent-boundary','2026-10-21'),exam('stale-past','2026-10-20'),exam('future','2026-11-25')];
+    render(<DashboardScreen/>);
+    const pastSection=screen.getByRole('region',{name:'Recent past exams'});
+    expect(pastSection.querySelector('[data-event-id="recent-boundary"]')).not.toBeNull();
+    expect(pastSection.querySelector('[data-event-id="stale-past"]')).toBeNull();
+  });
   it('displays forenoon from the published session instead of a hardcoded afternoon value',()=>{
     render(<ExamTicketCard event={{...exam('fn','2026-12-12'),startsAt:'09:30',endsAt:'12:30',examSession:'FN'}}/>);
     expect(screen.getByText('Forenoon (FN)')).toBeDefined();

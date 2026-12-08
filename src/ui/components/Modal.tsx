@@ -29,10 +29,9 @@ export const Modal: React.FC<ModalProps> = ({
 }) => {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const backdropDownRef = useRef(false);
   const close = useRef(onClose);
-  useEffect(() => {
-    close.current = () => { if (!closeDisabled) onClose(); };
-  }, [onClose, closeDisabled]);
+  close.current = () => { if (!closeDisabled) onClose(); };
 
   useEffect(() => {
     const element = panel.current;
@@ -85,8 +84,13 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div 
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150 ${mobileSheet ? 'workspace-sheet-backdrop' : ''}`}
-      onClick={()=>close.current()}
+      className={`catlas-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm ${mobileSheet ? 'workspace-sheet-backdrop' : ''}`}
+      onMouseDown={(e) => { backdropDownRef.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        const startedOnBackdrop = backdropDownRef.current;
+        backdropDownRef.current = false;
+        if (startedOnBackdrop && e.target === e.currentTarget) close.current();
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
@@ -96,7 +100,7 @@ export const Modal: React.FC<ModalProps> = ({
       <div 
         ref={panel}
         tabIndex={-1}
-        className={`workspace-dialog-panel relative w-full ${maxWidths[maxWidth]} bg-[var(--card-bg)] border border-[var(--border)] rounded-xl shadow-2xl p-5 transition-all text-[var(--text)] ${className}`}
+        className={`catlas-modal-panel workspace-dialog-panel relative w-full ${maxWidths[maxWidth]} bg-[var(--card-bg)] border border-[var(--border)] rounded-xl shadow-2xl p-5 transition-all text-[var(--text)] ${className}`}
         onClick={(e) => e.stopPropagation()}
       >
         {title && (

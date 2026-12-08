@@ -84,8 +84,8 @@ export function calendarLinkDates(html: string, host: string, activity: 'assign'
 const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 export function publishedDate(text: string): string | undefined {
   const value=text.replace(/\s+/g,' ').trim();
-  const dmy=/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*,?\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM|a\.m\.|p\.m\.))?/i.exec(value);
-  const mdy=!dmy ? /([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\s*,?\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM|a\.m\.|p\.m\.))?/i.exec(value) : null;
+  const dmy=/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*,?\s+(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM|a\.m\.|p\.m\.))?/i.exec(value);
+  const mdy=!dmy ? /([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\s*,?\s+(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM|a\.m\.|p\.m\.))?/i.exec(value) : null;
   const m=dmy || mdy;
   if(!m) return undefined;
   const monthToken=dmy ? m[2]! : m[1]!;
@@ -153,12 +153,15 @@ export function assessmentDetails(html:string,host:string,activity:'assign'|'qui
   }
   if (!deadline || !opensAt) {
     for (const block of doc.querySelectorAll('.quizinfo')) {
+      for (const el of block.querySelectorAll('p, div, li, br')) {
+        el.parentNode?.insertBefore(doc.createTextNode(' '), el);
+      }
       const text = block.textContent || '';
       const labels = [...text.matchAll(/\b(opens?|opened|available\s+until|closes?|closed|due)\b(?:\s+on)?\s*:?/gi)];
       for (const [index, label] of labels.entries()) {
         const value = publishedDate(text.slice(label.index + label[0].length, labels[index + 1]?.index));
         if (!value) continue;
-        if (/^(?:open|available)/i.test(label[1]!)) {
+        if (/^open/i.test(label[1]!)) {
           if (!opensAt) opensAt = value;
         } else if (!deadline) {
           deadline = value;

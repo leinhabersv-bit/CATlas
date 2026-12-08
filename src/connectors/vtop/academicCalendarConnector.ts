@@ -168,8 +168,14 @@ export function parseAcademicCalendarHtml(
 
   try {
     const doc = new window.DOMParser().parseFromString(html, 'text/html');
-    const heading = doc.querySelector('h4')?.textContent?.trim() || '';
-    const monthInfo = parseMonthYear(heading, fallbackCalDate);
+    let monthInfo: { year: number; monthIndex: number } | undefined;
+    for (const el of doc.querySelectorAll('h1,h2,h3,h4,h5')) {
+      monthInfo = parseMonthYear(el.textContent?.trim() || '');
+      if (monthInfo) break;
+    }
+    if (!monthInfo) {
+      monthInfo = parseMonthYear('', fallbackCalDate);
+    }
     if (!monthInfo) return [];
 
     const { year, monthIndex } = monthInfo;
@@ -310,6 +316,8 @@ export class VtopAcademicCalendarConnector {
     const classGroupId = resolveCalendarClassGroup(options.semesterId, options.classGroupId, options.availableGroups);
     const all = new Map<string, AcademicCalendarEntry>();
     const perReqTimeout = options.timeoutMs ?? 8000;
+    let succeededMonths = 0;
+    let lastError: unknown;
 
     for (const calDate of months) {
       if (options.deadlineAt !== undefined && Date.now() >= options.deadlineAt - 1500) {
@@ -329,16 +337,22 @@ export class VtopAcademicCalendarConnector {
 
       try {
         const html = await post('/vtop/processViewCalendar', body, remaining);
+        succeededMonths++;
         for (const entry of parseAcademicCalendarHtml(html, options.semesterId, calDate, classGroupId)) {
           all.set(entry.id, entry);
         }
       } catch (err) {
+        lastError = err;
         const code = (err as { code?: string } | null)?.code;
         if (code === 'AUTH_EXPIRED' || code === 'RATE_LIMITED' || code === 'ACCESS_DENIED') {
           break;
         }
         // One missing/unpublished month must not erase other verified months or fail exam sync.
       }
+    }
+
+    if (succeededMonths === 0 && lastError) {
+      throw lastError;
     }
 
     return [...all.values()].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));

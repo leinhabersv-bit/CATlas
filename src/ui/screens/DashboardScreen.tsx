@@ -42,8 +42,8 @@ function ExamGroups({upcoming,past,allPast,compact=false,onOpenVtop}:{upcoming:C
   const [pastCategory,setPastCategory]=useState('All');
   const vtop=sourceReports.vtop;
   const needsSignIn=vtop?.status==='auth_required' || vtop?.status==='unconfigured';
-  const cards=(list:CanonicalEvent[])=>list.map(event=><ExamTicketCard key={event.id} event={event} density={compact ? 'dashboard' : undefined}>
-    <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exam-detail',{eventId:event.id})}>Exam details and seating <ArrowRight size={15}/></button>
+  const cards=(list:CanonicalEvent[])=>list.map((event,index)=><ExamTicketCard key={event.id} event={event} index={Math.min(index, 7)} density={compact ? 'dashboard' : undefined}>
+    <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exam-detail',{eventId:event.id})}>Exam details and seating <ArrowRight size={15} aria-hidden="true"/></button>
   </ExamTicketCard>);
   const categoryCounts=new Map<string,number>();
   for (const event of allPast) {
@@ -59,7 +59,7 @@ function ExamGroups({upcoming,past,allPast,compact=false,onOpenVtop}:{upcoming:C
     <section aria-label="Upcoming exams" className="workspace-panel workspace-exam-panel">
       <div className="workspace-section-heading">
         <div><p className="workspace-kicker">VTOP</p><h2>Upcoming exams</h2></div>
-        {compact && <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exams')}>All exams <ArrowRight size={15}/></button>}
+        {compact && <button type="button" className="workspace-text-link" onClick={()=>navigateTo('exams')}>All exams <ArrowRight size={15} aria-hidden="true"/></button>}
       </div>
       {upcoming.length ? <div className="space-y-3">{cards(compact?upcoming.slice(0,2):upcoming)}</div>
         : needsSignIn ? <div className="workspace-note flex flex-wrap items-center justify-between gap-2">
@@ -138,7 +138,7 @@ export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
   return <div className="workspace-dashboard catlas-home">
     <div className="catlas-page-heading"><div><p className="catlas-date">{dateLabel}</p><h1>Your academic dashboard</h1><p>{currentUser?.studentId || 'VIT Chennai'}{semester?.label ? ` · ${semester.label}` : ''}</p></div><button type="button" className="catlas-outline" onClick={()=>navigateTo('calendar')}><CalendarDays size={17} aria-hidden="true"/> Calendar <ArrowRight size={15} aria-hidden="true"/></button></div>
     <div className="workspace-shortcuts">
-      {shortcuts.map(({label,count,page,Icon,tone})=><button key={page} type="button" onClick={()=>navigateTo(page)} className={`workspace-shortcut ${tone}`}><span className={`workspace-icon ${tone}`}><Icon size={19} aria-hidden="true"/></span><span><strong>{countLabel(page,count)}</strong><span>{label}</span></span><ArrowRight size={16}/></button>)}
+      {shortcuts.map(({label,count,page,Icon,tone})=><button key={page} type="button" onClick={()=>navigateTo(page)} className={`workspace-shortcut ${tone}`}><span className={`workspace-icon ${tone}`}><Icon size={19} aria-hidden="true"/></span><span><strong>{countLabel(page,count)}</strong><span>{label}</span></span><ArrowRight size={16} aria-hidden="true"/></button>)}
     </div>
     <div className="catlas-home-grid">
       <section className="catlas-next"><div className="catlas-next-top"><span><CalendarDays size={18} aria-hidden="true"/> NEXT EXAM</span><span className="catlas-next-badges">{nextExam && examCountdown(nextExam.startsOn) && <span className="catlas-countdown-pill">{examCountdown(nextExam.startsOn)}</span>}<span>VTOP</span></span></div>

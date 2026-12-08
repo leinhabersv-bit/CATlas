@@ -43,10 +43,10 @@ try {
   const exams=await req('/api/v1/exams?studentId=STUDENT_B',cookie);const body=await exams.json();assert.equal(exams.headers.get('cache-control'),'no-store');assert.equal(body.count,1);assert.equal(body.events[0].ownerUserId,'STUDENT_A');
   assert.equal((await req('/api/v1/sync',cookie,{...post({source:'lms'}),headers:{'Content-Type':'application/json',Origin:'https://foreign.example'}})).status,403);
   // Exam menu failure still allows verified timetable; failed timetable refresh preserves the previous verified snapshot.
-  replies.push({body:menu},{status:503},{body:tt});
+  replies.push({body:menu},{status:503},{status:503},{body:tt});
   const connector=new VtopConnector();connector.setSession({source:'vtop',cookies:'JSESSIONID=fictional',csrfToken:'fictional',authorizedId:'fictional',createdAt:new Date().toISOString()});
   const failed=await connector.sync({studentId:'TEST'});assert.equal(failed.success,false);assert.equal(connector.getVerifiedTimetable()?.semesterId,semester);
-  replies.push({status:503});await connector.sync({studentId:'TEST'});assert.equal(connector.getVerifiedTimetable()?.semesterId,semester);
+  replies.push({status:503},{status:503});await connector.sync({studentId:'TEST'});assert.equal(connector.getVerifiedTimetable()?.semesterId,semester);
   // Use mock Moodle session and calendar transport; production connector and route remain real.
   const session=[...appSessions.values()].find(s=>s.user.studentId==='STUDENT_A');
   for(const source of ['lms','vitol'])session.connectors[source].setSession({source,cookies:'MoodleSession=fictional',csrfToken:'fictional',authorizedId:'42',createdAt:new Date().toISOString()});

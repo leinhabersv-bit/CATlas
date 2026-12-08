@@ -323,6 +323,7 @@ export class SharedStorage {
   }
 
   async retryExamPush(id:string) {
+    await this.ready();
     await this.pool.query('DELETE FROM catalyst_exam_push_sent WHERE id=$1',[id]);
   }
 
@@ -487,7 +488,9 @@ export function sharedStorage() {
     // Keep pg's existing certificate and hostname checks if its alias behavior changes.
     connection.searchParams.set('sslmode','verify-full');
   }
-  storage = new SharedStorage(new pg.Pool({connectionString:connection.href, max:4, connectionTimeoutMillis:5000,
-    statement_timeout:8000, idleTimeoutMillis:10000}), Buffer.from(secret,'base64'));
+  const pool = new pg.Pool({connectionString:connection.href, max:4, connectionTimeoutMillis:5000,
+    statement_timeout:8000, idleTimeoutMillis:10000});
+  pool.on('error', () => {});
+  storage = new SharedStorage(pool, Buffer.from(secret,'base64'));
   return storage;
 }

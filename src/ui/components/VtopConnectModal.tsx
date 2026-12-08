@@ -293,6 +293,12 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 <a className="workspace-text-link text-xs shrink-0" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
+                {isPreparingSignIn && !captchaImage && (
+                  <>
+                    <span className="sr-only" role="status">Loading CAPTCHA…</span>
+                    <div className="h-14 w-48 rounded-lg catlas-skeleton" aria-hidden="true" />
+                  </>
+                )}
                 {captchaImage && <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full rounded border border-[var(--border)] bg-white" />}
                 <Button type="button" size="sm" variant="outline" className="shrink-0" isLoading={isPreparingSignIn} disabled={isPreparingSignIn || isSyncing} onClick={()=>void prepareSignIn()}>
                   Refresh CAPTCHA

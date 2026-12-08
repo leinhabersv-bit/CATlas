@@ -339,4 +339,48 @@ describe('VTOP Academic Calendar Connector', () => {
     expect(mergeCalendarGroups([{ id: 'all', label: 'ALL' }])).toEqual(DEFAULT_CALENDAR_GROUPS);
     expect(mergeCalendarGroups([{ id: 'ALL02', label: 'General Flexible (Updated)' }]).find(g => g.id === 'ALL02')?.label).toBe('General Flexible (Updated)');
   });
+
+  it('scans headings h1..h5 for month/year, throws when all months fail, and preserves cached calendar on error', async () => {
+    const html = `
+      <h4>Academic Calendar</h4>
+      <h3>DECEMBER 2026</h3>
+      <table class="calendar-table">
+        <tr><td><span>2</span><span>Instructional Day</span></td></tr>
+      </table>
+    `;
+    const parsed = parseAcademicCalendarHtml(html, 'CH20262705');
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.date).toBe('2026-12-02');
+
+    const calConnector = new VtopAcademicCalendarConnector();
+    await expect(
+      calConnector.fetchSemesterCalendar(async () => {
+        throw Object.assign(new Error('Upstream 500'), { code: 'UPSTREAM_5XX' });
+      }, {
+        semesterId: 'CH20262705',
+        authorizedId: '24BCE1234',
+        csrfToken: 'csrf-token',
+      })
+    ).rejects.toThrow('Upstream 500');
+
+    const vtop = new VtopConnector();
+    vtop.setSession({
+      source: 'vtop',
+      cookies: 'JSESSIONID=test-session',
+      authorizedId: '24BCE1234',
+      csrfToken: 'csrf-123',
+      createdAt: new Date().toISOString(),
+    }, false, true);
+    const seedState = vtop.exportState();
+    vtop.restoreState({
+      ...seedState,
+      academicCalendar: parsed,
+      academicCalendarGroups: DEFAULT_CALENDAR_GROUPS,
+      academicCalendarByGroup: { ALL: parsed },
+      report: { ...seedState.report, semesterId: 'CH20262705' },
+    });
+    vi.spyOn((vtop as any).calendarConnector, 'fetchSemesterCalendar').mockRejectedValueOnce(new Error('Calendar outage'));
+    await expect(vtop.syncAcademicCalendar(vtop.getSession()!, 8000, 'ALL')).rejects.toThrow('Calendar outage');
+    expect(vtop.getAcademicCalendarByGroup().ALL).toHaveLength(1);
+  });
 });

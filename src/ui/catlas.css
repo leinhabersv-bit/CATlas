@@ -32,9 +32,53 @@ html.dark {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes catlas-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes catlas-modal-in {
+  from { opacity: 0; transform: translateY(10px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes catlas-sheet-slide-up {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes catlas-cal-swap {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes catlas-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
 .catlas-screen-enter {
   animation: catlas-screen-in .24s var(--ease-spring) both;
   min-width: 0;
+}
+.catlas-modal-backdrop {
+  animation: catlas-backdrop-in 160ms ease-out both;
+}
+.catlas-modal-panel {
+  animation: catlas-modal-in 220ms var(--ease-spring) both;
+}
+@media (max-width: 600px) {
+  .workspace-sheet-backdrop > .catlas-modal-panel {
+    animation: catlas-sheet-slide-up 240ms var(--ease-spring) both;
+  }
+}
+.catlas-cal-swap {
+  animation: catlas-cal-swap 180ms var(--ease-spring) both;
+}
+.catlas-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    color-mix(in srgb, var(--line) 65%, var(--surface-2)) 50%,
+    var(--surface-2) 100%
+  );
+  background-size: 200% 100%;
+  animation: catlas-shimmer 1.4s ease-in-out infinite;
 }
 
 .workspace {
@@ -164,6 +208,7 @@ html.dark {
 .workspace-primary-button:active:not(:disabled),
 .workspace-sync-button:active:not(:disabled),
 .workspace-connect-button:active:not(:disabled),
+.workspace-sign-in button[type=submit]:active:not(:disabled),
 .classroom-primary:active:not(:disabled) {
   transform: translateY(0) scale(.985);
 }
@@ -542,9 +587,12 @@ html.dark {
   box-shadow: var(--shadow-sm);
   transition: border-color .18s ease, transform .18s var(--ease-spring), box-shadow .18s ease;
 }
-.workspace .event-card:hover {
+.workspace .event-card:not(.is-past):hover {
   border-color: color-mix(in srgb, var(--brand) 48%, var(--line));
   box-shadow: var(--shadow-hover);
+}
+.workspace .event-card[role="button"]:hover {
+  transform: translateY(-2px);
 }
 .workspace .event-card .stub { border-right: 2px dashed var(--line); }
 .workspace .event-card .bars { height: 14px; margin-top: 8px; opacity: 0.28; }
@@ -813,6 +861,19 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
 }
+.workspace-shortcut > svg,
+.classroom-group-link > svg:last-child,
+.sync-option-arrow {
+  transition: transform .16s var(--ease-spring);
+}
+.workspace-shortcut:hover > svg,
+.classroom-group-link:hover > svg:last-child,
+.sync-option:hover:not(:disabled) .sync-option-arrow {
+  transform: translateX(3px);
+}
+.calendar-day:active, .calendar-filters button:active, .calendar-view-switch button:active {
+  transform: scale(.97);
+}
 
 /* Sync breakdown details inside Sync modal */
 .sync-status-details {
@@ -1049,5 +1110,9 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
     scroll-behavior: auto !important;
     animation-duration: .01ms !important;
     transition-duration: .01ms !important;
+  }
+  .catlas-skeleton {
+    animation: none !important;
+    background: var(--surface-2);
   }
 }

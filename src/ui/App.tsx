@@ -153,7 +153,13 @@ export function App() {
         <Button className="justify-self-start" onClick={connectAccount}>Sign in with VTOP</Button>
       </>}
     </section>;
-    if (isLanding && isLoading && !showLogin) return <section className="workspace-panel" role="status">Loading CATlas…</section>;
+    if (isLanding && isLoading && !showLogin) return (
+      <section className="workspace-panel" role="status" aria-busy="true">
+        <span className="sr-only">Loading CATlas…</span>
+        <div className="catlas-skeleton h-6 w-40 rounded-lg" aria-hidden="true" />
+        <div className="catlas-skeleton h-24 w-full rounded-xl" aria-hidden="true" />
+      </section>
+    );
     if (isLanding) return <LandingScreen onOpenLogin={connectAccount} installButton={installButton}/>;
     switch (page) {
       case 'exams': return <ExamsScreen onOpenVtop={openLogin}/>;
@@ -185,9 +191,27 @@ export function App() {
   </a>;
 
   // If intro is skipped or reduced motion is active before the initial workspace request settles,
-  // hold on a minimal dark canvas instead of flashing the workspace shell.
+  // hold on a minimal theme-aware shell instead of flashing the workspace shell.
   if (!showIntro && !startupComplete && isLoading && page!=='not-found' && !isHelp) {
-    return <div aria-label="Loading CATlas" role="status" style={{position:'fixed',inset:0,background:'#05061a'}}/>;
+    return (
+      <div
+        aria-label="Loading CATlas"
+        role="status"
+        style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'var(--bg)',
+          display: 'grid',
+          placeItems: 'center',
+          padding: '24px',
+        }}
+      >
+        <div style={{ display: 'grid', justifyItems: 'center', gap: '14px', width: 'min(220px, 100%)' }}>
+          <img src="/icons/catlas-atlas-192.png" width="44" height="44" alt="" style={{ borderRadius: '12px' }} />
+          <div className="catlas-skeleton" style={{ width: '100%', height: '8px', borderRadius: '999px' }} aria-hidden="true" />
+        </div>
+      </div>
+    );
   }
   return <div className="workspace" data-tutorial={activeTutorial?.id}>
     <a href="#main-content" className="workspace-skip-link">Skip to content</a>

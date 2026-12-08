@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import https from 'node:https';
 import {EventEmitter} from 'node:events';
 import {readFileSync} from 'node:fs';
-import {authenticateVtop, initVtopSession, sessionMap, makeHttpsRequest, mergeCookies} from '../src/connectors/vtop/vtopAuth.js';
+import {authenticateVtop, initVtopSession, sessionMap, makeHttpsRequest, mergeCookies, vtopHttpsAgent} from '../src/connectors/vtop/vtopAuth.js';
 import {VtopParser} from '../src/connectors/vtop/vtopParser.js';
 import {VtopConnector} from '../src/connectors/vtop/vtopConnector.js';
 
@@ -221,7 +221,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
   });
 
   it('reports the failed VTOP page and status without exposing the upstream response', async () => {
-    upstream([{status: 502, body: '<p>private diagnostic</p>'}, {status: 403, body: '<p>private diagnostic</p>'}]);
+    upstream([{status: 502, body: '<p>private diagnostic</p>'}, {status: 502, body: '<p>private diagnostic</p>'}, {status: 403, body: '<p>private diagnostic</p>'}]);
     const connector = new VtopConnector();
     connector.setSession({source:'vtop', authorizedId:'server-id', csrfToken:'csrf', cookies:'JSESSIONID=old', createdAt:new Date().toISOString()});
 
@@ -288,7 +288,7 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(c.getStatusReport().lastErrorMessage).toContain('could not confirm the current semester');
   });
   it('retains the VTOP session when an upstream error page contains expiry text',async()=>{
-    upstream([{status:503,body:'<div>Session expired</div>'}]);
+    upstream([{status:503,body:'<div>Session expired</div>'},{status:503,body:'<div>Session expired</div>'}]);
     const connector=new VtopConnector();
     connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=synthetic',createdAt:new Date().toISOString()});
     expect(await connector.sync({studentId:'SYNTHETIC'})).toMatchObject({errorClassification:'UPSTREAM_5XX'});
@@ -476,5 +476,50 @@ describe('Schedule parser integrity',()=>{
   it('structural diagnostics redact student and academic values',()=>{
     const diagnostic=JSON.stringify(VtopParser.inspectStructure(table(row())+'<input name="authorizedID" value="private-token">'));
     for (const value of ['TEST1001','Synthetic Course','12-Dec-2026','02:00','private-token']) expect(diagnostic).not.toContain(value);
+  });
+  it('inherits trailing AM/PM for two-time ranges when start hour is <= 12',()=>{
+    expect(VtopParser.times('02:00 - 03:30 PM')).toEqual(['14:00','15:30']);
+    expect(VtopParser.times('09:30 - 11:30 AM')).toEqual(['09:30','11:30']);
+    expect(VtopParser.times('14:00 - 03:30 PM')).toEqual(['14:00','15:30']);
+  });
+});
+
+describe('VTOP keep-alive, pooled agent, and transient retry',()=>{
+  it('uses shared keep-alive vtopHttpsAgent and retries transient 503 on idempotent VTOP read POSTs',async()=>{
+    const requests=upstream([
+      {status:503},
+      {body:'<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option></select>'},
+      {body:'<select id="semesterSubId"><option value="CH20262701">Fall Semester 2026-27</option></select>'},
+      {body:'<table><tr><th>Course</th><th>Class Nbr</th></tr><tr><td>TEST1001 Synthetic Course</td><td>CH0001</td></tr></table>'},
+      {body:'<p>Exam menu</p>'},
+      {body:table(row())},
+    ]);
+    const connector=new VtopConnector();
+    connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    const res=await connector.sync({studentId:'SYNTHETIC'});
+    expect(res.success).toBe(true);
+    expect(requests.every(r=>r.options.agent===vtopHttpsAgent)).toBe(true);
+    expect(requests.slice(0,2).map(r=>r.options.path)).toEqual(['/vtop/academics/common/StudentTimeTableChn','/vtop/academics/common/StudentTimeTableChn']);
+  });
+
+  it('ignores hidden modal failure text during login and returns busy or persists retryAfterAt in keepAlive',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
+    upstream([
+      {status:302,headers:{location:'/vtop/open/page'}},
+      {body:'<div class="modal fade">Invalid credentials</div>'},
+      {body:protectedPage},
+    ]);
+    expect((await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).success).toBe(true);
+
+    vi.restoreAllMocks();
+    const connector=new VtopConnector();
+    connector.setSession({source:'vtop',authorizedId:'server-id',csrfToken:'csrf',cookies:'JSESSIONID=old',createdAt:new Date().toISOString()});
+    (connector as any).syncing=true;
+    expect(await connector.keepAlive()).toBe('busy');
+    (connector as any).syncing=false;
+
+    upstream([{status:429,headers:{'retry-after':'90'}}]);
+    expect(await connector.keepAlive()).toBe(false);
+    expect(connector.getStatusReport().retryAfterAt).toBeGreaterThan(Date.now());
   });
 });

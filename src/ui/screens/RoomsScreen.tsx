@@ -6,7 +6,7 @@ import {Modal} from '../components/Modal.js';
 import {Button} from '../components/Button.js';
 
 export function RoomsScreen() {
-  const {rooms, classroomsLoading, classroomAction, navigateTo} = useApp();
+  const {rooms, classroomsLoading, classroomAction, navigateTo, isOffline} = useApp();
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
   const creating = dialog === 'create';
@@ -44,9 +44,9 @@ export function RoomsScreen() {
       </div>
     </header>
     <div className="classroom-entry-actions">
-      <Button type="button" className="classroom-primary" onClick={() => setDialog('create')}
+      <Button type="button" className="classroom-primary" disabled={isOffline} onClick={() => setDialog('create')}
         leftIcon={<Plus size={18} aria-hidden="true"/>}>Create group</Button>
-      <Button type="button" variant="outline" onClick={() => setDialog('join')}
+      <Button type="button" variant="outline" disabled={isOffline} onClick={() => setDialog('join')}
         leftIcon={<Link2 size={18} aria-hidden="true"/>}>Join group</Button>
     </div>
     <section className="workspace-panel classroom-tips" aria-labelledby="classroom-tips-title">
@@ -67,7 +67,13 @@ export function RoomsScreen() {
     </section>
     <section className="workspace-panel">
       <div className="classroom-panel-heading"><Users size={20} aria-hidden="true"/><h2>Your class groups</h2></div>
-      {classroomsLoading && <p className="workspace-note" role="status">Loading classrooms…</p>}
+      {classroomsLoading && (
+        <div className="space-y-2.5" aria-busy="true">
+          <p className="sr-only" role="status">Loading classrooms…</p>
+          <div className="catlas-skeleton h-14 rounded-xl" aria-hidden="true" />
+          <div className="catlas-skeleton h-14 rounded-xl" aria-hidden="true" />
+        </div>
+      )}
       {!classroomsLoading && !rooms.length && <p className="workspace-note">Create a group or join with an invite.</p>}
       {rooms.length > 0 && <ul className="classroom-list">
         {rooms.map(room => <li key={room.id}><button type="button" className="classroom-group-link"
@@ -78,7 +84,7 @@ export function RoomsScreen() {
         </button></li>)}
       </ul>}
     </section>
-    <Modal isOpen={dialog !== null} onClose={() => setDialog(null)} title={creating ? 'Create a class group' : 'Join a class group'}
+    <Modal isOpen={dialog !== null} onClose={() => { if (!busy) setDialog(null); }} closeDisabled={busy} title={creating ? 'Create a class group' : 'Join a class group'}
       className="classroom-entry-dialog" mobileSheet>
       {dialog && <form key={dialog} className="grid gap-3" onSubmit={event => void submit(event, dialog)}>
         {creating ? <>

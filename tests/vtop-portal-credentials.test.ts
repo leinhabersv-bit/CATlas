@@ -39,4 +39,19 @@ describe('Private VTOP-published account selection, fictional credentials only',
       username:'SYNTHETIC',password:'fall-pass',host:'vitolcc1.vit.ac.in',
     });
   });
+  it('matches Winter/Summer 2025-26 against single-year 2026 VITOL labels without misclassifying Fall or 2026-27',()=>{
+    const html=page(
+      row('VITOL Winter 2026','https://vitolcc2.vit.ac.in','winter-pass')+
+      row('VITOL Fall 2025','https://vitolcc1.vit.ac.in','fall-pass')
+    );
+    expect(parsePortalAccount(html,'vitol','Winter Semester 2025-26')).toEqual({
+      username:'SYNTHETIC',password:'winter-pass',host:'vitolcc2.vit.ac.in',
+    });
+    expect(()=>parsePortalAccount(page(row('VITOL Fall 2026','https://vitolcc1.vit.ac.in')),'vitol','Fall Semester 2025-26')).toThrow(/No VITOL account is confirmed/);
+    const spans=page(
+      row('VITOL-WINSEM2025-26','https://vitolcc1.vit.ac.in','old-pass')+
+      row('VITOL-WINSEM2026-27','https://vitolcc2.vit.ac.in','new-pass')
+    );
+    expect(parsePortalAccount(spans,'vitol','Winter Semester 2025-26').host).toBe('vitolcc1.vit.ac.in');
+  });
 });

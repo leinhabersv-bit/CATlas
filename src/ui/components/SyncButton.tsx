@@ -85,7 +85,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
   });
 
   return <>
-    <Button size="sm" variant="primary" className="workspace-sync-button" disabled={isOffline || syncInProgress || !!syncJob} leftIcon={<RefreshCw className={syncJob?.status === 'running' ? 'w-4 h-4 motion-safe:animate-spin' : 'w-4 h-4'} aria-hidden="true"/>} onClick={()=>{if(needsSignIn)onReconnectVtop(true);else setOpen(true);}}>
+    <Button size="sm" variant="primary" className="workspace-sync-button" disabled={isOffline || syncInProgress || !!syncJob} leftIcon={<RefreshCw className={syncInProgress || syncJob?.status === 'running' ? 'w-4 h-4 motion-safe:animate-spin' : 'w-4 h-4'} aria-hidden="true"/>} onClick={()=>{if(needsSignIn)onReconnectVtop(true);else setOpen(true);}}>
       <span aria-live="polite">
         <span className={syncJob && !isOffline ? 'workspace-sync-full-label' : undefined}>{isOffline ? 'Offline' : syncInProgress ? 'Syncing…' : syncJob ? activeLabel : 'Sync'}</span>
         {syncJob && !isOffline && <span className="workspace-sync-short-label" aria-hidden="true">Sync…</span>}

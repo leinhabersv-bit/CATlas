@@ -2,7 +2,7 @@ import {retryAfterAt} from '../retryAfter.js';
 import https from 'node:https';
 import { assessmentDetails, calendarLinkDates, moduleSectionTeacher } from './assessmentHtml.js';
 import type {IncomingHttpHeaders} from 'node:http';
-import {VTOP_CA_BUNDLE,mergeCookies,inputValue} from '../vtop/vtopAuth.js';
+import {vtopHttpsAgent,isTransientHttpStatus,isTransientNetError,mergeCookies,inputValue} from '../vtop/vtopAuth.js';
 
 export const MOODLE_HOSTS={lms:'lms.vit.ac.in',vitol:'vitolcc.vit.ac.in',vitolcc1:'vitolcc1.vit.ac.in',vitolcc2:'vitolcc2.vit.ac.in'} as const;
 export class MoodleError extends Error {
@@ -23,34 +23,53 @@ export class MoodleClient {
     const url=new URL(path,`https://${this.host}/`);
     if(url.protocol!=='https:' || url.hostname!==this.host || url.port || url.username || url.password)
       fail('INVALID_CONFIG','University portal redirected outside its approved host.');
-    const remaining=deadline-Date.now();
-    if(remaining<=0)fail('NETWORK_TIMEOUT','University portal request timed out. Try again.');
-    const response=await new Promise<{status:number;headers:IncomingHttpHeaders;body:string}>((resolve,reject)=>{
-      let timer:ReturnType<typeof setTimeout>|undefined;
-      const stop=()=>{if(timer)clearTimeout(timer);};
-      const req=https.request({hostname:this.host,path:url.pathname+url.search,method:body===undefined?'GET':'POST',
-        ca:VTOP_CA_BUNDLE,rejectUnauthorized:true,timeout:remaining,
-        headers:{'User-Agent':'Mozilla/5.0 CATlas/1.0',Accept:'text/html,application/json',Cookie:jar.join('; '),
-          ...(body===undefined?{}:{'Content-Type':contentType,'Content-Length':String(Buffer.byteLength(body))})}},res=>{
-        const chunks:Buffer[]=[];let size=0;
-        res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4*1024*1024)req.destroy(new Error('RESPONSE_LIMIT'));else chunks.push(chunk);});
-        res.on('error',()=>{stop();reject(new MoodleError('NETWORK_TIMEOUT','University response was interrupted.'));});res.on('aborted',()=>{stop();reject(new MoodleError('NETWORK_TIMEOUT','University response was interrupted.'));});
-        res.on('end',()=>{stop();resolve({status:res.statusCode||0,headers:res.headers,body:Buffer.concat(chunks).toString('utf8')});});
-      });
-      timer=setTimeout(()=>req.destroy(new Error('TIMEOUT')),remaining);
-      req.once('close',stop);
-      req.on('error',error=>{
-        stop();
-        if(error.message==='RESPONSE_LIMIT'){reject(new MoodleError('PARSER_ERROR','University response exceeded the safe size limit.'));return;}
-        const code=(error as NodeJS.ErrnoException).code||'';
-        if(['DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID'].includes(code)||/certificate|ssl|tls/i.test(error.message||'')){
-          reject(new MoodleError('TLS_FAILURE','University portal TLS certificate verification failed.'));
-          return;
+    const idempotent = body === undefined || url.pathname === '/lib/ajax/service.php';
+    let response!: {status:number;headers:IncomingHttpHeaders;body:string};
+    for (let attempt = 0; ; attempt++) {
+      const remaining=deadline-Date.now();
+      if(remaining<=0)fail('NETWORK_TIMEOUT','University portal request timed out. Try again.');
+      try {
+        response=await new Promise<{status:number;headers:IncomingHttpHeaders;body:string}>((resolve,reject)=>{
+          let timer:ReturnType<typeof setTimeout>|undefined;
+          const stop=()=>{if(timer)clearTimeout(timer);};
+          const req=https.request({hostname:this.host,path:url.pathname+url.search,method:body===undefined?'GET':'POST',
+            agent:vtopHttpsAgent,rejectUnauthorized:true,timeout:remaining,
+            headers:{'User-Agent':'Mozilla/5.0 CATlas/1.0',Accept:'text/html,application/json',Cookie:jar.join('; '),
+              ...(body===undefined?{}:{'Content-Type':contentType,'Content-Length':String(Buffer.byteLength(body))})}},res=>{
+            const chunks:Buffer[]=[];let size=0;
+            res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4*1024*1024)req.destroy(new Error('RESPONSE_LIMIT'));else chunks.push(chunk);});
+            res.on('error',()=>{stop();reject(new MoodleError('NETWORK_TIMEOUT','University response was interrupted.'));});res.on('aborted',()=>{stop();reject(new MoodleError('NETWORK_TIMEOUT','University response was interrupted.'));});
+            res.on('end',()=>{stop();resolve({status:res.statusCode||0,headers:res.headers,body:Buffer.concat(chunks).toString('utf8')});});
+          });
+          timer=setTimeout(()=>req.destroy(new Error('TIMEOUT')),remaining);
+          req.once('close',stop);
+          req.on('error',error=>{
+            stop();
+            if(error.message==='RESPONSE_LIMIT'){reject(new MoodleError('PARSER_ERROR','University response exceeded the safe size limit.'));return;}
+            const code=(error as NodeJS.ErrnoException).code||'';
+            if(['DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID'].includes(code)||/certificate|ssl|tls/i.test(error.message||'')){
+              reject(new MoodleError('TLS_FAILURE','University portal TLS certificate verification failed.'));
+              return;
+            }
+            reject(Object.assign(new MoodleError('NETWORK_TIMEOUT','University connection failed. Check the network or try again.'),{cause:error}));
+          });
+          req.on('timeout',()=>req.destroy(new Error('TIMEOUT')));req.end(body);
+        });
+        if (idempotent && attempt === 0 && isTransientHttpStatus(response.status) && deadline - Date.now() > 350) {
+          await new Promise(r => setTimeout(r, 300));
+          continue;
         }
-        reject(new MoodleError('NETWORK_TIMEOUT','University connection failed. Check the network or try again.'));
-      });
-      req.on('timeout',()=>req.destroy(new Error('TIMEOUT')));req.end(body);
-    });
+        break;
+      } catch (err) {
+        const transient = isTransientNetError(err) || isTransientNetError((err as Error)?.cause);
+        if (idempotent && attempt === 0 && transient && deadline - Date.now() > 350) {
+          await new Promise(r => setTimeout(r, 300));
+          continue;
+        }
+        if (err instanceof MoodleError) throw err;
+        throw new MoodleError('NETWORK_TIMEOUT','University connection failed. Check the network or try again.');
+      }
+    }
     jar.splice(0,jar.length,...mergeCookies(jar,response.headers['set-cookie']));
     if([301,302,303,307,308].includes(response.status)){
       if(redirects>=5 || typeof response.headers.location!=='string')fail('PARSER_ERROR','University redirect sequence was not recognized.');
@@ -197,7 +216,10 @@ export class MoodleClient {
     const body = await this.request(`/lib/ajax/service.php?sesskey=${encodeURIComponent(session.sesskey)}${info}`, session.cookies,
       JSON.stringify([{index:0,methodname,args}]), 'application/json', timeout);
     let result;
-    try { result = JSON.parse(body); } catch { fail('PARSER_ERROR','University returned an unrecognized data response.'); }
+    try { result = JSON.parse(body); } catch {
+      if (/name=["']password["']|class=["'][^"']*notloggedin/i.test(body)) fail('AUTH_EXPIRED','University session expired.');
+      fail('PARSER_ERROR','University returned an unrecognized data response.');
+    }
     if (!Array.isArray(result) || result.length !== 1) fail('PARSER_ERROR','University returned an unrecognized data response.');
     if (result[0]?.error === true) {
       const errorcode = result[0].exception?.errorcode ?? result[0].errorcode;

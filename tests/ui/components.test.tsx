@@ -8,6 +8,7 @@ import { ProvenanceBadge, StatusBadge } from '../../src/ui/components/Badge.js';
 import { DiffViewer } from '../../src/ui/components/DiffViewer.js';
 import { Modal } from '../../src/ui/components/Modal.js';
 import { VtopConnectModal } from '../../src/ui/components/VtopConnectModal.js';
+import { SyncButton } from '../../src/ui/components/SyncButton.js';
 
 const appState = vi.hoisted(() => ({ mockApp: null as any }));
 vi.mock('../../src/ui/context/AppContext.js', async (importOriginal) => {
@@ -379,6 +380,51 @@ describe('UI Components Unit Tests', () => {
         </>
       );
       expect(document.body.style.overflow).toBe('auto');
+    });
+
+    it('does not close when drag starts inside panel and ends on backdrop', () => {
+      const onClose = vi.fn();
+      render(
+        <Modal isOpen={true} onClose={onClose} title="Drag Test">
+          <p>Selectable text</p>
+        </Modal>
+      );
+
+      const dialog = screen.getByRole('dialog');
+      const innerText = screen.getByText('Selectable text');
+
+      fireEvent.mouseDown(innerText);
+      fireEvent.click(dialog);
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(dialog);
+      fireEvent.click(dialog);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('SyncButton Component', () => {
+    it('spins RefreshCw icon during syncInProgress', () => {
+      appState.mockApp = {
+        syncSource: vi.fn(),
+        syncJob: null,
+        sourceReports: {},
+        currentUser: { vtopConnected: true },
+        isOffline: false,
+        syncInProgress: true,
+        events: [],
+        academicCalendar: [],
+        academicCalendarByGroup: {},
+      };
+
+      const { rerender } = render(<SyncButton onReconnectVtop={vi.fn()} />);
+      const spinningIcon = screen.getByRole('button').querySelector('svg');
+      expect(spinningIcon?.classList.contains('motion-safe:animate-spin')).toBe(true);
+
+      appState.mockApp = { ...appState.mockApp, syncInProgress: false };
+      rerender(<SyncButton onReconnectVtop={vi.fn()} />);
+      const idleIcon = screen.getByRole('button').querySelector('svg');
+      expect(idleIcon?.classList.contains('motion-safe:animate-spin')).toBe(false);
     });
   });
 });

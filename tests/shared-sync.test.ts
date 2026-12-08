@@ -9,6 +9,9 @@ import * as persistence from '../src/persistence/sharedStorage.js';
 import {SharedStorage, sessionKey} from '../src/persistence/sharedStorage.js';
 import * as vtopAuth from '../src/connectors/vtop/vtopAuth.js';
 import {VtopConnector} from '../src/connectors/vtop/vtopConnector.js';
+import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
+import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
+import {MoodleError} from '../src/connectors/moodle/moodleClient.js';
 import {EventNormalizer} from '../src/adapters/normalizer.js';
 import vercelBackend from '../api/backend.js';
 import * as queue from '@vercel/queue';
@@ -410,4 +413,70 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect((await (await request('/api/internal/daily-sync',undefined,cron)).json()).queued).toBe(0);
     expect((await secondInstance.getRepository('STUDENT_TEST')).getAllEvents()).toHaveLength(1);
   }, 15_000);
+
+  it('queues LMS sync in shared mode, maps portal connect errors, and releases failed push test claims', async () => {
+    vi.stubEnv('CATALYST_LOCAL_WORKER', 'false');
+    vi.stubEnv('CATALYST_PUSH_PUBLIC_KEY', 'fixture-public-key');
+    vi.stubEnv('CATALYST_PUSH_PRIVATE_KEY', 'fixture-private-key');
+    vi.stubEnv('VERCEL', '1');
+    const sendSpy = vi.spyOn(queue, 'send');
+    const token = 'shared-hardening-token';
+    const key = sessionKey(token);
+    const vtop = new VtopConnector();
+    vtop.setSession({source:'vtop', cookies:'JSESSIONID=s', authorizedId:'auth-1', csrfToken:'csrf-1', createdAt:new Date().toISOString()}, false, true);
+    await storage.createSession(key, 'STUDENT_H', {
+      user: {id:'user_student_h', studentId:'STUDENT_H', name:'Student H', vtopConnected:true},
+      createdAt: Date.now(),
+      vtop: vtop.exportState(),
+      lms: new LmsConnector().exportState(),
+      vitol: new VitolConnector().exportState(),
+    }, future());
+    const cookie = 'catalyst_session=' + token;
+
+    // 1. exam-push test failure calls retryExamPush so retry within same minute is not 429
+    const subscription = {endpoint:'https://fcm.googleapis.com/fcm/send/device-1', keys:{p256dh:'a'.repeat(87), auth:'b'.repeat(22)}};
+    await storage.saveExamPush('STUDENT_H', subscription);
+    sendSpy.mockRejectedValueOnce(new Error('Queue down'));
+    expect((await request('/api/exam-push/device', cookie, post({endpoint:subscription.endpoint, action:'test'}))).status).toBe(502);
+    sendSpy.mockResolvedValueOnce({messageId:'msg-1'});
+    expect((await request('/api/exam-push/device', cookie, post({endpoint:subscription.endpoint, action:'test'}))).status).toBe(202);
+
+    // 2. RATE_LIMITED and AUTH_EXPIRED error mapping + state persistence on portal connect routes
+    vi.spyOn(LmsConnector.prototype, 'authenticatePublished').mockRejectedValueOnce(
+      new MoodleError('RATE_LIMITED', 'Too fast', undefined, Date.now() + 30_000)
+    );
+    const rateRes = await request('/api/sources/lms/connect', cookie, post({password:'pw'}));
+    expect(rateRes.status).toBe(429);
+    expect(Number(rateRes.headers.get('Retry-After'))).toBeGreaterThan(0);
+
+    vi.spyOn(VtopConnector.prototype, 'fetchPortalAccountOptions').mockRejectedValueOnce(
+      new vtopCredentials.PortalCredentialError('AUTH_EXPIRED', 'VTOP expired')
+    );
+    expect((await request('/api/sources/vitol/published-accounts', cookie, post({}))).status).toBe(409);
+
+    // 3. LMS connect in shared mode persists session and queues an 'lms' sync job without running sync inline
+    vi.spyOn(LmsConnector.prototype, 'authenticatePublished').mockImplementationOnce(async function(this: LmsConnector) {
+      this.setSession({source:'lms', cookies:'MoodleSession=lms1', csrfToken:'k1', authorizedId:'42', createdAt:new Date().toISOString()});
+    });
+    const syncSpy = vi.spyOn(LmsConnector.prototype, 'sync');
+    sendSpy.mockResolvedValueOnce({messageId:'lms-job-1'});
+    const connectRes = await request('/api/sources/lms/connect', cookie, post({password:'pw'}));
+    expect(connectRes.status).toBe(200);
+    const connectJson = await connectRes.json() as any;
+    expect(connectJson.syncJob).toMatchObject({source:'lms', status:'queued'});
+    expect(syncSpy).not.toHaveBeenCalled();
+
+    // 4. keepAlive returns busy while job is active
+    const keepAliveBusy = await request('/api/v1/vtop-keepalive', cookie, post({}));
+    expect(await keepAliveBusy.json()).toEqual({success:true, alive:true, busy:true});
+
+    // 5. enqueue does not fail job when markDispatched throws after send succeeded
+    await db.exec('TRUNCATE catalyst_jobs');
+    sendSpy.mockResolvedValueOnce({messageId:'vtop-job-1'});
+    vi.spyOn(storage, 'markDispatched').mockRejectedValueOnce(new Error('DB blip'));
+    const syncRes = await request('/api/sources/sync', cookie, post({source:'vtop'}));
+    expect(syncRes.status).toBe(202);
+    const syncJson = await syncRes.json() as any;
+    expect((await storage.jobForOwner(syncJson.job.id, 'STUDENT_H'))?.status).toBe('queued');
+  });
 });

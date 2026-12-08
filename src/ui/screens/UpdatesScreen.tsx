@@ -71,7 +71,7 @@ export const UpdatesScreen: React.FC = () => {
               setMarkingAll(true);
               try {await markAllNotificationsRead();} finally {setMarkingAll(false);}
             }}
-            leftIcon={<CheckCheck className="w-3.5 h-3.5 text-[var(--ok)]" />}
+            leftIcon={<CheckCheck className="w-3.5 h-3.5 text-[var(--ok)]" aria-hidden="true" />}
           >
             Mark All Read
           </Button>
@@ -84,13 +84,14 @@ export const UpdatesScreen: React.FC = () => {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Filter updates by type">
         <span className="text-[var(--ink-3)] font-semibold flex items-center gap-1 mr-1">
-          <Filter className="w-3.5 h-3.5" />
+          <Filter className="w-3.5 h-3.5" aria-hidden="true" />
           Filter:
         </span>
         <button
           type="button"
+          aria-pressed={activeFilter === 'all'}
           onClick={() => setActiveFilter('all')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'all'
@@ -102,6 +103,7 @@ export const UpdatesScreen: React.FC = () => {
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'rescheduled'}
           onClick={() => setActiveFilter('rescheduled')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'rescheduled'
@@ -113,6 +115,7 @@ export const UpdatesScreen: React.FC = () => {
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'seating'}
           onClick={() => setActiveFilter('seating')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'seating'
@@ -124,6 +127,7 @@ export const UpdatesScreen: React.FC = () => {
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'deadline'}
           onClick={() => setActiveFilter('deadline')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'deadline'
@@ -135,6 +139,7 @@ export const UpdatesScreen: React.FC = () => {
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'system'}
           onClick={() => setActiveFilter('system')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'system'
@@ -197,7 +202,7 @@ export const UpdatesScreen: React.FC = () => {
       {filteredNotifications.length === 0 ? (
         <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-12 text-center space-y-3 shadow-[var(--shadow)]">
           <div className="w-12 h-12 rounded-full bg-[var(--ok-soft)] border border-[var(--ok)]/30 flex items-center justify-center text-[var(--ok)] mx-auto">
-            <ShieldCheck className="w-6 h-6" />
+            <ShieldCheck className="w-6 h-6" aria-hidden="true" />
           </div>
           <h3
             className="text-base font-bold text-[var(--ink)]"
@@ -241,7 +246,7 @@ export const UpdatesScreen: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     {isReschedule && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30 font-mono">
-                        <AlertTriangle className="w-3 h-3 text-[var(--warn)]" />
+                        <AlertTriangle className="w-3 h-3 text-[var(--warn)]" aria-hidden="true" />
                         {linkedEvent?.origin === 'vtop' ? 'EXAM RESCHEDULED' : 'SCHEDULE UPDATED'}
                       </span>
                     )}
@@ -252,19 +257,19 @@ export const UpdatesScreen: React.FC = () => {
                     )}
                     {isSeating && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand)]/30 font-mono">
-                        <Armchair className="w-3 h-3 text-[var(--brand)]" />
+                        <Armchair className="w-3 h-3 text-[var(--brand)]" aria-hidden="true" />
                         SEATING ALLOTTED
                       </span>
                     )}
                     {!isReschedule && !isCancelled && !isSeating && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--surface-2)] text-[var(--ink-2)] border border-[var(--line)] font-mono">
-                        <Info className="w-3 h-3" />
+                        <Info className="w-3 h-3" aria-hidden="true" />
                         {isPlanner ? 'CALENDAR ALERT' : 'ACADEMIC UPDATE'}
                       </span>
                     )}
 
                     {isUnread && (
-                      <span className="w-2 h-2 rounded-full bg-[var(--warn)] animate-pulse" />
+                      <span className="w-2 h-2 rounded-full bg-[var(--warn)] animate-pulse" aria-hidden="true" />
                     )}
                   </div>
 

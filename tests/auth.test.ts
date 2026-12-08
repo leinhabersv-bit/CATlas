@@ -265,7 +265,7 @@ describe('Stage 2C: Real Authentication & Live Data Isolation', () => {
         createdAt: new Date().toISOString(),
       });
 
-      const request = vi.spyOn(https, 'request').mockImplementationOnce(() => {
+      const request = vi.spyOn(https, 'request').mockImplementation(() => {
         throw Object.assign(new Error('Synthetic network failure'), {code: 'ECONNRESET'});
       });
       const res = await connector.sync({ studentId: '21BCE0001' });

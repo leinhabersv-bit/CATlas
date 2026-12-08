@@ -2,7 +2,8 @@ import {afterEach,describe,it,expect,vi} from 'vitest';
 import https from 'node:https';
 import {EventEmitter} from 'node:events';
 import {MoodleClient} from '../src/connectors/moodle/moodleClient.js';
-import {assessmentDetails, moduleSectionTeacher} from '../src/connectors/moodle/assessmentHtml.js';
+import {assessmentDetails, moduleSectionTeacher, publishedDate} from '../src/connectors/moodle/assessmentHtml.js';
+import {vtopHttpsAgent} from '../src/connectors/vtop/vtopAuth.js';
 import {parsePersonalCalendar} from '../src/connectors/moodle/moodleConnector.js';
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
 import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
@@ -345,5 +346,36 @@ describe('Moodle attended protocol with fictional data',()=>{
     expect(res.success).toBe(true);
     expect(res.normalizedEvents).toHaveLength(1);
     expect(res.normalizedEvents[0]?.dueAt).toBe('2026-12-18T18:29:00.000Z');
+  });
+
+  it('parses quizinfo available until as deadline and preserves PM with seconds',()=>{
+    expect(publishedDate('12 December 2026, 11:59:59 PM')).toBe('2026-12-12T18:29:00.000Z');
+    expect(publishedDate('December 12, 2026, 11:59:59 PM')).toBe('2026-12-12T18:29:00.000Z');
+    const html='<body id="page-mod-quiz-view"><h1>Quiz</h1><ol class="breadcrumb"><li><a href="/course/view.php?id=7">TEST1001</a></li></ol><div class="quizinfo"><p>This quiz opened on 10 December 2026, 09:00:00 AM</p><p>Available until 12 December 2026, 11:59:59 PM</p></div></body>';
+    expect(assessmentDetails(html,'vitolcc.vit.ac.in','quiz')).toMatchObject({
+      opensAt:'2026-12-10T03:30:00.000Z',
+      deadline:'2026-12-12T18:29:00.000Z',
+    });
+  });
+
+  it('maps login HTML returned to ajax() as AUTH_EXPIRED and retries transient 503 on read calls',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:'lms.vit.ac.in',cookies:['MoodleSession=s'],sesskey:'syntheticKey',userId:42};
+    upstream([
+      {status:503},
+      {body:protectedPage},
+      {body:'<form><input name="username"><input name="password"></form>'},
+    ]);
+    await expect(client.calendar(session)).rejects.toMatchObject({code:'AUTH_EXPIRED'});
+
+    vi.restoreAllMocks();
+    const session2={...session};
+    const requests=upstream([
+      {body:protectedPage},
+      {status:503},
+      {body:JSON.stringify([{error:false,data:{events:[event],lastid:101}}])},
+    ]);
+    expect(await client.calendar(session2)).toHaveLength(1);
+    expect(requests.every(r=>r.options.agent===vtopHttpsAgent)).toBe(true);
   });
 });

@@ -359,13 +359,19 @@ app.post('/api/v1/vtop-keepalive', handleAsync(async (req: Request, res: Respons
   if (!before) {
     return res.json({ success: true, alive: false });
   }
-  const alive = await vtop.keepAlive(8000);
+  const beforeStatus = vtop.getStatusReport();
+  const result = await vtop.keepAlive(8000);
+  if (result === 'busy') {
+    return res.json({ success: true, alive: true, busy: true });
+  }
   const after = vtop.getSession();
-  const changed = !after || after.cookies !== before.cookies || after.csrfToken !== before.csrfToken;
+  const afterStatus = vtop.getStatusReport();
+  const changed = !after || after.cookies !== before.cookies || after.csrfToken !== before.csrfToken ||
+    afterStatus.retryAfterAt !== beforeStatus.retryAfterAt || afterStatus.status !== beforeStatus.status;
   if (store && changed && !await store.activeJob(session.user.studentId)) {
     await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
   }
-  return res.json({ success: true, alive, status: vtop.getStatusReport().status });
+  return res.json({ success: true, alive: result, status: afterStatus.status });
 }));
 
 const logout = handleAsync(async (req: Request, res: Response) => {
@@ -704,13 +710,14 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
       console.warn('Could not reserve exam sync after verified VTOP sign-in.');
       return undefined;
     });
-    const queued = job && await enqueue(job);
-    if (job && !queued && !job.dispatched_at) {
+    const enq = job ? await enqueue(job) : undefined;
+    const queued = !!enq?.queued;
+    if (job && enq?.sendFailed && !job.dispatched_at) {
       await store.failUndispatchedJob(job.id).catch(() => {});
     }
     return res.json({success:true, protectedResourceVerified:true, user, studentName:authRes.studentName,
       report:connector.getStatusReport(),
-      syncJob:queued ? publicJob(job) : undefined,
+      syncJob:job && queued ? publicJob(job) : undefined,
       message:queued ? (syncAll ? 'Signed in to VTOP. Syncing all sources next.' : 'VTOP sign-in verified. Exam sync is queued.')
         : 'VTOP sign-in verified. Use Sync to try again.'});
   }
@@ -778,16 +785,18 @@ const publicJob = (job: Pick<SyncJob,'id'|'source'|'status'|'message'|'results'>
     : job.results,
 });
 
-async function enqueue(job: SyncJob) {
-  if (job.status !== 'queued' || job.dispatched_at) return true;
+async function enqueue(job: SyncJob): Promise<{ queued: boolean; sendFailed: boolean }> {
+  if (job.status !== 'queued' || job.dispatched_at) return { queued: true, sendFailed: false };
+  let sent = false;
   try {
     if (process.env.VERCEL === '1') await send(queueTopic, {id:job.id}, {idempotencyKey:job.id});
-    else if (process.env.CATALYST_LOCAL_WORKER !== 'true') return false;
+    else if (process.env.CATALYST_LOCAL_WORKER !== 'true') return { queued: false, sendFailed: true };
     else scheduleLocalJob(job.id);
+    sent = true;
     await sharedStorage()?.markDispatched(job.id);
-    return true;
+    return { queued: true, sendFailed: false };
   } catch {
-    return false;
+    return { queued: sent, sendFailed: !sent };
   }
 }
 
@@ -963,9 +972,9 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   const store = sharedStorage();
   if (store) {
     const job = await store.reserveJob(session.user.studentId,sessionKey(session.token),source,semesterId);
-    const queued = job && await enqueue(job);
-    if (!queued) {
-      if (job && !job.dispatched_at) await store.failUndispatchedJob(job.id).catch(() => {});
+    const enq = job ? await enqueue(job) : undefined;
+    if (!job || !enq?.queued) {
+      if (job && enq?.sendFailed && !job.dispatched_at) await store.failUndispatchedJob(job.id).catch(() => {});
       return res.status(503).json({success:false,message:'Could not queue the sync. Try again.'});
     }
     if(job.source!==source || (job.semester??null)!==(semesterId??null))return res.status(409).json({success:false,job:publicJob(job),message:'Another academic sync is already running. Wait for it to finish, then retry.'});
@@ -1044,8 +1053,8 @@ async function scheduleDailyBatches(day:string) {
   const pending = await store.pendingDailyDispatch(day);
   for (let start = 0; start < pending.length; start += 10) {
     const results = await Promise.all(pending.slice(start,start+10).map(enqueue));
-    queued += results.filter(Boolean).length;
-    failed += results.filter(result=>!result).length;
+    queued += results.filter(r => r.queued).length;
+    failed += results.filter(r => !r.queued).length;
   }
   if (failed) return {queued,failed};
   for (let batch = 0; batch < 10; batch++) {
@@ -1056,7 +1065,7 @@ async function scheduleDailyBatches(day:string) {
         const job = await store.reserveJob(owner,id,'all',undefined,day);
         if (!job) return 'failed';
         if (job.status !== 'queued') return 'skipped';
-        return (await enqueue(job)) ? 'queued' : 'failed';
+        return (await enqueue(job)).queued ? 'queued' : 'failed';
       }));
       queued += results.filter(result=>result==='queued').length;
       failed += results.filter(result=>result==='failed').length;
@@ -1111,13 +1120,15 @@ app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
   if (req.body.action==='status') return res.json({enabled:await store.hasExamPush(owner,id)});
   if (!await store.hasExamPush(owner,id)) return res.status(410).json({error:'DEVICE_NOT_REGISTERED'});
   const minute=Math.floor(Date.now()/60000);
-  if (!await store.claimExamPush(sessionKey('test:'+id+':'+minute),Date.now()+120000)) {
+  const claimId=sessionKey('test:'+id+':'+minute);
+  if (!await store.claimExamPush(claimId,Date.now()+120000)) {
     return res.status(429).json({error:'TEST_ALREADY_SENT'});
   }
   try {
     await queueExamPushTest(owner,id);
     res.status(202).json({queued:true});
   } catch {
+    await store.retryExamPush(claimId).catch(() => {});
     res.status(502).json({error:'PUSH_QUEUE_FAILED'});
   }
 }));
@@ -1128,6 +1139,31 @@ app.post('/api/sources/connect',handleAsync(async (req,res)=>{
   return res.status(409).json({success:false,error:'USE_VTOP_LOGIN',message:'Sign in through VTOP, then sync LMS or VITOL to use the private account details published there.'});
 }));
 
+async function handlePortalConnectError(
+  res: Response,
+  session: AppSession,
+  store: SharedStorage | undefined,
+  error: unknown,
+  fallbackMessage: string
+) {
+  const known = error instanceof PortalCredentialError || error instanceof MoodleError;
+  const code = known ? error.code : undefined;
+  const message = known ? error.message : fallbackMessage;
+  if (code === 'AUTH_EXPIRED' || code === 'RATE_LIMITED') {
+    if (store && !await store.activeJob(session.user.studentId)) {
+      await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
+    }
+    if (code === 'RATE_LIMITED') {
+      const retryAfterMs = known && error.retryAfterAt ? Math.max(1000, error.retryAfterAt - Date.now()) : 60_000;
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
+      return res.status(429).json({ success: false, error: 'RATE_LIMITED', message });
+    }
+    const status = error instanceof PortalCredentialError ? 409 : 401;
+    return res.status(status).json({ success: false, error: 'AUTH_EXPIRED', message });
+  }
+  return res.status(502).json({ success: false, ...(code ? { error: code } : {}), message });
+}
+
 // Read only the labels and hosts of the signed-in student's published accounts.
 app.post('/api/sources/vitol/published-accounts',handleAsync(async(req,res)=>{
   const session=await requireSession(req,res);if(!session)return;
@@ -1137,12 +1173,12 @@ app.post('/api/sources/vitol/published-accounts',handleAsync(async(req,res)=>{
   const connectors=getConnectors(session);
   try{
     const accounts=await connectors.vtop.fetchPortalAccountOptions('vitol');
-    if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
+    if(store && (await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session))))
       return res.status(409).json({success:false,message:'Your workspace changed. Refresh and try again.'});
     if(!store && appSessions.get(session.token)!==session)return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
     return res.json({success:true,accounts});
   }catch(error){
-    return res.status(502).json({success:false,message:error instanceof PortalCredentialError?error.message:'Could not read your published VITOL accounts.'});
+    return handlePortalConnectError(res,session,store,error,'Could not read your published VITOL accounts.');
   }
 }));
 
@@ -1159,12 +1195,12 @@ app.post('/api/sources/vitol/connect-published',handleAsync(async(req,res)=>{
     const account=await connectors.vtop.fetchPortalAccount('vitol',{label,host});
     await connectors.vitol.authenticatePublished(account);
     session.vitolSessionSemester=connectors.vtop.getVerifiedTimetable()?.semesterId;
-    if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
+    if(store && (await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session))))
       return res.status(409).json({success:false,message:'Your workspace changed. Refresh and try again.'});
     if(!store && appSessions.get(session.token)!==session)return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
     return res.json({success:true,message:'VITOL connected using the details published in VTOP.'});
   }catch(error){
-    return res.status(502).json({success:false,message:error instanceof PortalCredentialError||error instanceof MoodleError?error.message:'Could not connect the published account.'});
+    return handlePortalConnectError(res,session,store,error,'Could not connect the published account.');
   }
 }));
 
@@ -1183,44 +1219,39 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
   try {
     await connectors.lms.authenticatePublished({username:session.user.studentId,password,host:'lms.vit.ac.in'});
   } catch(error) {
-    const message=error instanceof MoodleError?error.message:'LMS could not confirm your login. Try again.';
-    return res.status(502).json({success:false,message});
+    return handlePortalConnectError(res,session,store,error,'LMS could not confirm your login. Try again.');
   }
-  const accepted:Array<{source:Exclude<SyncSource,'all'>;events:CanonicalEvent[];partial:boolean}>=[];
-  const result=await performSync(
-    session,
-    'lms',
-    undefined,
-    ()=>store?store.isSessionCurrent(sessionKey(session.token),session.revision!):appSessions.get(session.token)===session,
-    (key,events,partial)=>{
-      if(store)accepted.push({source:key,events,partial});
-      else detector.processBatch(key,events,partial,false);
-    },
-    true,
-  );
-  if(!result)return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   if(store){
-    if(!await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
+    if(await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
       return res.status(409).json({success:false,message:'Your workspace changed. Open Sources and try again.'});
-    const data=accepted.length
-      ?await store.mutateRepository(session.user.studentId,repo=>{
-        const changeDetector=new ChangeDetector(repo,new NotificationGenerator(repo));
-        for(const item of accepted)changeDetector.processBatch(item.source,item.events,item.partial,false);
-        return repo;
-      })
-      :await store.getRepository(session.user.studentId);
+    const job=await store.reserveJob(session.user.studentId,sessionKey(session.token),'lms').catch(()=>undefined);
+    const enq=job ? await enqueue(job) : undefined;
+    const queued=!!enq?.queued;
+    if(job && enq?.sendFailed && !job.dispatched_at){
+      await store.failUndispatchedJob(job.id).catch(()=>{});
+    }
+    const data=await store.getRepository(session.user.studentId);
     const events=visibleEvents(session,data);
     const statusReports=personalSourceStatus(session,data,events);
     res.setHeader('Cache-Control','no-store');
     return res.json({
       success:true,
-      message:Object.keys(result.failures).length?summarizeSources(result.results):'LMS sign-in verified and synced.',
+      syncJob:queued ? publicJob(job!) : undefined,
+      message:queued ? 'LMS sign-in verified. Syncing LMS next.' : 'LMS sign-in verified. Use Sync to check your assignments.',
       statusReports,
       health:personalHealth(session,data,statusReports),
       events,
     });
   }
-  if(appSessions.get(session.token)!==session)
+  const result=await performSync(
+    session,
+    'lms',
+    undefined,
+    ()=>appSessions.get(session.token)===session,
+    (key,events,partial)=>detector.processBatch(key,events,partial,false),
+    true,
+  );
+  if(!result || appSessions.get(session.token)!==session)
     return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   const events=visibleEvents(session,repository);
   const statusReports=personalSourceStatus(session,repository,events);
@@ -1249,15 +1280,14 @@ app.post('/api/sources/vitol/connect',handleAsync(async (req,res)=>{
   try {
     await connectors.vitol.authenticate(session.user.studentId,password,site);
     session.vitolSessionSemester=connectors.vtop.getVerifiedTimetable()?.semesterId;
-    if(store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
+    if(store && (await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session))))
       return res.status(409).json({success:false,message:'Your workspace changed. Open Sources and try again.'});
     if(!store && appSessions.get(session.token)!==session)
       return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
     res.setHeader('Cache-Control','no-store');
     return res.json({success:true,message:'VITOL sign-in verified. Sync to check your quizzes.'});
   } catch(error) {
-    const message=error instanceof MoodleError?error.message:'VITOL could not confirm your login. Try again.';
-    return res.status(502).json({success:false,message});
+    return handlePortalConnectError(res,session,store,error,'VITOL could not confirm your login. Try again.');
   }
 }));
 
@@ -1268,7 +1298,7 @@ app.post('/api/sources/disconnect',handleAsync(async (req,res)=>{
   const store = sharedStorage();
   if(store && await store.activeJob(session.user.studentId))return res.status(409).json({success:false,error:'SYNC_ACTIVE',message:'An academic sync is running. Wait for it to finish before disconnecting.'});
   getConnectors(session)[source as 'vtop'|'lms'|'vitol'].clearSession();
-  if (store && !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session))) {
+  if (store && (await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))) {
     return res.status(409).json({success:false,error:'SESSION_CHANGED'});
   }
   return res.json({success:true});

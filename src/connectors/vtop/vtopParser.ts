@@ -115,7 +115,7 @@ export class VtopParser {
     const matches = [...raw.toUpperCase().matchAll(/\b(\d{1,2}):(\d{2})\s*(AM|PM)?/g)];
     return matches.map((match, i) => {
       let hour = Number(match[1]); const minute = Number(match[2]);
-      const period = match[3];
+      const period = match[3] || (i === 0 && matches.length === 2 && !matches[0]![3] && matches[1]![3] && hour <= 12 ? matches[1]![3] : undefined);
       if (minute > 59 || hour > (period ? 12 : 23) || (period && hour < 1)) return '';
       if (period) hour = hour % 12 + (period === 'PM' ? 12 : 0);
       return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;

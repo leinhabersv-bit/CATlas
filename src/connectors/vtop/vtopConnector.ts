@@ -21,7 +21,7 @@ import {
   parseCalendarSemesters,
   resolveCalendarClassGroup,
 } from './academicCalendarConnector.js';
-import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup } from './vtopAuth.js';
+import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup, isTransientHttpStatus, isTransientNetError } from './vtopAuth.js';
 import {parsePortalAccount,readPortalAccounts,readMicrosoftEmail,PortalCredentialError} from './vtopPortalCredentials.js';
 
 const vtopPages = {
@@ -210,11 +210,12 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       (inputState.cookies === this.session.cookies && inputState.authorizedId === this.session.authorizedId)
     );
     const state = sessionMatches ? this.session! : inputState;
-    if (!state.cookies || !state.authorizedId || !state.csrfToken || this.syncing) {
+    if (!state.cookies || !state.authorizedId || !state.csrfToken || this.syncing || (this.retryAfterAt && this.retryAfterAt > Date.now())) {
       return cached();
     }
 
     this.syncing = true;
+    this.deadlineAt = Date.now() + timeoutMs;
     try {
       const postWithAuthGuard = async (path: keyof typeof vtopPages, body: string, reqTimeout: number) => {
         try {
@@ -321,15 +322,21 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       requestedGroupId?.trim() || this.academicCalendarGroupId || groups[0]?.id || 'ALL',
       groups
     );
-    const entries = await this.calendarConnector.fetchSemesterCalendar(post, {
-      semesterId: this.semesterId,
-      authorizedId: state.authorizedId,
-      csrfToken: state.csrfToken,
-      classGroupId: groupId,
-      availableGroups: groups,
-      timeoutMs,
-      deadlineAt: this.deadlineAt,
-    });
+    let entries: AcademicCalendarEntry[];
+    try {
+      entries = await this.calendarConnector.fetchSemesterCalendar(post, {
+        semesterId: this.semesterId,
+        authorizedId: state.authorizedId,
+        csrfToken: state.csrfToken,
+        classGroupId: groupId,
+        availableGroups: groups,
+        timeoutMs,
+        deadlineAt: this.deadlineAt,
+      });
+    } catch (err) {
+      if (this.authExpired) return cached();
+      throw err;
+    }
     if (this.authExpired) {
       return cached();
     }
@@ -347,26 +354,36 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         byGroup: this.getAcademicCalendarByGroup(),
       };
     } finally {
+      this.deadlineAt = undefined;
       this.syncing = false;
     }
   }
 
-  public async keepAlive(timeoutMs = 8000): Promise<boolean> {
+  public async keepAlive(timeoutMs = 8000): Promise<boolean | 'busy'> {
     const state = this.session;
-    if (!state?.cookies || this.authExpired || this.syncing) return false;
+    if (!state?.cookies || this.authExpired) return false;
+    if (this.syncing) return 'busy';
     this.syncing = true;
+    this.deadlineAt = Date.now() + timeoutMs;
     try {
       await this.refreshAuthenticatedPage(state, timeoutMs);
       return true;
     } catch (error) {
-      if (error instanceof VtopRequestError && error.code === 'AUTH_EXPIRED' && this.session === state) {
-        this.authExpired = true;
-        this.session = undefined;
-        this.lastErrorCode = 'AUTH_EXPIRED';
-        this.lastErrorMessage = error.message;
+      if (error instanceof VtopRequestError && this.session === state) {
+        if (error.code === 'AUTH_EXPIRED') {
+          this.authExpired = true;
+          this.session = undefined;
+          this.lastErrorCode = 'AUTH_EXPIRED';
+          this.lastErrorMessage = error.message;
+        } else if (error.code === 'RATE_LIMITED' && error.retryAfterAt) {
+          this.retryAfterAt = error.retryAfterAt;
+          this.lastErrorCode = 'RATE_LIMITED';
+          this.lastErrorMessage = error.message;
+        }
       }
       return false;
     } finally {
+      this.deadlineAt = undefined;
       this.syncing = false;
     }
   }
@@ -378,15 +395,33 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     return Math.min(timeoutMs, remaining);
   }
 
+  private async requestWithTransientRetry(
+    urlPath: string,
+    options: { method?: string; headers?: Record<string, string>; timeoutMs: number },
+    postData: string | Buffer | null = null
+  ) {
+    const callDeadline = this.deadlineAt ?? (Date.now() + options.timeoutMs);
+    try {
+      const res = await makeHttpsRequest(urlPath, { ...options, timeoutMs: this.requestTimeout(options.timeoutMs) }, postData);
+      if (!isTransientHttpStatus(res.statusCode) || callDeadline - Date.now() <= 350) return res;
+    } catch (err) {
+      if (!isTransientNetError(err) || callDeadline - Date.now() <= 350) throw err;
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    const remaining = callDeadline - Date.now();
+    if (remaining <= 0) throw new VtopRequestError('NETWORK_TIMEOUT', 'VTOP synchronization timed out.');
+    return makeHttpsRequest(urlPath, { ...options, timeoutMs: this.requestTimeout(Math.min(options.timeoutMs, remaining)) }, postData);
+  }
+
   private async refreshAuthenticatedPage(state: SourceAuthSession, timeoutMs: number) {
     let response: Awaited<ReturnType<typeof makeHttpsRequest>>;
     for (const path of ['/vtop/open/page', '/vtop/content']) {
       let target = new URL(path,`https://${this.host}`);
       for (let redirects = 0;; redirects++) {
         try {
-          response = await makeHttpsRequest(target.href, {
+          response = await this.requestWithTransientRetry(target.href, {
             headers: {Cookie:state.cookies!, Referer:`https://${this.host}/vtop/open/page`},
-            timeoutMs: this.requestTimeout(timeoutMs),
+            timeoutMs,
           });
         } catch (error) {
           throw this.transportFailure(error, 'authenticated page');
@@ -786,9 +821,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
     // Intersect with published exam-form availability; never use its first global option.
     let examMenuError: unknown;
-    const viewHtml = await this.makeHttpsPost(
-      '/vtop/examinations/StudExamSchedule', cookies,
-      new URLSearchParams({_csrf:csrf, authorizedID, verifyMenu:'true', x:Date.now().toString()}).toString(), timeoutMs
+    const viewHtml = await this.retryMenuOn404(
+      '/vtop/examinations/StudExamSchedule', personalState,
+      new URLSearchParams({_csrf:String(personalState.csrfToken), authorizedID, verifyMenu:'true', x:Date.now().toString()}).toString(), timeoutMs
     ).catch(error => {
       if (error instanceof VtopRequestError && error.code === 'AUTH_EXPIRED') throw error;
       examMenuError = error;
@@ -838,9 +873,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       if (examMenuError) throw examMenuError;
       if (!options.some(o => o.id === id)) throw new Error('EXAM_SEMESTER_UNAVAILABLE');
       // Loading a timetable changes VTOP's active menu. Reopen exams before searching.
-      await this.makeHttpsPost('/vtop/examinations/StudExamSchedule',personalState.cookies!,new URLSearchParams({_csrf:String(personalState.csrfToken),authorizedID,verifyMenu:'true',x:Date.now().toString()}).toString(),timeoutMs);
+      await this.retryMenuOn404('/vtop/examinations/StudExamSchedule',personalState,new URLSearchParams({_csrf:String(personalState.csrfToken),authorizedID,verifyMenu:'true',x:Date.now().toString()}).toString(),timeoutMs);
       const postBody = new URLSearchParams({authorizedID:String(authorizedID), semesterSubId:id, _csrf:String(personalState.csrfToken)}).toString();
-      const html = await this.makeHttpsPost('/vtop/examinations/doSearchExamScheduleForStudent',personalState.cookies!,postBody,timeoutMs);
+      const html = await this.retryMenuOn404('/vtop/examinations/doSearchExamScheduleForStudent',personalState,postBody,timeoutMs);
       return {id, registrations, html};
     };
     let candidate: Awaited<ReturnType<typeof fetchCandidate>>;
@@ -903,9 +938,10 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       x: Date.now().toString(),
     }).toString();
 
-    return this.makeHttpsPost(
+    const state = this.session ?? { source: 'vtop' as const, cookies, authorizedId: authorizedID, csrfToken: csrf, createdAt: '' };
+    return this.retryMenuOn404(
       '/vtop/processViewTimeTable',
-      cookies,
+      state,
       postBody,
       timeoutMs
     );
@@ -928,8 +964,8 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
     let response: Awaited<ReturnType<typeof makeHttpsRequest>>;
     try {
-      response = await makeHttpsRequest(pathUrl, {
-        method: 'POST', timeoutMs: this.requestTimeout(timeoutMs),
+      response = await this.requestWithTransientRetry(pathUrl, {
+        method: 'POST', timeoutMs,
         headers: {Cookie: cookies, 'Content-Type': 'application/x-www-form-urlencoded', Referer: `https://${this.host}/vtop/open/page`},
       }, body);
     } catch (error) {

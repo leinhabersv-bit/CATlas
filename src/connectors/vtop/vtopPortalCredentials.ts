@@ -56,9 +56,11 @@ export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabe
   let selected=candidates;
   if(source==='vitol' && semesterLabel){
     const term=semesterLabel.match(/fall|winter|summer/i)?.[0]?.toLowerCase(),year=semesterLabel.match(/20\d{2}/)?.[0];
+    const nextYear=year && (term==='winter' || term==='summer') && /20\d{2}[-/]\d{2}/.test(semesterLabel)?String(Number(year)+1):undefined;
     const accountTerm=(label:string)=>/\b(?:winter|win|winsem)(?=\b|\d)/i.test(label)?'winter':/\b(?:fall|fallsem)(?=\b|\d)/i.test(label)?'fall':/\b(?:summer|summersem)(?=\b|\d)/i.test(label)?'summer':undefined;
     const variant = (label:string) => /\bindustry\b/i.test(label) ? 'industry' : /\bspecial\b/i.test(label) ? 'special' : 'regular';
-    const exact=term&&year?candidates.filter(c=>accountTerm(c.label)===term && c.label.includes(year) && variant(c.label)===variant(semesterLabel)):[];
+    const matchesYear=(label:string)=>!!year && (label.includes(year) || (!!nextYear && label.includes(nextYear) && !new RegExp(`(?<!\\d)${nextYear}\\s*[-/]\\s*\\d{2}`).test(label)));
+    const exact=term&&year?candidates.filter(c=>accountTerm(c.label)===term && matchesYear(c.label) && variant(c.label)===variant(semesterLabel)):[];
     const generic=candidates.filter(c=>/^vitol\s*$/i.test(c.label.trim()));
     selected=exact.length?exact:generic;
   }else if(source==='vitol'){

@@ -112,7 +112,7 @@ describe('IntroOverlay Component', () => {
     expect(await screen.findByRole('heading', { name: 'Your academic dashboard' })).toBeDefined();
   });
 
-  it('shows minimal dark loading container without .catlas-boot if intro is dismissed while still loading', () => {
+  it('shows minimal theme-aware loading container without .catlas-boot if intro is dismissed while still loading', () => {
     window.history.replaceState(null, '', '/dashboard');
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
 
@@ -125,6 +125,6 @@ describe('IntroOverlay Component', () => {
     const loader = screen.getByLabelText('Loading CATlas');
     expect(loader).toBeDefined();
     expect(loader.classList.contains('catlas-boot')).toBe(false);
-    expect((loader as HTMLElement).style.background).toBe('#05061a');
+    expect((loader as HTMLElement).style.background).toBe('var(--bg)');
   });
 });

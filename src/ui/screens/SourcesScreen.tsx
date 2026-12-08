@@ -155,7 +155,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           variant="outline"
           onClick={() => canSyncVtop || sourceReports.lms?.isConfigured || sourceReports.vitol?.isConfigured ? void syncSource('all') : onOpenVtop(true)}
           disabled={isOffline || !!syncJob || syncInProgress}
-          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+          leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
         >
           Sync all sources
         </Button>
@@ -189,9 +189,9 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             <span className="workspace-icon is-vtop"><Building2 size={19} aria-hidden="true" /></span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--ink)]">
+                <h2 className="text-base font-bold text-[var(--ink)]">
                   VTOP (Student Academic Portal)
-                </h3>
+                </h2>
                 {renderStatusBadge('vtop')}
               </div>
               <span className="text-xs text-[var(--ink-2)] font-mono">
@@ -278,9 +278,9 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             <span className="workspace-icon is-lms"><BookOpen size={19} aria-hidden="true" /></span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--ink)]">
+                <h2 className="text-base font-bold text-[var(--ink)]">
                   Moodle LMS (Digital Assignments)
-                </h3>
+                </h2>
                 {renderStatusBadge('lms')}
               </div>
               <span className="text-xs text-[var(--ink-2)] font-mono">
@@ -333,9 +333,9 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             <span className="workspace-icon is-vitol"><Laptop size={19} aria-hidden="true" /></span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[var(--ink)]">
+                <h2 className="text-base font-bold text-[var(--ink)]">
                   VITOL (Online Quizzes)
-                </h3>
+                </h2>
                 {renderStatusBadge('vitol')}
               </div>
               <span className="text-xs text-[var(--ink-2)] font-mono">
@@ -385,12 +385,18 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       <Modal isOpen={publishedOpen} onClose={()=>{setPublishedOpen(false);setPublishedAccounts([]);setVitolMessage('');}} closeDisabled={vitolBusy} title="VITOL accounts from VTOP" maxWidth="md">
         <div className="space-y-3">
           <p className="workspace-note">Select the account for your semester. No password entry is needed. Only courses verified against your timetable will be imported.</p>
-          {vitolBusy&&<p role="status">Connecting to your academic portal…</p>}
+          {vitolBusy && (
+            <div className="space-y-2" aria-busy="true">
+              <p className="sr-only" role="status">Connecting to your academic portal…</p>
+              <div className="catlas-skeleton h-14 rounded-lg" aria-hidden="true" />
+              <div className="catlas-skeleton h-14 rounded-lg" aria-hidden="true" />
+            </div>
+          )}
           {publishedAccounts.map((account,index)=><button type="button" key={index} disabled={vitolBusy} className="w-full text-left p-3 rounded-lg border border-[var(--line)] hover:border-[var(--brand)] transition-colors cursor-pointer" onClick={()=>void connectPublished(account)}><strong>{account.label}</strong><span className="block text-xs text-[var(--ink-2)]">{account.host}</span></button>)}
           {vitolMessage&&<p role="alert">{vitolMessage}</p>}
         </div>
       </Modal>
-      <Modal isOpen={lmsLogin} onClose={()=>setLmsLogin(false)} closeDisabled={lmsBusy} title="Connect LMS" maxWidth="md">
+      <Modal isOpen={lmsLogin} onClose={()=>{setLmsLogin(false);setLmsMessage('');}} closeDisabled={lmsBusy} title="Connect LMS" maxWidth="md">
         <form onSubmit={connectLms} className="space-y-4">
           <p className="workspace-note">Use your own LMS account if you changed your Moodle password from VTOP’s default credentials. CATlas retains the session, not your password.</p>
           <label className="block text-sm">VTOP username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
@@ -401,7 +407,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </form>
       </Modal>
       {!lmsLogin&&lmsMessage&&<p role="status" className="workspace-note">{lmsMessage}</p>}
-      <Modal isOpen={vitolLogin} onClose={()=>setVitolLogin(false)} closeDisabled={vitolBusy} title="Connect VITOL" maxWidth="md">
+      <Modal isOpen={vitolLogin} onClose={()=>{setVitolLogin(false);setVitolMessage('');}} closeDisabled={vitolBusy} title="Connect VITOL" maxWidth="md">
         <form onSubmit={connectVitol} className="space-y-4">
           <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password. Quiz imports still require your verified VTOP timetable.</p>
           <label className="block text-sm">VTOP username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>

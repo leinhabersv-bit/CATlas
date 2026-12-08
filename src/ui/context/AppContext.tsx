@@ -480,6 +480,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const clean = groupId.trim();
     if (!clean) return;
     if (isOffline || loadingAcademicGroup) return;
+    const prev = academicCalendarGroupId;
     setAcademicCalendarGroupId(clean);
     if (clean === '__ALL_LOADED__') return;
     const cached = academicCalendarByGroup[clean];
@@ -498,6 +499,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const data = await res.json().catch(() => null);
       if (epoch !== authEpoch.current) return;
       if (!res.ok || !data?.success) {
+        setAcademicCalendarGroupId(prev);
         if (data?.error === 'VTOP_AUTH_EXPIRED') {
           void refreshData();
         }
@@ -509,11 +511,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
     } catch {
       if (epoch !== authEpoch.current) return;
+      setAcademicCalendarGroupId(prev);
       setFeedbackMessage({ text: 'Could not reach VTOP to load that academic calendar.', type: 'warning' });
     } finally {
       if (epoch === authEpoch.current) setLoadingAcademicGroup(null);
     }
-  }, [academicCalendarByGroup, isOffline, loadingAcademicGroup, refreshData]);
+  }, [academicCalendarByGroup, academicCalendarGroupId, isOffline, loadingAcademicGroup, refreshData]);
 
   const disconnectSource=async(source:'vtop'|'lms'|'vitol')=>{
     const epoch=authEpoch.current;
@@ -864,7 +867,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       classroomPending.current = false;
     }
-  }, [applyClassrooms,isOffline]);
+  }, [applyClassrooms, isOffline, refreshData]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -873,7 +876,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setClassroomsLoading(true);
       return;
     }
-    if (isOffline || !['calendar', 'rooms', 'room-detail', 'new-deadline', 'invite'].includes(activeScreen)) return;
+    if (isOffline) {
+      setClassroomsLoading(false);
+      return;
+    }
+    if (!['calendar', 'rooms', 'room-detail', 'new-deadline', 'invite'].includes(activeScreen)) return;
     const epoch = authEpoch.current;
     const controller = new AbortController();
     const refreshClassrooms = async () => {

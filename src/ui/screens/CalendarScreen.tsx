@@ -152,6 +152,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   const cells = Array.from({
     length: view === 'Week' ? 7 : 7 * Math.ceil((monthLength + offset) / 7),
   }, (_, index) => dateForDay(start + index));
+  const periodKey = view === 'Week' ? keyOf(cells[0]!) : `${year}-${month}`;
   const movePeriod = (step: number) => {
     setSelected(keyOf(view === 'Week' ? dateForDay(day + step * 7) : new Date(Date.UTC(year, month - 1 + step, 1))));
   };
@@ -385,7 +386,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
       )}
 
       {view === 'Agenda' ? (
-        <div className="calendar-agenda">
+        <div key={`${view}-${source}`} className="calendar-agenda catlas-cal-swap">
           {byDate.size === 0 && <p className="workspace-note">{emptyMessage}</p>}
           {[...byDate.keys()].sort().map(date => (
             <section key={date}>
@@ -400,7 +401,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
             <div className="calendar-weekdays" aria-hidden="true">
               {weekdays.map(weekday => <span key={weekday}>{weekday}</span>)}
             </div>
-            <div className="calendar-days">
+            <div key={`${view}-${periodKey}-${source}`} className="calendar-days catlas-cal-swap">
               {cells.map(date => {
                 const key = keyOf(date);
                 const items = byDate.get(key) ?? [];
@@ -477,7 +478,9 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
               <h2><time dateTime={selected}>{dayLabel.format(asDate(selected))}</time></h2>
               <span>{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</span>
             </div>
-            {selectedEvents.length ? renderEvents(selectedEvents) : <p className="workspace-note">{emptyMessage}</p>}
+            <div key={`${selected}-${source}-${view}`} className="catlas-cal-swap">
+              {selectedEvents.length ? renderEvents(selectedEvents) : <p className="workspace-note">{emptyMessage}</p>}
+            </div>
             <button className="workspace-text-link calendar-back-to-dates" type="button" onClick={()=>{
               const date = dateGrid.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
               date?.focus({preventScroll:true});

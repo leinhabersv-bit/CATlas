@@ -44,6 +44,19 @@ JEltkYnTAH41QJ6SAWO66GrrUESwN/cgZzL4JLEqz1Y=
 
 export const VTOP_HOST = 'vtopcc.vit.ac.in';
 export const VTOP_CA_BUNDLE = [...tls.rootCertificates, SECTIGO_INTERMEDIATE_PEM];
+export const vtopHttpsAgent = new https.Agent({ keepAlive: true, ca: VTOP_CA_BUNDLE, maxSockets: 4 });
+
+const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504]);
+const TRANSIENT_NET_CODES = new Set(['ECONNRESET', 'EPIPE', 'EAI_AGAIN']);
+
+export function isTransientHttpStatus(status: number): boolean {
+  return TRANSIENT_HTTP_STATUSES.has(status);
+}
+
+export function isTransientNetError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && TRANSIENT_NET_CODES.has(code);
+}
 
 export interface VtopSessionState {
   cookies: string[];
@@ -124,7 +137,7 @@ export function makeHttpsRequest(
       path: targetUrl.pathname + targetUrl.search,
       method: options.method || 'GET',
       headers,
-      ca: VTOP_CA_BUNDLE,
+      agent: vtopHttpsAgent,
       rejectUnauthorized: true,
       timeout: options.timeoutMs || 10000,
     };
@@ -252,25 +265,17 @@ function vtopLoginFailure(html:string): VtopAuthResult | undefined {
   if (form && interactiveLoginForm(form)) {
     return {success:false,error:'VTOP_INTERACTIVE_CHALLENGE',message:'VTOP requires an extra security check.'};
   }
-  // Ignore hidden templates and status messages; they are not the response shown to the student.
-  const window = new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
-  try {
-    const doc = new window.DOMParser().parseFromString(visibleMarkup(html), 'text/html');
-    doc.querySelectorAll('[hidden], [aria-hidden="true"], .d-none, [style]').forEach(element => {
-      const style = element.getAttribute('style') || '';
-      if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true' || element.classList.contains('d-none') || /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(style)) element.remove();
-    });
-    const text=(doc.body?.textContent || '').replace(/\s+/g,' ');
-    if (/invalid\s*captcha|captcha\s*(?:is\s*)?(?:incorrect|invalid)/i.test(text)) {
-      return {success:false,error:'INVALID_CAPTCHA',message:'VTOP rejected the CAPTCHA. Enter the characters from the new image.'};
-    }
-    if (/password\s*(?:(?:has|is)\s*)?expired/i.test(text)) {
-      return {success:false,error:'PASSWORD_EXPIRED',message:'Your VTOP password expired. Change it on the official portal.'};
-    }
-    if (/invalid\s*(?:user\s*name|login\s*id|user\s*id|password|credentials|registration\s*(?:number|no\.?))|user\s*does\s*not\s*exist/i.test(text)) {
-      return {success:false,error:'INVALID_CREDENTIALS',message:'VTOP rejected the username or password.'};
-    }
-  } finally {void window.happyDOM.close();}
+  // Ignore hidden templates, closed modals, and status messages; they are not the response shown to the student.
+  const text = (visibleVtopResponse(visibleMarkup(html)).text || '').replace(/\s+/g, ' ');
+  if (/invalid\s*captcha|captcha\s*(?:is\s*)?(?:incorrect|invalid)/i.test(text)) {
+    return {success:false,error:'INVALID_CAPTCHA',message:'VTOP rejected the CAPTCHA. Enter the characters from the new image.'};
+  }
+  if (/password\s*(?:(?:has|is)\s*)?expired/i.test(text)) {
+    return {success:false,error:'PASSWORD_EXPIRED',message:'Your VTOP password expired. Change it on the official portal.'};
+  }
+  if (/invalid\s*(?:user\s*name|login\s*id|user\s*id|password|credentials|registration\s*(?:number|no\.?))|user\s*does\s*not\s*exist/i.test(text)) {
+    return {success:false,error:'INVALID_CREDENTIALS',message:'VTOP rejected the username or password.'};
+  }
 }
 
 /** The upstream supplies authorizedID/authorizedIDX; neither is the student's input. */
@@ -300,17 +305,35 @@ export async function initVtopSession(store?: CaptchaStore): Promise<VtopInitRes
   return initVtopSessionAttempt(1, store);
 }
 
+async function makeHttpsGetWithRetry(
+  urlPath: string,
+  options: { headers?: Record<string, string>; timeoutMs?: number } = {}
+) {
+  const timeoutMs = options.timeoutMs || 10000;
+  const deadline = Date.now() + timeoutMs;
+  try {
+    const res = await makeHttpsRequest(urlPath, options);
+    if (!isTransientHttpStatus(res.statusCode) || deadline - Date.now() <= 350) return res;
+  } catch (err) {
+    if (!isTransientNetError(err) || deadline - Date.now() <= 350) throw err;
+  }
+  await new Promise((r) => setTimeout(r, 300));
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw Object.assign(new Error('VTOP request timed out'), { code: 'ETIMEDOUT' });
+  return makeHttpsRequest(urlPath, { ...options, timeoutMs: remaining });
+}
+
 async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Promise<VtopInitResult> {
   let cookies: string[] = [];
 
   // Establish the university's ordinary login session before posting prelogin.
   // Preserve cookies on same-origin redirects; do not bypass access restrictions.
   let initialUrl = new URL('/vtop/login', `https://${VTOP_HOST}`);
-  let r1 = await makeHttpsRequest(initialUrl.href);
+  let r1 = await makeHttpsGetWithRetry(initialUrl.href);
   cookies = mergeCookies(cookies, r1.headers['set-cookie']);
   for (let redirects = 0; r1.statusCode >= 300 && r1.statusCode < 400 && r1.headers.location && redirects < 5; redirects++) {
     initialUrl = new URL(String(r1.headers.location), initialUrl);
-    r1 = await makeHttpsRequest(initialUrl.href, {headers:{Cookie:cookies.join('; ')}});
+    r1 = await makeHttpsGetWithRetry(initialUrl.href, {headers:{Cookie:cookies.join('; ')}});
     cookies = mergeCookies(cookies, r1.headers['set-cookie']);
   }
   checkLoginAccess(r1);
@@ -346,7 +369,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
   let pageWithCaptcha = r2;
   // UniCC explicitly loads the login page after prelogin setup.
   if (r2.statusCode === 200 && !studentLoginForm(r2.body)) {
-    pageWithCaptcha = await makeHttpsRequest('/vtop/login', {headers:{Cookie:cookies.join('; ')}});
+    pageWithCaptcha = await makeHttpsGetWithRetry('/vtop/login', {headers:{Cookie:cookies.join('; ')}});
     cookies = mergeCookies(cookies, pageWithCaptcha.headers['set-cookie']);
   }
   let redirectCount = 0;
@@ -356,7 +379,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
   while (nextUrl && redirectCount < 5) {
     redirectCount++;
     currentUrl = new URL(nextUrl, currentUrl);
-    pageWithCaptcha = await makeHttpsRequest(currentUrl.href, {
+    pageWithCaptcha = await makeHttpsGetWithRetry(currentUrl.href, {
       headers: {
         Cookie: cookies.join('; '),
         Referer: `https://${VTOP_HOST}/vtop/login`,
@@ -398,7 +421,7 @@ async function initVtopSessionAttempt(attempt: number, store?: CaptchaStore): Pr
       ? captchaImage
       : `https://${VTOP_HOST}${captchaImage.startsWith('/') ? '' : '/vtop/'}${captchaImage}`;
 
-    const imgRes = await makeHttpsRequest(imgUrl, {
+    const imgRes = await makeHttpsGetWithRetry(imgUrl, {
       headers: {
         Cookie: cookies.join('; '),
         Referer: `https://${VTOP_HOST}/vtop/login`,

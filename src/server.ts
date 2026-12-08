@@ -314,7 +314,7 @@ app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Resp
     return res.status(409).json({ success: false, error: 'VTOP_NOT_CONNECTED', message: 'Reconnect VTOP to load this academic calendar.' });
   }
   try {
-    const result = await vtop.syncAcademicCalendar(vtopSession, 15_000, rawGroup, true);
+    const result = await vtop.syncAcademicCalendar(vtopSession, rawGroup === '__ALL_GROUPS__' ? 25_000 : 15_000, rawGroup, true);
     if (vtop.getStatusReport().status === 'auth_required') {
       if (store && !await store.activeJob(session.user.studentId)) {
         await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
@@ -744,7 +744,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   if (syncResult.errorClassification !== 'AUTH_EXPIRED') {
     const vtopSession = connector.getSession();
     if (vtopSession) {
-      await connector.syncAcademicCalendar(vtopSession, 12_000).catch(() => {});
+      await connector.syncAcademicCalendar(vtopSession, 20_000).catch(() => {});
     }
   }
   if (syncResult.success) {
@@ -864,7 +864,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       if (key === 'vtop' && result.errorClassification !== 'AUTH_EXPIRED') {
         const vtopSession = connectors.vtop.getSession();
         if (vtopSession && Date.now() < deadlineAt - 2000) {
-          await connectors.vtop.syncAcademicCalendar(vtopSession, Math.min(16_000, Math.max(2000, deadlineAt - Date.now()))).catch(() => {});
+          await connectors.vtop.syncAcademicCalendar(vtopSession, Math.min(24_000, Math.max(2000, deadlineAt - Date.now()))).catch(() => {});
         }
       }
       if (!result.success) {

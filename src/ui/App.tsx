@@ -291,6 +291,7 @@ export function App() {
         </div>
         {((page==='settings' && isAuthenticated) || (!isLanding && installButton)) && <footer className="workspace-footer">
           {(page==='settings' && isAuthenticated) && <span>Created by <strong>RITHIK SV</strong></span>}
+          {(page==='settings' && isAuthenticated) && !isLanding && installButton && <span aria-hidden="true"> · </span>}
           {!isLanding && installButton}
         </footer>}
       </main>

@@ -187,7 +187,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
                 <i />
                 {origin.toUpperCase()}
               </span>
-              {event.kind && <span className="chip plain">{event.kind}</span>}
+              {event.kind && <span className="chip plain">{event.kind.toUpperCase()}</span>}
               {event.provenance && (density !== 'calendar' || origin === 'room') && <span className="chip plain">{event.provenance}</span>}
               {event.slot && <span className="chip plain">Slot {event.slot}</span>}
             </div>
@@ -219,7 +219,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
             <span className="meta-label">{isPortalWork || density ? 'Course' : 'Course and class'}</span>
             <span className="meta-val">
               {event.courseCode}
-              {!isPortalWork && !density && <span className="sub">{event.classId}</span>}
+              {!isPortalWork && !density && event.classId && <span className="sub catlas-class-id">{event.classId}</span>}
             </span>
           </div>
           {!isPortalWork && !density && <div className="meta-item">

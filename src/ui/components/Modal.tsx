@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export interface ModalProps {
@@ -82,9 +83,9 @@ export const Modal: React.FC<ModalProps> = ({
     xl: 'max-w-2xl',
   };
 
-  return (
+  const dialog = (
     <div 
-      className={`catlas-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm ${mobileSheet ? 'workspace-sheet-backdrop' : ''}`}
+      className={`catlas-modal-backdrop fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm ${mobileSheet ? 'workspace-sheet-backdrop' : ''}`}
       onMouseDown={(e) => { backdropDownRef.current = e.target === e.currentTarget; }}
       onClick={(e) => {
         const startedOnBackdrop = backdropDownRef.current;
@@ -123,4 +124,6 @@ export const Modal: React.FC<ModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };

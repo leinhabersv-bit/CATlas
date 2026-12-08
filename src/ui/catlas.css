@@ -57,10 +57,18 @@ html.dark {
   min-width: 0;
 }
 .catlas-modal-backdrop {
+  z-index: 100;
+  overflow-y: auto;
   animation: catlas-backdrop-in 160ms ease-out both;
 }
 .catlas-modal-panel {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
   animation: catlas-modal-in 220ms var(--ease-spring) both;
+}
+html.dark .catlas-modal-panel,
+.dark .catlas-modal-panel {
+  color-scheme: dark;
 }
 @media (max-width: 600px) {
   .workspace-sheet-backdrop > .catlas-modal-panel {
@@ -359,7 +367,7 @@ html.dark {
 }
 .catlas-outline:active { transform: scale(.985); }
 
-/* Metric shortcuts */
+.workspace-shortcuts { align-items: stretch; }
 .workspace-shortcut {
   padding: 18px;
   gap: 14px;
@@ -485,7 +493,7 @@ html.dark {
 .catlas-next button:active { transform: scale(.98); }
 
 /* Agenda panel */
-.catlas-agenda { align-content: start; gap: 6px; }
+.catlas-agenda { align-self: start; align-content: start; gap: 6px; }
 .catlas-agenda-row {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr) 15px;
@@ -639,6 +647,8 @@ html.dark {
 }
 .sync-picker {
   border-radius: 18px;
+  width: min(94vw, 520px);
+  max-width: min(94vw, 520px);
 }
 .sync-option {
   min-height: 58px;
@@ -646,6 +656,9 @@ html.dark {
 }
 .calendar-day {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   min-height: 92px;
   gap: 5px;
   padding: 7px 6px 6px;
@@ -682,11 +695,26 @@ html.dark {
 }
 
 /* Day type label chips (spacious, color-coded, mobile-safe) */
-.calendar-day-badge,
+.calendar-day-badge {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: .64rem;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: .01em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .catlas-day-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   max-width: 100%;
   padding: 2px 6px;
   border-radius: 6px;
@@ -697,6 +725,14 @@ html.dark {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.calendar-day-badge-full {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .calendar-day-badge-short { display: none; }
 :is(.calendar-day-badge, .catlas-day-pill)[data-day-type=holiday] {
@@ -727,16 +763,21 @@ html.dark {
   gap: 2px;
   width: 100%;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 .calendar-acal-detail {
   display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   font-size: .67rem;
   font-weight: 600;
   line-height: 1.3;
   color: var(--ink-2);
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .calendar-acal-detail[data-highlight=true],
 .calendar-acal-detail-mobile[data-highlight=true],
@@ -829,24 +870,40 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
     font-size: .78rem;
   }
   .calendar-day-badge {
+    display: block;
     width: 100%;
-    padding: 2px 2px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 2px 3px;
     font-size: .58rem;
     border-radius: 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .calendar-day-badge-full { display: none; }
-  .calendar-day-badge-short { display: inline; }
+  .calendar-day-badge-short {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .calendar-acal-details { display: none; }
   .calendar-acal-detail-mobile {
     display: block;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     font-size: .55rem;
     font-weight: 680;
     line-height: 1.2;
     text-align: center;
     color: var(--ink-2);
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .catlas-acal-legend {
     gap: 6px 10px;
@@ -1037,6 +1094,33 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
 .planner-intro-copy { display: grid; gap: 8px; }
 .planner-intro-tagline { margin: 0; max-width: 28rem; color: var(--hero-text); font-size: .98rem; line-height: 1.5; }
 
+/* Checkboxes, class IDs, and dropdown polish */
+.catlas-checkbox-label {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+.catlas-checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.catlas-class-id {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-semester-select {
+  white-space: nowrap;
+  flex-wrap: nowrap;
+  min-height: 44px;
+  max-width: 100%;
+}
+
 /* Classrooms responsive geometry */
 .classroom-page { gap: clamp(14px, 2vw, 22px); }
 .classroom-layout { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
@@ -1082,9 +1166,11 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   .catlas-page-heading { align-items: center; }
   .catlas-page-heading h1 { font-size: 1.85rem; }
   .catlas-page-heading .catlas-outline { display: none; }
-  .workspace-shortcut { gap: 8px; padding: 11px; }
+  .workspace-shortcut { height: 100%; justify-content: flex-start; gap: 8px; padding: 10px; }
+  .workspace-shortcut > span:nth-child(2) { flex: 0 0 auto; width: 100%; display: grid; gap: 2px; }
   .workspace-shortcut strong { font-size: 1.65rem; }
-  .workspace-shortcut span span { font-size: .74rem; }
+  .workspace-shortcut span span { font-size: .74rem; line-height: 1.25; overflow-wrap: normal; word-break: normal; }
+  .catlas-class-id { font-size: .68rem; letter-spacing: -.01em; }
   .catlas-next { padding: 20px; border-radius: 17px; }
   .catlas-empty-exams-image { max-width: 100%; }
   .workspace-landing-hero { min-height: 0; }
@@ -1096,12 +1182,12 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   .workspace-landing-intro { padding: 24px; }
 }
 @media (max-width: 390px) {
-  .workspace-header-inner { gap: 6px; padding-inline: 16px; }
-  .workspace-brand { font-size: 1.14rem; gap: 5px; }
+  .workspace-header-inner { gap: 6px; padding-inline: 12px; }
+  .workspace-brand { font-size: 1.12rem; gap: 5px; }
   .workspace-brand img { width: 28px; height: 28px; }
   .workspace-header-actions .workspace-icon-button,
-  .workspace-header-actions .workspace-help-button { min-width: 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; }
-  .workspace-sync-button { padding-inline: 8px; }
+  .workspace-header-actions .workspace-help-button { min-width: 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; }
+  .workspace-sync-button { padding-inline: 10px; }
 }
 @media (max-width: 360px) { .classroom-entry-actions { grid-template-columns: minmax(0, 1fr); } }
 

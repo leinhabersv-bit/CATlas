@@ -26,7 +26,7 @@ export function SettingsScreen() {
     </section>
     <section className="workspace-panel" aria-labelledby="settings-alerts">
       <div className="classroom-panel-heading"><Bell size={20} aria-hidden="true"/><h2 id="settings-alerts">Alerts</h2></div>
-      <label className="flex items-center gap-2">
+      <label className="catlas-checkbox-label">
         <input type="checkbox" checked={plannerAlertsEnabled} disabled={savingAlerts} onChange={async event=>{
           const enabled = event.target.checked;
           setSavingAlerts(true);

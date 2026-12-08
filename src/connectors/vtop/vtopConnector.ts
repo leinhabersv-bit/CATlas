@@ -317,9 +317,96 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     }
 
     const groups = this.getAcademicCalendarGroups();
+    const cleanRequested = requestedGroupId?.trim();
+    const isAllGroups = !cleanRequested || cleanRequested === '__ALL_GROUPS__';
+
+    if (isAllGroups) {
+      const primaryGroup = resolveCalendarClassGroup(
+        this.semesterId,
+        this.academicCalendarGroupId || groups[0]?.id || 'ALL',
+        groups
+      );
+      const existingPrimary = this.academicCalendarByGroup[primaryGroup];
+      if (cleanRequested === '__ALL_GROUPS__' && Array.isArray(existingPrimary) && existingPrimary.length > 0) {
+        if (this.session === state) {
+          this.academicCalendarGroupId = primaryGroup;
+          if (!this.academicCalendar.length) {
+            this.academicCalendar = existingPrimary;
+          }
+        }
+      } else {
+        let primaryEntries: AcademicCalendarEntry[];
+        try {
+          primaryEntries = await this.calendarConnector.fetchSemesterCalendar(post, {
+            semesterId: this.semesterId,
+            authorizedId: state.authorizedId,
+            csrfToken: state.csrfToken,
+            classGroupId: primaryGroup,
+            availableGroups: groups,
+            timeoutMs,
+            deadlineAt: this.deadlineAt,
+          });
+        } catch (err) {
+          if (this.authExpired) return cached();
+          throw err;
+        }
+        if (this.authExpired) {
+          return cached();
+        }
+        if (this.session === state) {
+          this.academicCalendarGroupId = primaryGroup;
+          this.academicCalendarByGroup[primaryGroup] = primaryEntries;
+          if (primaryEntries.length > 0 || !this.academicCalendar.length) {
+            this.academicCalendar = primaryEntries;
+          }
+        }
+      }
+
+      if (!this.semesterId.endsWith('07') && !this.authExpired && !(this.retryAfterAt && this.retryAfterAt > Date.now())) {
+        const remainingGroups = groups.filter(
+          g => g.id !== primaryGroup && !Array.isArray(this.academicCalendarByGroup[g.id])
+        );
+        const groupBatchSize = 2;
+        for (let i = 0; i < remainingGroups.length; i += groupBatchSize) {
+          if (this.authExpired || (this.retryAfterAt && this.retryAfterAt > Date.now())) break;
+          if (this.deadlineAt !== undefined && Date.now() >= this.deadlineAt - 2000) break;
+          const batch = remainingGroups.slice(i, i + groupBatchSize);
+          await Promise.all(
+            batch.map(async (g) => {
+              if (this.authExpired || (this.retryAfterAt && this.retryAfterAt > Date.now())) return;
+              if (this.deadlineAt !== undefined && Date.now() >= this.deadlineAt - 2000) return;
+              try {
+                const groupEntries = await this.calendarConnector.fetchSemesterCalendar(post, {
+                  semesterId: this.semesterId!,
+                  authorizedId: state.authorizedId!,
+                  csrfToken: state.csrfToken!,
+                  classGroupId: g.id,
+                  availableGroups: groups,
+                  timeoutMs: Math.min(timeoutMs, 8000),
+                  deadlineAt: this.deadlineAt,
+                });
+                if (!this.authExpired && this.session === state) {
+                  this.academicCalendarByGroup[g.id] = groupEntries;
+                }
+              } catch {
+                // Individual optional track failure should not abort primary calendar sync.
+              }
+            })
+          );
+        }
+      }
+
+      return {
+        groupId: this.academicCalendarGroupId,
+        groups: this.getAcademicCalendarGroups(),
+        entries: this.getAcademicCalendar(),
+        byGroup: this.getAcademicCalendarByGroup(),
+      };
+    }
+
     const groupId = resolveCalendarClassGroup(
       this.semesterId,
-      requestedGroupId?.trim() || this.academicCalendarGroupId || groups[0]?.id || 'ALL',
+      cleanRequested,
       groups
     );
     let entries: AcademicCalendarEntry[];
@@ -350,7 +437,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       return {
         groupId: this.academicCalendarGroupId,
         groups: this.getAcademicCalendarGroups(),
-        entries,
+        entries: this.getAcademicCalendar(),
         byGroup: this.getAcademicCalendarByGroup(),
       };
     } finally {

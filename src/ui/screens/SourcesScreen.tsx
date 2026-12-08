@@ -170,7 +170,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       {dailySync?.available && <section className="workspace-panel" aria-labelledby="daily-sync-title">
         <div className="workspace-section-heading">
           <h2 id="daily-sync-title">Daily sync</h2>
-          <label className="flex items-center gap-2 text-sm">
+          <label className="catlas-checkbox-label text-sm">
             <input type="checkbox" checked={dailySync.enabled} disabled={savingDaily} onChange={async event=>{
               setSavingDaily(true);
               try { await setDailySync(event.target.checked); }
@@ -237,11 +237,11 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           </div>
         )}
         {sourceReports.vtop?.semesters?.length ? (
-          <label className="block text-xs text-[var(--ink-2)]">Academic semester
+          <label className="block min-w-0 max-w-full text-xs text-[var(--ink-2)]">Academic semester
             <select aria-label="Academic semester" value={sourceReports.vtop.semesterId || ''}
               disabled={!canSyncVtop || isOffline || !!syncJob || syncInProgress}
               onChange={e => { if (e.target.value) void syncSource('vtop', e.target.value); }}
-              className="block mt-1 p-2 rounded-lg bg-[var(--surface-2)] border border-[var(--line)] text-[var(--ink)]">
+              className="workspace-semester-select block w-full sm:w-auto max-w-full mt-1 px-3 py-2 rounded-lg bg-[var(--surface-2)] border border-[var(--line)] text-[var(--ink)]">
               <option value="" disabled>Choose a semester to sync</option>
               {sourceReports.vtop.semesters.map(s => <option key={s.id} value={s.id}>{s.label || s.id}</option>)}
             </select>

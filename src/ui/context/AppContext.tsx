@@ -481,12 +481,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!clean) return;
     if (isOffline || loadingAcademicGroup) return;
     const prev = academicCalendarGroupId;
-    setAcademicCalendarGroupId(clean);
-    if (clean === '__ALL_LOADED__') return;
-    const cached = academicCalendarByGroup[clean];
-    if (Array.isArray(cached) && cached.length > 0) {
-      setAcademicCalendar(cached);
+    if (clean === '__ALL_LOADED__') {
+      setAcademicCalendarGroupId(clean);
       return;
+    }
+    if (clean !== '__ALL_GROUPS__') {
+      setAcademicCalendarGroupId(clean);
+      const cached = academicCalendarByGroup[clean];
+      if (Array.isArray(cached) && cached.length > 0) {
+        setAcademicCalendar(cached);
+        return;
+      }
     }
     const epoch = authEpoch.current;
     setLoadingAcademicGroup(clean);
@@ -507,8 +512,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       if (Array.isArray(data.groups) && data.groups.length > 0) setAcademicCalendarGroups(mergeCalendarGroups(data.groups));
-      if (data.byGroup && typeof data.byGroup === 'object') setAcademicCalendarByGroup(data.byGroup);
+      if (data.byGroup && typeof data.byGroup === 'object') {
+        setAcademicCalendarByGroup(current => ({ ...current, ...data.byGroup }));
+      }
       if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
+      setAcademicCalendarGroupId(data.groupId || data.classGroupId || prev);
     } catch {
       if (epoch !== authEpoch.current) return;
       setAcademicCalendarGroupId(prev);

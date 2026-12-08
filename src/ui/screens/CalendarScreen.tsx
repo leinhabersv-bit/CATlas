@@ -181,6 +181,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     ).values(),
   ];
   const calendarGroups = mergeCalendarGroups(academicCalendarGroups);
+  const hasMissingGroups = calendarGroups.some(g => !Array.isArray(academicCalendarByGroup[g.id]));
   const autoLoadedAll = useRef(false);
   useEffect(() => {
     if (
@@ -188,13 +189,13 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
       !syncJob &&
       !syncInProgress &&
       !loadingAcademicGroup &&
-      displayedAcademicEntries.length === 0 &&
+      (displayedAcademicEntries.length === 0 || hasMissingGroups) &&
       (examSync?.status === 'live_synced' || examSync?.status === 'connected') &&
       typeof selectAcademicCalendarGroup === 'function' &&
       !autoLoadedAll.current
     ) {
       autoLoadedAll.current = true;
-      void selectAcademicCalendarGroup('ALL');
+      void selectAcademicCalendarGroup('__ALL_GROUPS__');
     }
   }, [
     isOffline,
@@ -202,6 +203,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     syncInProgress,
     loadingAcademicGroup,
     displayedAcademicEntries.length,
+    hasMissingGroups,
     examSync?.status,
     selectAcademicCalendarGroup,
   ]);
@@ -214,13 +216,21 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   }
   const academicEvents: CalendarItem[] = displayedAcademicEntries.map(entry => {
     const groupLabel = entry.classGroupId ? groupLabelById.get(entry.classGroupId) : undefined;
+    const category = entry.category?.trim();
+    const typeLabel = academicTypeLabels[entry.type];
+    const showCategory = Boolean(
+      category &&
+      category.toLowerCase() !== 'general' &&
+      !entry.title.toLowerCase().includes(category.toLowerCase()) &&
+      !typeLabel.toLowerCase().includes(category.toLowerCase())
+    );
     return {
       id: entry.id,
       title: entry.title,
       detail: entry.detail,
       origin: 'academic',
       date: entry.date,
-      label: `VTOP Academic Calendar${groupLabel ? ` · ${groupLabel}` : ''} · ${academicTypeLabels[entry.type]}${entry.category && entry.category !== 'General' ? ` (${entry.category})` : ''}`,
+      label: `VTOP Academic Calendar${groupLabel ? ` · ${groupLabel}` : ''} · ${typeLabel}${showCategory ? ` (${category})` : ''}`,
       academicType: entry.type,
     };
   });
@@ -264,22 +274,47 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     else if (examSync?.status !== 'live_synced') emptyMessage = 'No verified exam schedule yet.';
   }
 
+  const shouldShowEventDetail = (event: CalendarItem): boolean => {
+    if (!event.detail) return false;
+    const trimmed = event.detail.trim();
+    if (!trimmed) return false;
+    if (event.title.toLowerCase().includes(trimmed.toLowerCase())) return false;
+    const unwrapped = trimmed.replace(/^\(\s*|\s*\)$/g, '').trim();
+    if (unwrapped && event.title.toLowerCase().includes(unwrapped.toLowerCase())) return false;
+    if (event.academicType) {
+      const typeLabel = academicTypeLabels[event.academicType].toLowerCase();
+      if (trimmed.toLowerCase() === `(${typeLabel})` || unwrapped.toLowerCase() === typeLabel) {
+        return false;
+      }
+    }
+    return true;
+  };
+
   const renderEvents = (items: CalendarItem[]) => (
     <ul className="planner-event-list">
       {items.map(event => {
         const link = safeHref(event.link);
+        const showDetail = shouldShowEventDetail(event);
         return (
         <li key={event.id} className="planner-event" data-event-id={event.id} data-past={event.past || undefined} data-academic-type={event.academicType}>
           <i style={{background:event.academicType === 'holiday' ? 'var(--bad)' : event.academicType === 'no_instructional' ? 'var(--ink-3)' : event.academicType === 'exam' ? 'var(--warn)' : getSourceColor(event.origin)}} aria-hidden="true"/>
           <div className="min-w-0">
             <div className="catlas-event-title-row">
               <strong>{link && !isOffline ? <a className="workspace-text-link" href={link} target="_blank" rel="noopener noreferrer">{event.title}</a> : event.title}</strong>
-              {event.detail && (
-                <span className="catlas-acal-event-detail" data-highlight={isHighlightedDetail(event.detail) || undefined}>
-                  {event.detail}
-                </span>
+              {showDetail && (
+                <>
+                  {' '}
+                  <span className="catlas-acal-event-detail" data-highlight={isHighlightedDetail(event.detail!) || undefined}>
+                    {event.detail}
+                  </span>
+                </>
               )}
-              {event.academicType && <span className="catlas-day-pill" data-day-type={event.academicType}>{academicTypeLabels[event.academicType]}</span>}
+              {event.academicType && (
+                <>
+                  {' '}
+                  <span className="catlas-day-pill" data-day-type={event.academicType}>{academicTypeLabels[event.academicType]}</span>
+                </>
+              )}
             </div>
             <p className="calendar-event-meta">{event.label}{event.time ? ' · ' + event.time + ' IST' : ''}{event.past ? (event.origin === 'vtop' ? ' · Past exam' : ' · Past') : ''}</p>
             {event.notes && <p className="calendar-event-note">{event.notes}</p>}
@@ -355,7 +390,9 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
           {displayedAcademicEntries.length > 0 && <span className="block mt-1 text-xs text-[var(--ink-2)]">Academic calendar synced · {displayedAcademicEntries.length} entries</span>}
           {loadingAcademicGroup && (
             <span className="block mt-1 text-xs text-[var(--brand)] font-semibold">
-              Loading {groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…
+              {loadingAcademicGroup === '__ALL_GROUPS__'
+                ? 'Loading all academic calendar tracks…'
+                : `Loading ${groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…`}
             </span>
           )}
         </p>
@@ -385,17 +422,33 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
         </div>
       )}
 
-      {view === 'Agenda' ? (
-        <div key={`${view}-${source}`} className="calendar-agenda catlas-cal-swap">
-          {byDate.size === 0 && <p className="workspace-note">{emptyMessage}</p>}
-          {[...byDate.keys()].sort().map(date => (
-            <section key={date}>
-              <h2><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h2>
-              {renderEvents(byDate.get(date)!)}
-            </section>
-          ))}
-        </div>
-      ) : (
+      {view === 'Agenda' ? (() => {
+        const sortedDates = [...byDate.keys()].sort();
+        const upcomingDates = sortedDates.filter(date => date >= today);
+        const earlierDates = sortedDates.filter(date => date < today).reverse();
+        return (
+          <div key={`${view}-${source}`} className="calendar-agenda catlas-cal-swap">
+            {byDate.size === 0 && <p className="workspace-note">{emptyMessage}</p>}
+            {upcomingDates.map(date => (
+              <section key={date}>
+                <h2><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h2>
+                {renderEvents(byDate.get(date)!)}
+              </section>
+            ))}
+            {earlierDates.length > 0 && (
+              <div className="calendar-agenda-earlier" role="region" aria-label="Earlier">
+                <h2 className="calendar-agenda-section-title">Earlier</h2>
+                {earlierDates.map(date => (
+                  <section key={date}>
+                    <h3><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h3>
+                    {renderEvents(byDate.get(date)!)}
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })() : (
         <div className="calendar-layout">
           <section ref={dateGrid} className="calendar-sheet" aria-label={view === 'Week' ? 'Week dates' : 'Month dates'}>
             <div className="calendar-weekdays" aria-hidden="true">
@@ -439,6 +492,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
                           {acalDetails.map(detailText => (
                             <span
                               key={detailText}
+                              title={detailText}
                               className="calendar-acal-detail"
                               data-highlight={isHighlightedDetail(detailText) || undefined}
                             >
@@ -448,6 +502,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
                         </span>
                         <span
                           className="calendar-acal-detail-mobile"
+                          title={acalDetails.join(', ')}
                           data-highlight={acalDetails.some(isHighlightedDetail) || undefined}
                           aria-hidden="true"
                         >

@@ -180,12 +180,12 @@ describe('UI Components Unit Tests', () => {
         <VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />
       );
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
-      expect(screen.getByLabelText<HTMLInputElement>('Registration number').value).toBe('21BCE1000');
+      expect(screen.getByLabelText<HTMLInputElement>('VTOP username').value).toBe('21BCE1000');
 
       rerender(<VtopConnectModal isOpen={false} onChallenge={vi.fn()} onClose={vi.fn()} />);
       rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
-      expect(screen.getByLabelText<HTMLInputElement>('Registration number').value).toBe('21BCE1000');
+      expect(screen.getByLabelText<HTMLInputElement>('VTOP username').value).toBe('21BCE1000');
     });
 
     it('supports silent Credential Management API autofill on open and focuses CAPTCHA when loaded', async () => {
@@ -218,7 +218,7 @@ describe('UI Components Unit Tests', () => {
         render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
         await screen.findByText('Saved sign-in filled. Complete the VTOP check to continue.');
         expect(get).toHaveBeenCalledWith({ password: true, mediation: 'silent' });
-        expect(screen.getByLabelText<HTMLInputElement>('Registration number').value).toBe('22BCE2048');
+        expect(screen.getByLabelText<HTMLInputElement>('VTOP username').value).toBe('22BCE2048');
         expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('secret-pass');
         const captchaInput = await screen.findByLabelText<HTMLInputElement>('CAPTCHA characters');
         await waitFor(() => expect(document.activeElement).toBe(captchaInput));
@@ -254,7 +254,7 @@ describe('UI Components Unit Tests', () => {
         await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
         expect(get).toHaveBeenCalledWith({ password: true, mediation: 'silent' });
         expect(screen.queryByRole('alert')).toBeNull();
-        expect(screen.getByLabelText<HTMLInputElement>('Registration number').value).toBe('23BCE0101');
+        expect(screen.getByLabelText<HTMLInputElement>('VTOP username').value).toBe('23BCE0101');
       } finally {
         if (prior) Object.defineProperty(navigator, 'credentials', prior);
         else Reflect.deleteProperty(navigator, 'credentials');
@@ -310,7 +310,7 @@ describe('UI Components Unit Tests', () => {
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(fetchVtopCaptcha).toHaveBeenCalledTimes(1);
 
-      fireEvent.change(screen.getByLabelText('Registration number'), { target: { value: '21BCE1000' } });
+      fireEvent.change(screen.getByLabelText('VTOP username'), { target: { value: '21BCE1000' } });
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret-pass' } });
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'), { target: { value: 'ABC123' } });
       fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));

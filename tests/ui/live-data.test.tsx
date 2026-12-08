@@ -81,7 +81,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     const onClose=vi.fn();
     render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={onClose}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-    const username=screen.getByLabelText<HTMLInputElement>('Registration number');
+    const username=screen.getByLabelText<HTMLInputElement>('VTOP username');
     const password=screen.getByLabelText<HTMLInputElement>('Password');
     expect(screen.queryByRole('checkbox',{name:/password-manager autofill/})).toBeNull();
     expect(password.form?.getAttribute('autocomplete')).toBe('on');
@@ -409,7 +409,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
       expect(screen.getByRole('dialog',{name:'Sign in to CATlas'})).toBeDefined();
       expect(screen.queryByText(/VTOP requested a quick CAPTCHA check/)).toBeNull();
-      fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('VTOP username'),{target:{value:'SYNTHETIC'}});
       fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
       fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
@@ -426,7 +426,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={vi.fn()}/>);
     await screen.findByRole('img',{name:'VTOP CAPTCHA'});
     expect(document.querySelector('video')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+    fireEvent.change(screen.getByLabelText('VTOP username'),{target:{value:'SYNTHETIC'}});
     fireEvent.change(screen.getByLabelText('Password'),{target:{value:' exact synthetic password '}});
     fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'MANUAL'}});
     const form=(screen.getByLabelText('Password') as HTMLInputElement).form!;
@@ -574,7 +574,7 @@ describe('React authentication state',()=>{
       render(<AppProvider><App/></AppProvider>);
       fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('VTOP username'),{target:{value:'SYNTHETIC'}});
       fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
       fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
@@ -622,7 +622,7 @@ describe('React authentication state',()=>{
         fireEvent.click(within(vtopSection).getByRole('button',{name:'Enter CAPTCHA',exact:true}));
       }
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      fireEvent.change(screen.getByLabelText('Registration number'),{target:{value:'SYNTHETIC'}});
+      fireEvent.change(screen.getByLabelText('VTOP username'),{target:{value:'SYNTHETIC'}});
       fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
       fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
@@ -1075,7 +1075,7 @@ describe('React authentication state',()=>{
       fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }));
       await screen.findByRole('dialog', { name: 'Safety check — Enter CAPTCHA' });
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
-      fireEvent.change(screen.getByLabelText('Registration number'), { target: { value: 'SYNTHETIC' } });
+      fireEvent.change(screen.getByLabelText('VTOP username'), { target: { value: 'SYNTHETIC' } });
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'), { target: { value: 'FIXTURE' } });
       fireEvent.click(screen.getByRole('button', { name: 'Verify CAPTCHA' }));

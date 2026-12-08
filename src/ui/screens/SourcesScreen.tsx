@@ -393,7 +393,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       <Modal isOpen={lmsLogin} onClose={()=>setLmsLogin(false)} closeDisabled={lmsBusy} title="Connect LMS" maxWidth="md">
         <form onSubmit={connectLms} className="space-y-4">
           <p className="workspace-note">Use your own LMS account if you changed your Moodle password from VTOP’s default credentials. CATlas retains the session, not your password.</p>
-          <label className="block text-sm">Registration number<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
+          <label className="block text-sm">VTOP username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
           <label className="block text-sm">LMS portal<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value="lms.vit.ac.in" readOnly/></label>
           <label className="block text-sm">LMS password<input name="password" type="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></label>
           {lmsMessage&&<p role="alert">{lmsMessage}</p>}
@@ -404,7 +404,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       <Modal isOpen={vitolLogin} onClose={()=>setVitolLogin(false)} closeDisabled={vitolBusy} title="Connect VITOL" maxWidth="md">
         <form onSubmit={connectVitol} className="space-y-4">
           <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password. Quiz imports still require your verified VTOP timetable.</p>
-          <label className="block text-sm">Registration number<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
+          <label className="block text-sm">VTOP username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
           <label className="block text-sm">VITOL portal<select className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={vitolSite} onChange={event=>setVitolSite(event.target.value)}><option value="vitolcc">vitolcc.vit.ac.in</option><option value="vitolcc1">vitolcc1.vit.ac.in</option><option value="vitolcc2">vitolcc2.vit.ac.in</option></select></label>
           <label className="block text-sm">VITOL password<input name="password" type="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></label>
           {vitolMessage&&<p role="alert">{vitolMessage}</p>}

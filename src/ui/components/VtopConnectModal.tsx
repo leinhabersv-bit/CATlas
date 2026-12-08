@@ -171,7 +171,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     const submittedUsername = String(fields.get('username') ?? '').trim();
     const submittedPassword = String(fields.get('password') ?? '');
     if (!submittedUsername) {
-      setErrorMessage('Please enter your VTOP Registration Number.');
+      setErrorMessage('Please enter your VTOP username.');
       return;
     }
     if (!submittedPassword) {
@@ -240,7 +240,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
           <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3">
             <div>
               <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                Registration number
+                VTOP username
               </label>
               <input
                 id="vtop-username" name="username" autoComplete="username" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
@@ -280,29 +280,31 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
             </div>
 
             <div className="p-3.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] space-y-2.5">
-              <div className="flex items-start gap-2.5">
-                <span className="workspace-icon is-vtop"><ShieldCheck size={18} aria-hidden="true"/></span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-sm">{isReconnect ? 'Quick safety check' : 'VTOP sign-in'}</p>
-                  <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-snug">{isReconnect
-                    ? 'We do this for your safety — just enter the CAPTCHA to continue.'
-                    : 'Sign in with your VTOP registration number and password. CATlas connects your published LMS and VITOL accounts when available.'}</p>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <span className="workspace-icon is-vtop"><ShieldCheck size={18} aria-hidden="true"/></span>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm">{isReconnect ? 'Quick safety check' : 'VTOP sign-in'}</p>
+                    <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-snug">{isReconnect
+                      ? 'We do this for your safety — just enter the CAPTCHA to continue.'
+                      : 'Sign in with your VTOP username and password. CATlas connects your published LMS and VITOL accounts when available.'}</p>
+                  </div>
                 </div>
+                <a className="workspace-text-link text-xs shrink-0" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
               </div>
-              {captchaImage && <div className="grid gap-2">
-                <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full" />
+              <div className="flex flex-wrap items-center gap-2.5">
+                {captchaImage && <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full rounded border border-[var(--border)] bg-white" />}
+                <Button type="button" size="sm" variant="outline" className="shrink-0" isLoading={isPreparingSignIn} disabled={isPreparingSignIn || isSyncing} onClick={()=>void prepareSignIn()}>
+                  Refresh CAPTCHA
+                </Button>
+              </div>
+              {captchaImage && (
                 <label className="planner-field">
                   CAPTCHA characters
                   <input ref={captchaInputRef} value={captchaStr} onChange={event => setCaptchaStr(event.target.value)}
                     autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={isSyncing} required />
                 </label>
-              </div>}
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" size="sm" variant="outline" isLoading={isPreparingSignIn} disabled={isPreparingSignIn || isSyncing} onClick={()=>void prepareSignIn()}>
-                  Refresh CAPTCHA
-                </Button>
-                <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
-              </div>
+              )}
             </div>
 
             {errorMessage && <p role="alert" className="text-sm text-[var(--bad)]">{errorMessage}</p>}

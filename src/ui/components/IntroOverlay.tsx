@@ -46,7 +46,5 @@ export function IntroOverlay({onComplete}:IntroOverlayProps) {
     <iframe ref={frame} src={'/catlas-intro.html?theme='+theme} title="CATlas welcome animation"
       onLoad={()=>{setLoaded(true);frame.current?.focus();}} onError={finish}
       style={{width:'100%',height:'100%',border:0,display:'block'}}/>
-    {!loaded && <button type="button" onClick={finish}
-      style={{position:'absolute',top:18,right:20,padding:'10px 16px',borderRadius:10,border:'1px solid #888',background:theme==='dark'?'#171d35':'#fff',color:theme==='dark'?'#fff':'#222544',cursor:'pointer'}}>Skip intro</button>}
   </section>;
 }

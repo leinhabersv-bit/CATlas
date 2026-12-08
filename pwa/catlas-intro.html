@@ -280,32 +280,6 @@ body.exiting .flash{
   25%{opacity:.85}
   100%{opacity:0}
 }
-.skip{
-  position:fixed;
-  top:calc(14px + env(safe-area-inset-top,0px));
-  right:calc(14px + env(safe-area-inset-right,0px));
-  z-index:10;
-  font:600 12px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-  letter-spacing:.02em;
-  color:var(--lav);
-  background:rgba(17,20,76,.62);
-  border:1px solid rgba(196,201,255,.32);
-  border-radius:999px;
-  padding:.62em 1.18em;
-  cursor:pointer;
-  backdrop-filter:blur(8px);
-  -webkit-backdrop-filter:blur(8px);
-  transition:background .18s ease,border-color .18s ease,color .18s ease;
-}
-.skip:hover{
-  background:rgba(56,62,168,.68);
-  border-color:rgba(251,191,36,.55);
-  color:#fff;
-}
-.skip:focus-visible{
-  outline:2px solid var(--amber);
-  outline-offset:3px;
-}
 @media(max-width:480px){
   .stage{gap:16px}
   .hud-tag{font-size:9px;padding:3px 7px;gap:5px}
@@ -360,7 +334,6 @@ body.exiting .flash{
 </main>
 
 <div class="flash" aria-hidden="true"></div>
-<button id="skip" class="skip" type="button">Skip intro</button>
 
 <script>
 const GIF_MS=2150;
@@ -408,7 +381,6 @@ function startPlayback(src){
   playTimer=setTimeout(exitAndComplete,GIF_MS);
 }
 
-document.getElementById('skip').addEventListener('click',complete);
 addEventListener('keydown',event=>{if(event.key==='Escape')complete();});
 
 if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){

@@ -29,6 +29,13 @@ describe('CATlas branding assets',()=>{
     expect(intro).toContain('catlas-intro-complete');
     expect(readFileSync('pwa/intro-clip.gif').subarray(0,6).toString('ascii')).toBe('GIF89a');
   });
+  it('uses a dark #05061a boot canvas without the purple splash screen in index.html',()=>{
+    const html=read('index.html');
+    expect(html).not.toContain('catlas-boot');
+    expect(html).toContain('background:#05061a');
+    expect(html).toContain('<link rel="preload" as="image" href="/intro-clip.gif" />');
+    expect(html).toContain('<div id="root"></div>');
+  });
 });
 
 describe('Classroom guide and workspace layout',()=>{

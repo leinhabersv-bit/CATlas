@@ -22,9 +22,12 @@ describe('CATlas branding assets',()=>{
       for(const alias of ['catlas','catalystcc'])expect(readFileSync('pwa/icons/'+alias+'-'+size+'.png').equals(p)).toBe(true);
     }
   });
-  it('preserves the intro animation and its slower walking speed',()=>{
-    expect(read('pwa/catlas-intro.html')).toContain('WALK_SPEED=.6');
-    expect(read('pwa/catlas-intro.html')).toContain('catlas-intro-complete');
+  it('uses the cinematic GIF intro clip and posts completion',()=>{
+    const intro=read('pwa/catlas-intro.html');
+    expect(intro).toContain('/intro-clip.gif');
+    expect(intro).toContain('/icons/catlas-atlas.svg');
+    expect(intro).toContain('catlas-intro-complete');
+    expect(readFileSync('pwa/intro-clip.gif').subarray(0,6).toString('ascii')).toBe('GIF89a');
   });
 });
 

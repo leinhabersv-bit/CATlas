@@ -15,7 +15,7 @@ import {InviteModal} from './screens/InviteModal.js';
 import {SettingsScreen} from './screens/SettingsScreen.js';
 import {HelpScreen} from './screens/HelpScreen.js';
 import {AppTutorial,TUTORIAL_KEY,tutorialSteps} from './components/AppTutorial.js';
-import {IntroOverlay,INTRO_SEEN_KEY,SESSION_INTRO_KEY} from './components/IntroOverlay.js';
+import {IntroOverlay} from './components/IntroOverlay.js';
 import {VtopConnectModal} from './components/VtopConnectModal.js';
 import {Button} from './components/Button.js';
 import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
@@ -42,9 +42,9 @@ const offlinePages: ScreenId[] = ['dashboard','exams','exam-detail','calendar','
 export function App() {
   const [showIntro,setShowIntro]=useState(()=>{
     const query=new URLSearchParams(window.location.search);
-    if (['true','1'].includes(query.get('intro') || '')) return true;
     if (query.get('skipIntro')==='true') return false;
-    try {return localStorage.getItem(INTRO_SEEN_KEY)!=='1' && sessionStorage.getItem(SESSION_INTRO_KEY)!=='1';} catch {return false;}
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+    return true;
   });
   const [mobileMore,setMobileMore]=useState(false);
   const mobileNavRef=useRef<HTMLElement>(null);

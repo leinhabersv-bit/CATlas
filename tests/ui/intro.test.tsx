@@ -2,7 +2,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { IntroOverlay, SESSION_INTRO_KEY } from '../../src/ui/components/IntroOverlay.js';
+import { IntroOverlay, INTRO_SEEN_KEY, SESSION_INTRO_KEY } from '../../src/ui/components/IntroOverlay.js';
 
 describe('IntroOverlay Component', () => {
   beforeEach(() => {
@@ -16,13 +16,16 @@ describe('IntroOverlay Component', () => {
     vi.useRealTimers();
   });
 
-  it('immediately invokes onComplete if intro was already played in this session', () => {
+  it('renders and plays even if session or local storage already marked intro seen', () => {
     sessionStorage.setItem(SESSION_INTRO_KEY, '1');
+    localStorage.setItem(INTRO_SEEN_KEY, '1');
     const onComplete = vi.fn();
 
     render(<IntroOverlay onComplete={onComplete} />);
 
-    expect(onComplete).toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Skip intro/i })).toBeDefined();
+    expect(screen.getByRole('dialog', { name: 'Welcome to CATlas' })).toBeDefined();
   });
 
   it('renders intro stage and skip button when not seen', () => {

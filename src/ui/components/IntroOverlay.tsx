@@ -8,7 +8,7 @@ interface IntroOverlayProps {
 export const SESSION_INTRO_KEY = 'catlas-intro-session-played-v3';
 export const INTRO_SEEN_KEY = 'catlas-intro-seen-v3';
 
-export function IntroOverlay({onComplete,forcePlay=false}:IntroOverlayProps) {
+export function IntroOverlay({onComplete}:IntroOverlayProps) {
   const frame=useRef<HTMLIFrameElement>(null);
   const completed=useRef(false);
   const [loaded,setLoaded]=useState(false);
@@ -23,11 +23,6 @@ export function IntroOverlay({onComplete,forcePlay=false}:IntroOverlayProps) {
     onComplete();
   },[onComplete]);
   useEffect(()=>{
-    const requested=new URLSearchParams(window.location.search).get('intro');
-    try {
-      if(!forcePlay && !['true','1'].includes(requested||'') &&
-        sessionStorage.getItem(SESSION_INTRO_KEY)==='1'){finish();return;}
-    } catch {}
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){finish();return;}
     const receive=(event:MessageEvent)=>{
       if(event.origin===window.location.origin && event.source===frame.current?.contentWindow &&
@@ -40,7 +35,7 @@ export function IntroOverlay({onComplete,forcePlay=false}:IntroOverlayProps) {
       window.removeEventListener('message',receive);
       window.removeEventListener('keydown',escape);
     };
-  },[finish,forcePlay]);
+  },[finish]);
   useEffect(()=>{
     if(loaded)return;
     const timer=window.setTimeout(finish,8000);

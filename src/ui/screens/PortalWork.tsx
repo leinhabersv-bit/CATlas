@@ -1,5 +1,5 @@
 import React from 'react';
-import {ArrowUpRight, BookOpen, CheckCircle2, GraduationCap} from 'lucide-react';
+import {ArrowUpRight, BookOpen, GraduationCap} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {safeHref} from '../format.js';
 import {ExamTicketCard} from '../components/ExamTicketCard.js';
@@ -28,7 +28,6 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
   const upcoming=open.filter(event=>!overdue.includes(event));
   const visible=compact?[...upcoming,...overdue].slice(0,2):assessments;
   const Icon=isLms?BookOpen:GraduationCap;
-  const peacefulAssignments = !compact && isLms && report?.status==='live_synced' && !statusMessage && open.length===0;
 
   return <section aria-label={title} className={compact?'workspace-panel':'space-y-6'}>
     <div className="workspace-section-heading">
@@ -44,22 +43,11 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
         : <button type="button" className="workspace-text-link" onClick={()=>navigateTo('sources')}>Source settings <ArrowUpRight size={15}/></button>}
     </div>
 
-    {report?.status==='live_synced' && report.courseAvailability==='empty' && <p className="workspace-note" role="status">No courses are currently enrolled in {isLms?'LMS':'VITOL'}.</p>}
-    {assessments.some(event=>event.semesterVerification==='unverified') && <p className="workspace-note">Some records are from your personal portal calendar and still need semester verification.</p>}
     {statusMessage && <p className="workspace-note" role="status">{statusMessage}</p>}
-    {peacefulAssignments && <div className="workspace-panel catlas-peaceful-empty">
-      <span className="catlas-peaceful-icon" aria-hidden="true"><CheckCircle2 size={24}/></span>
-      <h2 className="font-semibold">All caught up — no pending assignments</h2>
-      <p className="text-sm text-[var(--text-muted)]">Enjoy the calm while it lasts.</p>
-    </div>}
     {visible.length ? <div className="space-y-3">
       {compact ? visible.map(event=><ExamTicketCard key={event.id} event={event} density="dashboard"/>) :
         ([['Upcoming / pending',upcoming],['Overdue / past',overdue],['Completed / cancelled',finished]] as const).map(([label,items])=>items.length>0&&<section key={label} className="workspace-panel space-y-3"><h2 className="font-semibold">{label} · {items.length}</h2>{items.map(event=><ExamTicketCard key={event.id} event={event}/>)}</section>)}
-    </div> : !peacefulAssignments && !statusMessage && report?.courseAvailability!=='empty' && <p className="workspace-note">
-      {compact && assessments.length>0 ? 'No pending work.' : courses === undefined ? `Choose Sync → ${source.toUpperCase()} to check your courses.`
-        : courses.length && report?.status==='live_synced' ? isLms ? 'No dated assignments returned for the matched courses.' : 'No dated assessments were returned for the matched courses.'
-        : 'Course availability has not yet been confirmed. Sync this source to check.'}
-    </p>}
+    </div> : !statusMessage && <p className="workspace-note">{isLms ? 'There are no assignments yet.' : 'There are no quizzes yet.'}</p>}
 
     {!!courses?.length && <details className="workspace-panel">
       <summary className="workspace-disclosure">Connected courses · {courses.length}</summary>

@@ -147,8 +147,17 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     const vitol=screen.getByRole('region',{name:'VITOL quizzes'});
     expect(lms.querySelector('a')?.href).toBe('https://lms.vit.ac.in/course/view.php?id=7');
     expect(lms.textContent).toContain('Iris Example');
-    expect(lms.textContent).toContain('No dated assignments returned for the matched courses');
-    expect(vitol.textContent).toContain('Course availability has not yet been confirmed');
+    expect(lms.textContent).toContain('There are no assignments yet.');
+    expect(vitol.textContent).toContain('There are no quizzes yet.');
+  });
+
+  it('shows clean empty-state copy when LMS and VITOL report empty course availability',()=>{
+    state.mockApp.events=[];
+    state.mockApp.sourceReports.lms={status:'live_synced',courseAvailability:'empty',matchedCourses:[]};
+    state.mockApp.sourceReports.vitol={status:'live_synced',courseAvailability:'empty',matchedCourses:[]};
+    render(<DashboardScreen/>);
+    expect(screen.getByRole('region',{name:'LMS assignments'}).textContent).toContain('There are no assignments yet.');
+    expect(screen.getByRole('region',{name:'VITOL quizzes'}).textContent).toContain('There are no quizzes yet.');
   });
   it('opens one class group form at a time and submits its input', async () => {
     const classroomAction = vi.fn().mockResolvedValue({roomId:'fake-room'});

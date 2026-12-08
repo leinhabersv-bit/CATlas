@@ -16,7 +16,7 @@ export function readPortalAccounts(html:string,source:'lms'|'vitol'):Array<Porta
     const columns=rows[header]!.map(c=>decodeCell(c).toLowerCase().replace(/\W/g,''));
     for(const row of rows.slice(header+1)){
       const label=decodeCell(row[columns.indexOf('account')]||'');
-      if(!(source==='lms'?/^lms$/i:/^vitol(?:\b|[-\s])/i).test(label))continue;
+      if(!(source==='lms'?/^(?:moodle\s*)?lms(?:\s*\(.*\))?$/i:/^vitol(?:\b|[-\s])/i).test(label))continue;
       const username=decodeCell(row[columns.indexOf('username')]||'');
       const password=decodeCell(row[columns.indexOf('defaultcredentials')]||'');
       const cell=row[columns.indexOf('url')]||'';

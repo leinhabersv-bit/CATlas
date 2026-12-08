@@ -271,4 +271,23 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     loginSession('token-a','STUDENT_A');
     expect((await request('/api/sources/connect','token-a',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"source":"vtop","sessionCookie":"JSESSIONID=forged"}'})).status).toBe(409);
   });
+  it('validates and serves direct LMS login via POST /api/sources/lms/connect',async()=>{
+    loginSession('token-a','STUDENT_A');
+    expect((await request('/api/sources/lms/connect','token-a',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status).toBe(400);
+    const auth=vi.spyOn(LmsConnector.prototype,'authenticatePublished').mockImplementation(async function(this:LmsConnector){
+      this.setSession({source:'lms',cookies:'MoodleSession=test',csrfToken:'k',authorizedId:'42',createdAt:new Date().toISOString()});
+    });
+    const sync=vi.spyOn(LmsConnector.prototype,'sync').mockResolvedValue({
+      source:'lms',success:true,items:[],normalizedEvents:[],isPartial:false,sourceStatus:'live_synced',connectionMethod:'attended_session',fetchedAt:new Date().toISOString(),
+    });
+    const res=await request('/api/sources/lms/connect','token-a',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"password":"custom-password"}'});
+    expect(res.status).toBe(200);
+    const body=await res.json() as any;
+    expect(body.success).toBe(true);
+    expect(body.statusReports).toBeDefined();
+    expect(body.health).toBeDefined();
+    expect(Array.isArray(body.events)).toBe(true);
+    expect(auth).toHaveBeenCalledWith({username:'STUDENT_A',password:'custom-password',host:'lms.vit.ac.in'});
+    expect(sync).toHaveBeenCalled();
+  });
 });

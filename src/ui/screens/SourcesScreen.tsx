@@ -38,7 +38,7 @@ function sourceLabel(report?: import('../types.js').SourceStatusReport) {
 }
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
-  const { health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData } = useApp();
+  const { events = [], health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
   const [disconnecting, setDisconnecting] = useState<'vtop' | 'lms' | 'vitol' | null>(null);
   const handleDisconnect = async (source: 'vtop' | 'lms' | 'vitol') => {
@@ -47,6 +47,9 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     try { await disconnectSource(source); }
     finally { setDisconnecting(null); }
   };
+  const [lmsLogin,setLmsLogin]=useState(false);
+  const [lmsBusy,setLmsBusy]=useState(false);
+  const [lmsMessage,setLmsMessage]=useState('');
   const [vitolLogin,setVitolLogin]=useState(false);
   const [vitolSite,setVitolSite]=useState('vitolcc');
   const [vitolBusy,setVitolBusy]=useState(false);
@@ -77,6 +80,20 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     }catch(error){setVitolMessage(error instanceof Error?error.message:'Connection unavailable.');}
     finally{setVitolBusy(false);}
   };
+  const connectLms=async(event:React.FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();if(lmsBusy)return;
+    const form=event.currentTarget;
+    const password=String(new FormData(form).get('password')||'');
+    setLmsBusy(true);setLmsMessage('');
+    try{
+      const response=await fetch('/api/sources/lms/connect',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({password})});
+      const result=await response.json();
+      if(!response.ok||!result.success){setLmsMessage(result.message||'LMS connection failed.');return;}
+      form.reset();setLmsLogin(false);await refreshData();
+      setLmsMessage('LMS connected and synced.');
+    }catch{setLmsMessage('LMS connection unavailable. Try again.');}
+    finally{setLmsBusy(false);}
+  };
   const connectVitol=async(event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();if(vitolBusy)return;
     const form=event.currentTarget;
@@ -95,6 +112,8 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
   const canSyncVtop = !needsVtopReconnect && (sourceReports.vtop?.isConfigured ?? !!currentUser?.vtopConnected);
   const vtopSyncActive = syncJob && (syncJob.source === 'vtop' || syncJob.source === 'all');
   const vtopSyncLabel = syncJob?.status === 'running' ? 'Syncing VTOP…' : 'VTOP sync queued';
+  const lmsEventsCount = Math.max(sourceReports.lms?.itemsDetected ?? 0, events.filter(e => e.origin === 'lms').length);
+  const vitolEventsCount = Math.max(sourceReports.vitol?.itemsDetected ?? 0, events.filter(e => e.origin === 'vitol').length);
 
 
   const renderStatusBadge = (sourceKey: 'vtop' | 'lms' | 'vitol') => {
@@ -271,7 +290,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
             <span className="text-[10px] text-[var(--ink-3)] uppercase block">Assignments Synced</span>
             <strong className="text-sm text-[var(--ink)]">
-              {sourceReports.lms?.status==='live_synced' ? `${sourceReports.lms.itemsDetected} Tracked` : 'Not confirmed'}
+              {(sourceReports.lms?.status==='live_synced' || lmsEventsCount > 0) ? `${lmsEventsCount} Tracked` : 'Not confirmed'}
             </strong>
           </div>
           <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
@@ -291,6 +310,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             Sync LMS Deadlines
           </Button>
           <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>{needsVtopReconnect || sourceReports.lms?.status === 'auth_required' ? 'Enter CAPTCHA via VTOP' : 'Reconnect through VTOP'}</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || lmsBusy || disconnecting !== null} onClick={()=>{setLmsMessage('');setLmsLogin(true);}}>Connect LMS directly</Button>
           <Button size="sm" variant="ghost" isLoading={disconnecting === 'lms'} disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>void handleDisconnect('lms')}>Disconnect LMS</Button>
         </div>
       </section>
@@ -326,7 +346,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
             <span className="text-[10px] text-[var(--ink-3)] uppercase block">Quizzes Tracked</span>
             <strong className="text-sm text-[var(--ink)]">
-              {sourceReports.vitol?.status === 'live_synced' ? `${sourceReports.vitol.itemsDetected} In calendar` : 'Not synced'}
+              {(sourceReports.vitol?.status === 'live_synced' || vitolEventsCount > 0) ? `${vitolEventsCount} In calendar` : 'Not synced'}
             </strong>
           </div>
           <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)]">
@@ -360,6 +380,17 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           {vitolMessage&&<p role="alert">{vitolMessage}</p>}
         </div>
       </Modal>
+      <Modal isOpen={lmsLogin} onClose={()=>setLmsLogin(false)} closeDisabled={lmsBusy} title="Connect LMS" maxWidth="md">
+        <form onSubmit={connectLms} className="space-y-4">
+          <p className="workspace-note">Use your own LMS account if you changed your Moodle password from VTOP’s default credentials. CATlas retains the session, not your password.</p>
+          <label className="block text-sm">Registration number<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
+          <label className="block text-sm">LMS portal<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value="lms.vit.ac.in" readOnly/></label>
+          <label className="block text-sm">LMS password<input name="password" type="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></label>
+          {lmsMessage&&<p role="alert">{lmsMessage}</p>}
+          <Button type="submit" isLoading={lmsBusy} disabled={lmsBusy}>Connect LMS</Button>
+        </form>
+      </Modal>
+      {!lmsLogin&&lmsMessage&&<p role="status" className="workspace-note">{lmsMessage}</p>}
       <Modal isOpen={vitolLogin} onClose={()=>setVitolLogin(false)} closeDisabled={vitolBusy} title="Connect VITOL" maxWidth="md">
         <form onSubmit={connectVitol} className="space-y-4">
           <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password. Quiz imports still require your verified VTOP timetable.</p>

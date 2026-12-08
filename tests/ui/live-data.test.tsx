@@ -906,40 +906,74 @@ describe('React authentication state',()=>{
     expect(screen.getByTestId('events').textContent).toBe('0');
   });
 
-  it('renders all 8 VTOP calendar group options even when workspace returns only All Groups and selects another group', async () => {
+  it('renders combined academic calendar entries without any track switcher dropdown', async () => {
     state.mockApp = null;
     window.history.replaceState(null, '', '/calendar?skipIntro=true');
-    const selectedGroups: string[] = [];
     try {
-      vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+      const entryA = {
+        id: 'acal-1',
+        date: '2026-12-10',
+        title: 'First Instructional Day',
+        type: 'instructional',
+        category: 'General',
+        semesterId: 'CH20262705',
+        classGroupId: 'ALL',
+      };
+      const entryB = {
+        id: 'acal-2',
+        date: '2026-12-15',
+        title: 'Flexible Track Workshop',
+        type: 'other',
+        category: 'General',
+        semesterId: 'CH20262705',
+        classGroupId: 'ALL02',
+      };
+      vi.stubGlobal('fetch', vi.fn(async (path: string) => {
         if (path === '/api/classrooms') return Response.json({ rooms: [], personalEvents: [] });
-        if (path === '/api/v1/academic-calendar') {
-          const body = JSON.parse(String(options?.body ?? '{}')) as { classGroupId?: string };
-          if (body.classGroupId) selectedGroups.push(body.classGroupId);
-          return Response.json({
-            success: true,
-            entries: [],
-            byGroup: { [body.classGroupId || 'ALL02']: [] },
-            groups: DEFAULT_CALENDAR_GROUPS,
-          });
-        }
         return Response.json({
           ...emptyWorkspace,
-          academicCalendarGroups: [{ id: 'ALL', label: 'All Groups' }],
+          academicCalendar: [entryA],
+          academicCalendarGroups: DEFAULT_CALENDAR_GROUPS,
+          academicCalendarByGroup: {
+            ALL: [entryA],
+            ALL02: [entryB],
+          },
         });
       }));
       render(<AppProvider><App /></AppProvider>);
-      const groupSelect = (await screen.findByRole('combobox', { name: 'Select academic calendar group' })) as HTMLSelectElement;
-      await waitFor(() => {
-        const labels = within(groupSelect).getAllByRole('option').map(opt => opt.textContent?.trim());
-        expect(labels).toEqual(DEFAULT_CALENDAR_GROUPS.map(g => g.label));
-      });
-      fireEvent.change(groupSelect, { target: { value: 'ALL02' } });
-      await waitFor(() => expect(selectedGroups).toContain('ALL02'));
-      expect(groupSelect.value).toBe('ALL02');
+      await screen.findByText('Academic calendar synced · 2 entries');
+      expect(screen.queryByRole('combobox', { name: 'Select academic calendar group' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Agenda', exact: true }));
+      expect(screen.getByText('First Instructional Day')).toBeDefined();
+      expect(screen.getByText('Flexible Track Workshop')).toBeDefined();
     } finally {
       window.history.replaceState(null, '', '/');
     }
+  });
+
+  it('connects LMS directly via modal and shows tracked item counts on degraded LMS/VITOL cards', async () => {
+    state.mockApp.sourceReports.lms = { status: 'degraded', isConfigured: true, itemsDetected: 3, lastErrorMessage: 'Partial match.' };
+    state.mockApp.sourceReports.vitol = { status: 'degraded', isConfigured: true, itemsDetected: 0 };
+    state.mockApp.events = [{ ...exam('q1'), origin: 'vitol', kind: 'quiz' }];
+    state.mockApp.refreshData = vi.fn().mockResolvedValue(undefined);
+    const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+      if (path === '/api/sources/lms/connect') {
+        expect(options?.method).toBe('POST');
+        expect(JSON.parse(String(options?.body))).toEqual({ password: 'custom-lms-password' });
+        return Response.json({ success: true, statusReports: {}, health: {}, events: [] });
+      }
+      return Response.json({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<SourcesScreen onOpenVtop={vi.fn()} />);
+    expect(screen.getByText('3 Tracked')).toBeDefined();
+    expect(screen.getByText('1 In calendar')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect LMS directly' }));
+    const dialog = screen.getByRole('dialog', { name: 'Connect LMS' });
+    fireEvent.change(within(dialog).getByLabelText('LMS password'), { target: { value: 'custom-lms-password' } });
+    fireEvent.submit(dialog.querySelector('form')!);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/sources/lms/connect', expect.objectContaining({ method: 'POST' })));
+    await waitFor(() => expect(state.mockApp.refreshData).toHaveBeenCalled());
   });
 
   it('opens CAPTCHA modal automatically after sync expires and syncs all sources once verified', async () => {

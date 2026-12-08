@@ -288,4 +288,62 @@ describe('Moodle attended protocol with fictional data',()=>{
     release({host:'lms.vit.ac.in',cookies:['MoodleSession=private'],sesskey:'privateKey',userId:42});
     await expect(pending).rejects.toMatchObject({code:'AUTH_EXPIRED'});expect(connector.getSession()).toBeUndefined();
   });
+
+  it('allows valid courses and calendar events alongside benign warnings',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:'lms.vit.ac.in',userId:42,sesskey:'syntheticKey',cookies:['MoodleSession=synthetic']};
+    const course={id:7,fullname:'Synthetic Course',shortname:'TEST1001'};
+    upstream([
+      {body:JSON.stringify([{error:false,data:{courses:[course],warnings:[{warningcode:'minor'}]}}])},
+      {body:protectedPage},
+      {body:JSON.stringify([{error:false,data:{events:[event],lastid:101,warnings:[{warningcode:'minor'}]}}])},
+    ]);
+    expect(await client.enrolledCourses(session)).toEqual([course]);
+    expect(await client.calendar(session)).toEqual([event]);
+  });
+
+  it('classifies TLS certificate errors as TLS_FAILURE and ignores passive captcha theme text',async()=>{
+    vi.spyOn(https,'request').mockImplementation(((_opts:any,_cb:any)=>{
+      const req=new EventEmitter() as any;req.destroy=vi.fn();
+      req.end=()=>{const err=new Error('unable to verify the first certificate') as NodeJS.ErrnoException;err.code='UNABLE_TO_VERIFY_LEAF_SIGNATURE';req.emit('error',err);};
+      return req;
+    }) as any);
+    await expect(new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','password')).rejects.toMatchObject({code:'TLS_FAILURE'});
+    vi.restoreAllMocks();
+    const passiveThemeLogin=login+'<script>var themeConfig = { captchaProvider: "g-recaptcha" };</script>';
+    upstream([{body:passiveThemeLogin},{body:protectedPage}]);
+    expect((await new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','password')).userId).toBe(42);
+  });
+
+  it('strips honorifics from courseTeachers, filters empty cookies, resets stale PARSER_ERROR, and preserves htmlCalendar fallback dates',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:'lms.vit.ac.in',cookies:['MoodleSession=s'],sesskey:'syntheticKey',userId:42};
+    upstream([{body:'<ul class="teachers"><li>Teacher: Prof. Dr. Iris Example</li></ul>'}]);
+    expect((await client.courseTeachers(session,7))?.trim()).toBe('Teacher: Iris Example');
+
+    const connector=new LmsConnector();
+    connector.setSession({source:'lms',cookies:'MoodleSession=a; ; ',csrfToken:'syntheticKey',authorizedId:'42',createdAt:new Date().toISOString()});
+    expect(connector.getSession()?.cookies).toBe('MoodleSession=a');
+
+    connector.recordFailure('PARSER_ERROR','old parse failure');
+    (connector as any).session=undefined;
+    expect(await connector.sync({studentId:'SYNTHETIC'})).toMatchObject({success:false,errorClassification:'AUTH_EXPIRED'});
+
+    vi.restoreAllMocks();
+    const vitol=new VitolConnector();
+    vitol.setSession({source:'vitol',cookies:'MoodleSession=s',csrfToken:'syntheticKey',authorizedId:'42',createdAt:new Date().toISOString()});
+    const monthHtml='<table class="calendartable"><tr><td class="day hasevent" data-year="2026" data-month="12" data-day="18"><a href="/mod/quiz/view.php?id=88">Quiz 88</a></td></tr></table>';
+    const noDatesActivity='<body id="page-mod-quiz-view"><h1>Quiz 88</h1><ol class="breadcrumb"><li><a href="/course/view.php?id=7">TEST1001</a></li></ol></body>';
+    upstream([
+      {body:protectedPage},
+      {body:JSON.stringify([{error:true,exception:{errorcode:'invalidparameter'}}])},
+      {body:JSON.stringify([{error:false,data:{html:monthHtml}}])},
+      {body:JSON.stringify([{error:false,data:{html:'<table class="calendartable"></table>'}}])},
+      {body:noDatesActivity},
+    ]);
+    const res=await vitol.sync({studentId:'SYNTHETIC'});
+    expect(res.success).toBe(true);
+    expect(res.normalizedEvents).toHaveLength(1);
+    expect(res.normalizedEvents[0]?.dueAt).toBe('2026-12-18T18:29:00.000Z');
+  });
 });

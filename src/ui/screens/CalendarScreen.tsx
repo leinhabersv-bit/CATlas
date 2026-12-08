@@ -102,7 +102,6 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     events,
     academicCalendar = [],
     academicCalendarGroups = [],
-    academicCalendarGroupId = 'ALL',
     academicCalendarByGroup = {},
     loadingAcademicGroup = null,
     selectAcademicCalendarGroup,
@@ -175,12 +174,13 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   })));
   const ownEvents: CalendarItem[] = personalEvents.map(event => ({...event, origin:'personal',
     label:'Personal', link:event.submissionLink}));
-  const displayedAcademicEntries = academicCalendarGroupId === '__ALL_LOADED__'
-    ? [...new Map(Object.values(academicCalendarByGroup).flat().map(e => [e.id, e])).values()]
-    : (academicCalendarByGroup[academicCalendarGroupId] ?? academicCalendar);
+  const displayedAcademicEntries = [
+    ...new Map(
+      [...academicCalendar, ...Object.values(academicCalendarByGroup).flat()].map(e => [e.id, e]),
+    ).values(),
+  ];
   const calendarGroups = mergeCalendarGroups(academicCalendarGroups);
-  const autoLoadedGroups = useRef(new Set<string>());
-  const targetAcademicGroupId = academicCalendarGroupId || 'ALL';
+  const autoLoadedAll = useRef(false);
   useEffect(() => {
     if (
       !isOffline &&
@@ -190,11 +190,10 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
       displayedAcademicEntries.length === 0 &&
       (examSync?.status === 'live_synced' || examSync?.status === 'connected') &&
       typeof selectAcademicCalendarGroup === 'function' &&
-      targetAcademicGroupId !== '__ALL_LOADED__' &&
-      !autoLoadedGroups.current.has(targetAcademicGroupId)
+      !autoLoadedAll.current
     ) {
-      autoLoadedGroups.current.add(targetAcademicGroupId);
-      void selectAcademicCalendarGroup(targetAcademicGroupId);
+      autoLoadedAll.current = true;
+      void selectAcademicCalendarGroup('ALL');
     }
   }, [
     isOffline,
@@ -204,7 +203,6 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     displayedAcademicEntries.length,
     examSync?.status,
     selectAcademicCalendarGroup,
-    targetAcademicGroupId,
   ]);
   const groupLabelById = new Map(calendarGroups.map(g => [g.id, g.label]));
   const academicByDate = new Map<string, AcademicCalendarEntry[]>();
@@ -345,7 +343,12 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
               : 'Latest sync failed.'}
             {events.some(event=>event.origin === 'vtop') && ' Showing saved exams.'}
           </span>}
-          {academicCalendar.length > 0 && <span className="block mt-1 text-xs text-[var(--ink-2)]">Academic calendar synced · {academicCalendar.length} entries</span>}
+          {displayedAcademicEntries.length > 0 && <span className="block mt-1 text-xs text-[var(--ink-2)]">Academic calendar synced · {displayedAcademicEntries.length} entries</span>}
+          {loadingAcademicGroup && (
+            <span className="block mt-1 text-xs text-[var(--brand)] font-semibold">
+              Loading {groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…
+            </span>
+          )}
         </p>
         {!isOffline && !syncJob && !syncInProgress && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
           <button type="button" className="workspace-text-link"
@@ -362,43 +365,6 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
           </button>
         ))}
       </div>
-
-      {(source === 'all' || source === 'academic') && (
-        <div className="catlas-acal-bar flex items-center justify-between gap-3 flex-wrap" role="region" aria-label="VTOP academic calendar options">
-          <div className="catlas-acal-control">
-            <label htmlFor="catlas-acal-select" className="workspace-kicker">Academic calendar</label>
-            <select
-              id="catlas-acal-select"
-              aria-label="Select academic calendar group"
-              className="catlas-acal-select"
-              value={academicCalendarGroupId || 'ALL'}
-              disabled={loadingAcademicGroup !== null}
-              onChange={e => {
-                if (typeof selectAcademicCalendarGroup === 'function' && e.target.value) {
-                  void selectAcademicCalendarGroup(e.target.value);
-                }
-              }}
-            >
-              {calendarGroups.map(group => {
-                const cachedCount = academicCalendarByGroup[group.id]?.length ?? 0;
-                return (
-                  <option key={group.id} value={group.id}>
-                    {cachedCount > 0 ? `${group.label} (${cachedCount})` : group.label}
-                  </option>
-                );
-              })}
-              {Object.keys(academicCalendarByGroup).length > 1 && (
-                <option value="__ALL_LOADED__">All loaded</option>
-              )}
-            </select>
-          </div>
-          {loadingAcademicGroup && (
-            <span className="text-xs text-[var(--brand)] font-semibold" role="status">
-              Loading {groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…
-            </span>
-          )}
-        </div>
-      )}
 
       {view !== 'Agenda' && (
         <div className="catlas-acal-legend" aria-label="Calendar day color legend">

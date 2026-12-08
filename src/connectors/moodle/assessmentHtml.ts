@@ -16,17 +16,60 @@ export function officialActivityUrl(raw: unknown, host: string, activity: 'assig
   } catch { return undefined; }
 }
 export function calendarLinks(html: string, host: string, activity:'assign'|'quiz') {
+  return [...calendarLinkDates(html, host, activity).keys()];
+}
+
+function istEndOfDayIso(year: number, month: number, day: number): string | undefined {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  const local = Date.UTC(year, month - 1, day, 23, 59);
+  if (new Date(local).getUTCMonth() !== month - 1 || new Date(local).getUTCDate() !== day) return undefined;
+  return new Date(local - 330 * 60000).toISOString();
+}
+
+function extractCalendarCellDate(cell: ReturnType<ReturnType<typeof documentOf>['doc']['querySelector']>, fallbackMonth?: { year: number; month: number }): string | undefined {
+  if (!cell) return undefined;
+  const dateNode = cell.hasAttribute('data-day') || cell.hasAttribute('data-day-timestamp') || cell.hasAttribute('data-timestamp')
+    ? cell
+    : cell.querySelector('[data-year][data-month][data-day], [data-day-timestamp], [data-timestamp]');
+  if (dateNode) {
+    const year = Number(dateNode.getAttribute('data-year'));
+    const month = Number(dateNode.getAttribute('data-month'));
+    const day = Number(dateNode.getAttribute('data-day'));
+    const ymd = istEndOfDayIso(year, month, day);
+    if (ymd) return ymd;
+    const ts = Number(dateNode.getAttribute('data-day-timestamp') || dateNode.getAttribute('data-timestamp'));
+    if (Number.isFinite(ts) && ts > 0) return new Date(ts * 1000).toISOString();
+  }
+  const dayHref = cell.querySelector('a[href*="calendar/view.php"]')?.getAttribute('href') || '';
+  const timeMatch = /[?&]time=(\d+)/.exec(dayHref);
+  if (timeMatch) {
+    const ts = Number(timeMatch[1]);
+    if (Number.isFinite(ts) && ts > 0) return new Date(ts * 1000).toISOString();
+  }
+  if (fallbackMonth && !cell.classList.contains('outside') && !cell.classList.contains('blank')) {
+    const dayText = cell.querySelector('.day-number, [data-action="view-day-link"], .day')?.textContent?.trim()
+      || /^\s*(\d{1,2})\b/.exec(cell.textContent || '')?.[1];
+    const day = Number(dayText);
+    const ymd = istEndOfDayIso(fallbackMonth.year, fallbackMonth.month, day);
+    if (ymd) return ymd;
+  }
+  return undefined;
+}
+
+export function calendarLinkDates(html: string, host: string, activity: 'assign' | 'quiz', fallbackMonth?: { year: number; month: number }): Map<string, string | undefined> {
   const {window,doc}=documentOf(html);
   try{
   if(doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED','University returned a login page.');
   const calendar = doc.querySelector('table.calendartable, table.calendarmonth, [data-region="calendar"], [data-region="month-view"], .calendarwrapper, .block_calendar_month, table:has(td.day.hasevent)');
   if(!calendar) throw new MoodleError('PARSER_ERROR','University calendar HTML was not recognized.');
-  const links = new Set<string>();
+  const links = new Map<string, string | undefined>();
   for(const anchor of calendar.querySelectorAll('a[href]')) {
     const link = officialActivityUrl(anchor.getAttribute('href'),host,activity);
-    if(link) links.add(link);
+    if(!link) continue;
+    const cellDate = extractCalendarCellDate(anchor.closest('td'), fallbackMonth);
+    if (!links.has(link) || (!links.get(link) && cellDate)) links.set(link, cellDate);
   }
-  return [...links];
+  return links;
   }finally{void window.happyDOM.close();}
 }
 // Published English Moodle dates use IST. Only accept an explicit clock and full date.

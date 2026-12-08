@@ -1,6 +1,6 @@
 import {retryAfterAt} from '../retryAfter.js';
 import https from 'node:https';
-import { assessmentDetails, calendarLinks, moduleSectionTeacher } from './assessmentHtml.js';
+import { assessmentDetails, calendarLinkDates, moduleSectionTeacher } from './assessmentHtml.js';
 import type {IncomingHttpHeaders} from 'node:http';
 import {VTOP_CA_BUNDLE,mergeCookies,inputValue} from '../vtop/vtopAuth.js';
 
@@ -39,7 +39,16 @@ export class MoodleClient {
       });
       timer=setTimeout(()=>req.destroy(new Error('TIMEOUT')),remaining);
       req.once('close',stop);
-      req.on('error',error=>{stop();reject(error.message==='RESPONSE_LIMIT'?new MoodleError('PARSER_ERROR','University response exceeded the safe size limit.'):new MoodleError('NETWORK_TIMEOUT','University connection failed. Check the network or try again.'));});
+      req.on('error',error=>{
+        stop();
+        if(error.message==='RESPONSE_LIMIT'){reject(new MoodleError('PARSER_ERROR','University response exceeded the safe size limit.'));return;}
+        const code=(error as NodeJS.ErrnoException).code||'';
+        if(['DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID'].includes(code)||/certificate|ssl|tls/i.test(error.message||'')){
+          reject(new MoodleError('TLS_FAILURE','University portal TLS certificate verification failed.'));
+          return;
+        }
+        reject(new MoodleError('NETWORK_TIMEOUT','University connection failed. Check the network or try again.'));
+      });
       req.on('timeout',()=>req.destroy(new Error('TIMEOUT')));req.end(body);
     });
     jar.splice(0,jar.length,...mergeCookies(jar,response.headers['set-cookie']));
@@ -81,7 +90,7 @@ export class MoodleClient {
     const deadline=Date.now()+timeout;
     const cookies:string[]=[];
     const html=await this.request('/login/index.php',cookies,undefined,undefined,timeout,0,deadline);
-    if(/g-recaptcha|h-captcha|name=["'][^"']*(?:captcha|otp)/i.test(html))fail('CAPTCHA_REQUIRED','University requires a CAPTCHA or OTP. Complete the official attended challenge; no credentials were submitted.');
+    if(/<input[^>]+name=["'][^"']*(?:captcha|otp)|class=["'][^"']*(?:g-recaptcha|h-captcha)|<div[^>]+data-sitekey/i.test(html))fail('CAPTCHA_REQUIRED','University requires a CAPTCHA or OTP. Complete the official attended challenge; no credentials were submitted.');
     const form=/<form\b[^>]*action=["']([^"']+)["'][^>]*>[\s\S]*?name=["']logintoken["'][\s\S]*?<\/form>/i.exec(html);
     const token=inputValue(form?.[0]||'', ['logintoken']);
     if(!form || !token || !/name=["']username["']/.test(form[0]) || !/name=["']password["']/.test(form[0]))fail('PARSER_ERROR','University student login form was not recognized.');
@@ -117,7 +126,7 @@ export class MoodleClient {
             !unavailableMethods.has(error.upstreamCode)) throw error;
         return this.dashboardCourses(await this.personalDashboard(session,remaining()), error);
       }
-      if (!Array.isArray(data?.courses) || (Array.isArray(data.warnings)&&data.warnings.length>0) || data.courses.some((course: MoodleCourse) =>
+      if (!Array.isArray(data?.courses) || (Array.isArray(data.warnings)&&data.warnings.length>0&&courses.length===0&&data.courses.length===0) || data.courses.some((course: MoodleCourse) =>
         !Number.isSafeInteger(course?.id) || course.id <= 0 ||
         typeof course.fullname !== 'string' || typeof course.shortname !== 'string')) {
         fail('PARSER_ERROR','University returned an unrecognized enrolled course list.');
@@ -167,7 +176,7 @@ export class MoodleClient {
     if (/name=["']password["']/i.test(page)) fail('AUTH_EXPIRED','University session expired. Sign in again.');
     const teachers = /<ul\b[^>]*class=["'][^"']*\bteachers\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i.exec(page)?.[1];
     return teachers?.replace(/\s+/g, ' ').replace(/<\/li\s*>/gi, '\n')
-      .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ');
+      .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/\b(?:Dr|Prof|Mr|Mrs|Ms)(?:\.\s*|\s+)/gi, '');
   }
 
   private readonly coursePages = new Map<number, string>();
@@ -234,6 +243,8 @@ export class MoodleClient {
     return assessmentDetails(page,this.host,activity);
   }
 
+  readonly calendarLinkDates = new Map<string, string>();
+
   /** Compatibility path for Moodle versions with unavailable calendar AJAX services.
    * Calendar links belong to the authenticated user's own calendar, not a public course search. */
   async htmlCalendar(session:MoodleSession, activity:'assign'|'quiz', timeout=8000) {
@@ -241,30 +252,38 @@ export class MoodleClient {
     const remaining=()=>{const ms=deadline-Date.now();if(ms<=0)fail('NETWORK_TIMEOUT','University calendar retrieval timed out.');return ms;};
     const dashboard = await this.personalDashboard(session,remaining());
     const links=new Set<string>();
+    this.calendarLinkDates.clear();
+    const recordLinks = (html: string, fallbackMonth?: { year: number; month: number }) => {
+      for (const [link, date] of calendarLinkDates(html, this.host, activity, fallbackMonth)) {
+        links.add(link);
+        if (date && !this.calendarLinkDates.has(link)) this.calendarLinkDates.set(link, date);
+      }
+    };
+    const now=new Date(Date.now()+330*60000);
     let haveCurrentMonth = false;
     try {
-      for (const link of calendarLinks(dashboard,this.host,activity)) links.add(link);
+      recordLinks(dashboard, { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 });
       haveCurrentMonth = true;
     } catch (error) {
       if (!(error instanceof MoodleError) || error.code !== 'PARSER_ERROR') throw error;
     }
-    const now=new Date(Date.now()+330*60000);
     // UniCC uses the landing page for the current month and the monthly calendar for the next.
     for (const offset of haveCurrentMonth ? [1] : [0, 1]) {
       const month=Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+offset,1,0,0)-330*60000;
+      const date=new Date(month+330*60000);
+      const fallbackMonth = { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
       let html:string;
       try {
         // UniCC monthly calendar retrieval (MIT). Use the authenticated personal calendar.
-        const date=new Date(month+330*60000);
         const data=await this.ajax(session,'calendar','core_calendar_get_calendar_monthly_view',
           {year:String(date.getUTCFullYear()),month:String(date.getUTCMonth()+1),courseid:1,day:1,view:'monthblock'},remaining());
         if(typeof data?.html!=='string'||!data.html.trim()) fail('PARSER_ERROR','Monthly calendar HTML missing.');
         html=data.html;
-        for(const link of calendarLinks(html,this.host,activity)) links.add(link);
+        recordLinks(html, fallbackMonth);
       } catch(error) {
         if(!(error instanceof MoodleError)||!['PARSER_ERROR','ENDPOINT_UNAVAILABLE'].includes(error.code))throw error;
         html=await this.request(`/calendar/view.php?view=month&time=${Math.floor(month/1000)}`,session.cookies,undefined,undefined,remaining());
-        for(const link of calendarLinks(html,this.host,activity)) links.add(link);
+        recordLinks(html, fallbackMonth);
       }
     }
     return [...links];
@@ -278,7 +297,7 @@ export class MoodleClient {
     if (coverage?.from) timesortfrom=coverage.from;
     for(let page=0;page<10;page++){
       const data=await this.ajax(session,'calendar','core_calendar_get_action_events_by_timesort',{timesortfrom,aftereventid,limitnum:50},remaining());
-      if(!data || !Array.isArray(data.events) || (data.warnings?.length))fail('PARSER_ERROR','University calendar response was incomplete or unrecognized.');
+      if(!data || !Array.isArray(data.events) || (Array.isArray(data.warnings)&&data.warnings.length>0&&events.length===0&&data.events.length===0))fail('PARSER_ERROR','University calendar response was incomplete or unrecognized.');
       for(const event of data.events){
         if(!Number.isSafeInteger(event?.id) || seen.has(event.id))fail('PARSER_ERROR','University calendar pagination contained invalid or repeated records.');
         seen.add(event.id);events.push(event);

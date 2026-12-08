@@ -1147,6 +1147,72 @@ app.post('/api/sources/vitol/connect-published',handleAsync(async(req,res)=>{
   }
 }));
 
+// Optional direct LMS login when the student changed their Moodle password from VTOP's default.
+// The university account is constrained to the authenticated CATlas student.
+app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
+  const session=await requireSession(req,res);if(!session)return;
+  const password=req.body?.password;
+  if(typeof password!=='string'||!password.length||password.length>512)
+    return res.status(400).json({success:false,message:'Enter your LMS password.'});
+  delete req.body.password;
+  const store=sharedStorage();
+  if(store && await store.activeJob(session.user.studentId))
+    return res.status(409).json({success:false,message:'An academic sync is running. Try again when it finishes.'});
+  const connectors=getConnectors(session);
+  try {
+    await connectors.lms.authenticatePublished({username:session.user.studentId,password,host:'lms.vit.ac.in'});
+  } catch(error) {
+    const message=error instanceof MoodleError?error.message:'LMS could not confirm your login. Try again.';
+    return res.status(502).json({success:false,message});
+  }
+  const accepted:Array<{source:Exclude<SyncSource,'all'>;events:CanonicalEvent[];partial:boolean}>=[];
+  const result=await performSync(
+    session,
+    'lms',
+    undefined,
+    ()=>store?store.isSessionCurrent(sessionKey(session.token),session.revision!):appSessions.get(session.token)===session,
+    (key,events,partial)=>{
+      if(store)accepted.push({source:key,events,partial});
+      else detector.processBatch(key,events,partial,false);
+    },
+    true,
+  );
+  if(!result)return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+  if(store){
+    if(!await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
+      return res.status(409).json({success:false,message:'Your workspace changed. Open Sources and try again.'});
+    const data=accepted.length
+      ?await store.mutateRepository(session.user.studentId,repo=>{
+        const changeDetector=new ChangeDetector(repo,new NotificationGenerator(repo));
+        for(const item of accepted)changeDetector.processBatch(item.source,item.events,item.partial,false);
+        return repo;
+      })
+      :await store.getRepository(session.user.studentId);
+    const events=visibleEvents(session,data);
+    const statusReports=personalSourceStatus(session,data,events);
+    res.setHeader('Cache-Control','no-store');
+    return res.json({
+      success:true,
+      message:Object.keys(result.failures).length?summarizeSources(result.results):'LMS sign-in verified and synced.',
+      statusReports,
+      health:personalHealth(session,data,statusReports),
+      events,
+    });
+  }
+  if(appSessions.get(session.token)!==session)
+    return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+  const events=visibleEvents(session,repository);
+  const statusReports=personalSourceStatus(session,repository,events);
+  res.setHeader('Cache-Control','no-store');
+  return res.json({
+    success:true,
+    message:Object.keys(result.failures).length?summarizeSources(result.results):'LMS sign-in verified and synced.',
+    statusReports,
+    health:personalHealth(session,repository,statusReports),
+    events,
+  });
+}));
+
 // Optional direct VITOL login when VTOP's published credentials menu is unavailable.
 // The university account is constrained to the authenticated CATlas student.
 app.post('/api/sources/vitol/connect',handleAsync(async (req,res)=>{

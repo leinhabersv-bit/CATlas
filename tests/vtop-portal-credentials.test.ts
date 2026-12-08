@@ -1,11 +1,15 @@
 import {describe,it,expect} from 'vitest';
-import {parsePortalAccount} from '../src/connectors/vtop/vtopPortalCredentials.js';
+import {parsePortalAccount,readPortalAccounts} from '../src/connectors/vtop/vtopPortalCredentials.js';
 const row=(account:string,url:string,password='synthetic&amp;pass')=>`<tr class="tableContent"><td>${account}</td><td>SYNTHETIC</td><td>${password}</td><td>${url}</td><td colspan="2"></td></tr>`;
 const page=(rows:string)=>`<table class="customTable"><tr class="tableHeader"><td>Account</td><td>User Name</td><td>Default Credentials</td><td>URL</td><td>Venue&amp;Date</td><td>Seat Location</td></tr>${rows}</table>`;
 describe('Private VTOP-published account selection, fictional credentials only',()=>{
   it('extracts LMS credentials from named columns and preserves exact decoded password characters',()=>{
     expect(parsePortalAccount(page(row('LMS','http://lms.vit.ac.in')), 'lms')).toEqual({username:'SYNTHETIC',password:'synthetic&pass',host:'lms.vit.ac.in'});
     expect(parsePortalAccount(page(row('LMS','https://lms.vit.ac.in','has  two&#32;spaces')), 'lms').password).toBe('has  two spaces');
+  });
+  it('matches VTOP Moodle LMS label variations in readPortalAccounts',()=>{
+    expect(readPortalAccounts(page(row('Moodle LMS','https://lms.vit.ac.in')),'lms')).toEqual([{label:'Moodle LMS',username:'SYNTHETIC',password:'synthetic&pass',host:'lms.vit.ac.in'}]);
+    expect(readPortalAccounts(page(row('Moodle LMS (Main)','https://lms.vit.ac.in')),'lms')).toEqual([{label:'Moodle LMS (Main)',username:'SYNTHETIC',password:'synthetic&pass',host:'lms.vit.ac.in'}]);
   });
   it('discovers the current semester VITOL host without using an unrelated special-course account',()=>{
     const html=page(row('VITOL-Fall Sem-2026-2027','https://vitolcc1.vit.ac.in')+row('VITOL-FAT-Special course','https://vitolcc2.vit.ac.in'));

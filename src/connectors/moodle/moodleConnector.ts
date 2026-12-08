@@ -123,7 +123,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
   // Internal session interface only; browser routes never accept university cookies or tokens.
   setSession(session:SourceAuthSession){
     if(session.cookies && session.csrfToken && session.authorizedId){
-      this.session={host:this.host,cookies:session.cookies.split(';').map(s=>s.trim()),sesskey:session.csrfToken,userId:Number(session.authorizedId)};
+      this.session={host:this.host,cookies:session.cookies.split(';').map(s=>s.trim()).filter(Boolean),sesskey:session.csrfToken,userId:Number(session.authorizedId)};
       this.createdAt=session.createdAt;
     }
   }
@@ -163,7 +163,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       this.lastErrorCode=code;this.lastErrorMessage=message;this.status=!this.session && message==='Source not connected'?'unconfigured':code==='AUTH_EXPIRED'?'auth_required':'degraded';
       return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:code,errorMessage:message,sourceStatus:this.status,connectionMethod:this.session?'attended_session':'unconfigured',fetchedAt};
     };
-    if(!this.session)return failure(this.lastErrorCode || 'AUTH_EXPIRED',this.lastErrorMessage || 'Source not connected');
+    if(!this.session)return failure((this.lastErrorCode && this.lastErrorCode !== 'PARSER_ERROR' ? this.lastErrorCode : undefined) || 'AUTH_EXPIRED',this.lastErrorMessage || 'Source not connected');
     if(this.session.host!==this.host){this.session=undefined;return failure('AUTH_EXPIRED','University session does not match this portal. Reconnect this source.');}
     if(this.busy)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'RATE_LIMITED',errorMessage:'A source request is already running.',sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
     this.busy=true;const session=this.session;
@@ -222,7 +222,12 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if (relevant.some(course=>!matched.has(course.id))) partial=true;
       // Inspect individual activity pages to obtain official published times and completion.
       // A failed detail request does not erase a valid calendar record.
-      const candidates:Array<RawAssignmentItem & RawQuizItem>= fallback ? links.map(submissionUrl=>({submissionUrl})) : items;
+      const candidates:Array<RawAssignmentItem & RawQuizItem>= fallback
+        ? links.map(submissionUrl=>{
+            const fallbackDate=client.calendarLinkDates.get(submissionUrl);
+            return fallbackDate ? {submissionUrl, ...(this.id==='lms'?{deadline:fallbackDate}:{dueDate:fallbackDate})} : {submissionUrl};
+          })
+        : items;
       const enriched:Array<RawAssignmentItem & RawQuizItem>=[];
       const moduleMatches = new Map<string, NonNullable<typeof timetable>['registrations'][number]>();
       for(const candidate of candidates.slice(0,60)) {
@@ -244,7 +249,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           if(this.id==='lms'?!item.deadline:!item.opensAt&&!item.dueDate){partial=true;detailFailures++;continue;}
           enriched.push(item);
           const enrolledCourse = relevant.find(course=>course.id===details.courseId);
-          if (enrolledCourse && !matched.has(details.courseId) && this.id === 'lms') {
+          if (enrolledCourse && !matched.has(details.courseId)) {
             const teachers = await client.activityTeacher(session,details.courseId,moduleId,timeout()).catch(error=>{
               if (error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code)) throw error;
               return undefined;

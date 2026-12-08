@@ -112,8 +112,13 @@ export class ChangeDetector {
       incoming.materialHash=computeMaterialHash(incoming);
     }
 
+    const restoredFromMissing = existing.status === 'unconfirmed_missing' && incoming.status === 'scheduled';
+    const comparableExistingHash = restoredFromMissing
+      ? computeMaterialHash({ ...existing, status: 'scheduled' })
+      : existing.materialHash;
+
     // Case 3: Identity matches, compare Material Hash
-    if (existing.materialHash === incoming.materialHash) {
+    if (comparableExistingHash === incoming.materialHash) {
       // No material change. Update last verified timestamp only.
       existing.lastVerifiedAt = incoming.lastVerifiedAt;
       existing.examSession = incoming.examSession;
@@ -133,8 +138,9 @@ export class ChangeDetector {
         existing.submissionUrl = incoming.submissionUrl;
       }
       // If it was previously unconfirmed missing, restore scheduled
-      if (existing.status === 'unconfirmed_missing' && incoming.status === 'scheduled') {
+      if (restoredFromMissing) {
         existing.status = 'scheduled';
+        existing.materialHash = incoming.materialHash;
       }
       this.repository.saveEvent(existing);
 
@@ -284,6 +290,7 @@ export class ChangeDetector {
           !seenSourceIds.has(JSON.stringify([scopeKey(ev),ev.sourceEventId]))
         ) {
           ev.status = 'unconfirmed_missing';
+          ev.materialHash = computeMaterialHash(ev);
           this.repository.saveEvent(ev);
         }
       }

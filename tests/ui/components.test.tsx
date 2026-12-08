@@ -6,6 +6,7 @@ import { SeatingCard } from '../../src/ui/components/SeatingCard.js';
 import { SourceHealthPill } from '../../src/ui/components/SourceHealthPill.js';
 import { ProvenanceBadge, StatusBadge } from '../../src/ui/components/Badge.js';
 import { DiffViewer } from '../../src/ui/components/DiffViewer.js';
+import { Modal } from '../../src/ui/components/Modal.js';
 import { VtopConnectModal } from '../../src/ui/components/VtopConnectModal.js';
 
 const appState = vi.hoisted(() => ({ mockApp: null as any }));
@@ -283,6 +284,101 @@ describe('UI Components Unit Tests', () => {
       expect(screen.getByRole('heading', { name: 'Sign in to CATlas' })).toBeDefined();
       expect(screen.getByText('VTOP sign-in')).toBeDefined();
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
+    });
+
+    it('closes without reloading CAPTCHA on first-time login when currentUser.studentId updates mid-submit', async () => {
+      const fetchVtopCaptcha = vi.fn().mockResolvedValue({
+        success: true,
+        sessionId: 'sess-first',
+        captchaImage: 'data:image/png;base64,c3ludGhldGlj',
+      });
+      const onClose = vi.fn();
+      let resolveLogin!: (val: { success: boolean }) => void;
+      const loginVtop = vi.fn().mockImplementation(
+        () => new Promise<{ success: boolean }>((resolve) => {
+          resolveLogin = resolve;
+        })
+      );
+
+      appState.mockApp = {
+        currentUser: null,
+        fetchVtopCaptcha,
+        loginVtop,
+      };
+
+      const view = render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={onClose} />);
+      await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
+      expect(fetchVtopCaptcha).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(screen.getByLabelText('Registration number'), { target: { value: '21BCE1000' } });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret-pass' } });
+      fireEvent.change(screen.getByLabelText('CAPTCHA characters'), { target: { value: 'ABC123' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+      // Simulate AppContext updating currentUser.studentId while loginVtop promise is still pending
+      appState.mockApp = {
+        currentUser: { studentId: '21BCE1000', vtopConnected: true },
+        fetchVtopCaptcha,
+        loginVtop,
+      };
+      view.rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={onClose} />);
+
+      resolveLogin({ success: true });
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(fetchVtopCaptcha).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Modal Component', () => {
+    it('tracks stacked modals with openModalCount and restores body overflow only when last modal closes', () => {
+      document.body.style.overflow = 'auto';
+      const { rerender } = render(
+        <>
+          <Modal isOpen={true} onClose={vi.fn()} title="First">
+            <p>One</p>
+          </Modal>
+          <Modal isOpen={false} onClose={vi.fn()} title="Second">
+            <p>Two</p>
+          </Modal>
+        </>
+      );
+      expect(document.body.style.overflow).toBe('hidden');
+
+      rerender(
+        <>
+          <Modal isOpen={true} onClose={vi.fn()} title="First">
+            <p>One</p>
+          </Modal>
+          <Modal isOpen={true} onClose={vi.fn()} title="Second">
+            <p>Two</p>
+          </Modal>
+        </>
+      );
+      expect(document.body.style.overflow).toBe('hidden');
+
+      rerender(
+        <>
+          <Modal isOpen={true} onClose={vi.fn()} title="First">
+            <p>One</p>
+          </Modal>
+          <Modal isOpen={false} onClose={vi.fn()} title="Second">
+            <p>Two</p>
+          </Modal>
+        </>
+      );
+      expect(document.body.style.overflow).toBe('hidden');
+
+      rerender(
+        <>
+          <Modal isOpen={false} onClose={vi.fn()} title="First">
+            <p>One</p>
+          </Modal>
+          <Modal isOpen={false} onClose={vi.fn()} title="Second">
+            <p>Two</p>
+          </Modal>
+        </>
+      );
+      expect(document.body.style.overflow).toBe('auto');
     });
   });
 });

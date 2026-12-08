@@ -113,7 +113,7 @@ html.dark {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not(.light) {
+  :root:not(.light):not(.dark) {
     --bg: #10131e;
     --glow-a: #10131e;
     --glow-b: #21233e;
@@ -443,7 +443,7 @@ a:focus-visible {
 }
 
 .status-past {
-  background: var(--muted-soft);
+  background: var(--surface-2);
   color: var(--ink-3);
 }
 
@@ -874,7 +874,7 @@ a:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before {
+  *, *::before, *::after {
     animation: none !important;
     transition: none !important;
   }

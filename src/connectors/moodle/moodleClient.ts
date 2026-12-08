@@ -34,7 +34,7 @@ export class MoodleClient {
           ...(body===undefined?{}:{'Content-Type':contentType,'Content-Length':String(Buffer.byteLength(body))})}},res=>{
         const chunks:Buffer[]=[];let size=0;
         res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4*1024*1024)req.destroy(new Error('RESPONSE_LIMIT'));else chunks.push(chunk);});
-        res.on('error',error=>{stop();reject(error);});res.on('aborted',()=>{stop();reject(new MoodleError('NETWORK_TIMEOUT','University response was interrupted.'));});
+        res.on('error',()=>{stop();reject(new MoodleError('NETWORK_TIMEOUT','University response was interrupted.'));});res.on('aborted',()=>{stop();reject(new MoodleError('NETWORK_TIMEOUT','University response was interrupted.'));});
         res.on('end',()=>{stop();resolve({status:res.statusCode||0,headers:res.headers,body:Buffer.concat(chunks).toString('utf8')});});
       });
       timer=setTimeout(()=>req.destroy(new Error('TIMEOUT')),remaining);
@@ -263,7 +263,7 @@ export class MoodleClient {
     let haveCurrentMonth = false;
     try {
       recordLinks(dashboard, { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 });
-      haveCurrentMonth = true;
+      haveCurrentMonth = links.size > 0;
     } catch (error) {
       if (!(error instanceof MoodleError) || error.code !== 'PARSER_ERROR') throw error;
     }

@@ -26,6 +26,13 @@ function istEndOfDayIso(year: number, month: number, day: number): string | unde
   return new Date(local - 330 * 60000).toISOString();
 }
 
+function istTimestampEndOfDayIso(ts: number): string | undefined {
+  if (!Number.isFinite(ts) || ts <= 0) return undefined;
+  const ist = new Date(ts * 1000 + 330 * 60000);
+  if (!Number.isFinite(ist.getTime())) return undefined;
+  return istEndOfDayIso(ist.getUTCFullYear(), ist.getUTCMonth() + 1, ist.getUTCDate());
+}
+
 function extractCalendarCellDate(cell: ReturnType<ReturnType<typeof documentOf>['doc']['querySelector']>, fallbackMonth?: { year: number; month: number }): string | undefined {
   if (!cell) return undefined;
   const dateNode = cell.hasAttribute('data-day') || cell.hasAttribute('data-day-timestamp') || cell.hasAttribute('data-timestamp')
@@ -38,13 +45,14 @@ function extractCalendarCellDate(cell: ReturnType<ReturnType<typeof documentOf>[
     const ymd = istEndOfDayIso(year, month, day);
     if (ymd) return ymd;
     const ts = Number(dateNode.getAttribute('data-day-timestamp') || dateNode.getAttribute('data-timestamp'));
-    if (Number.isFinite(ts) && ts > 0) return new Date(ts * 1000).toISOString();
+    const tsIso = istTimestampEndOfDayIso(ts);
+    if (tsIso) return tsIso;
   }
   const dayHref = cell.querySelector('a[href*="calendar/view.php"]')?.getAttribute('href') || '';
   const timeMatch = /[?&]time=(\d+)/.exec(dayHref);
   if (timeMatch) {
-    const ts = Number(timeMatch[1]);
-    if (Number.isFinite(ts) && ts > 0) return new Date(ts * 1000).toISOString();
+    const tsIso = istTimestampEndOfDayIso(Number(timeMatch[1]));
+    if (tsIso) return tsIso;
   }
   if (fallbackMonth && !cell.classList.contains('outside') && !cell.classList.contains('blank')) {
     const dayText = cell.querySelector('.day-number, [data-action="view-day-link"], .day')?.textContent?.trim()
@@ -112,7 +120,7 @@ export function assessmentDetails(html:string,host:string,activity:'assign'|'qui
   try{
   if(doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED','University session expired.');
   const body=doc.querySelector('body');
-  if(!body || (!body.id.startsWith(`page-mod-${activity}-`) && !doc.querySelector('.activity-dates, [data-region="completion-info"], table.quizattemptsummary, .submissionstatustable'))) throw new MoodleError('PARSER_ERROR','University assessment page was not recognized.');
+  if(!body || (!body.id.startsWith(`page-mod-${activity}-`) && !doc.querySelector('.activity-dates, [data-region="completion-info"], table.quizattemptsummary, .submissionstatustable, .quizinfo'))) throw new MoodleError('PARSER_ERROR','University assessment page was not recognized.');
   let courseId=0,courseName='';
   for(const anchor of doc.querySelectorAll('ol.breadcrumb a[href], nav[aria-label="Breadcrumb"] a[href], .breadcrumb a[href]')) {
     try {const url=new URL(anchor.getAttribute('href')||'',`https://${host}`);const id=Number(url.searchParams.get('id'));
@@ -131,6 +139,31 @@ export function assessmentDetails(html:string,host:string,activity:'assign'|'qui
       if (!value) continue;
       if (/^open/i.test(label[1]!)) opensAt = value;
       else deadline = value;
+    }
+  }
+  if (!deadline) {
+    for (const row of doc.querySelectorAll('.submissionstatustable tr')) {
+      const cells = row.querySelectorAll('th, td');
+      if (cells.length < 2) continue;
+      if (/^due\s*date$/i.test(cells[0]!.textContent.trim())) {
+        const value = publishedDate(cells[1]!.textContent);
+        if (value) { deadline = value; break; }
+      }
+    }
+  }
+  if (!deadline || !opensAt) {
+    for (const block of doc.querySelectorAll('.quizinfo')) {
+      const text = block.textContent || '';
+      const labels = [...text.matchAll(/\b(opens?|opened|available\s+until|closes?|closed|due)\b(?:\s+on)?\s*:?/gi)];
+      for (const [index, label] of labels.entries()) {
+        const value = publishedDate(text.slice(label.index + label[0].length, labels[index + 1]?.index));
+        if (!value) continue;
+        if (/^(?:open|available)/i.test(label[1]!)) {
+          if (!opensAt) opensAt = value;
+        } else if (!deadline) {
+          deadline = value;
+        }
+      }
     }
   }
   let isCompleted:boolean|undefined;

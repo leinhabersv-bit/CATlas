@@ -254,21 +254,23 @@ function vtopLoginFailure(html:string): VtopAuthResult | undefined {
   }
   // Ignore hidden templates and status messages; they are not the response shown to the student.
   const window = new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
-  const doc = new window.DOMParser().parseFromString(visibleMarkup(html), 'text/html');
-  doc.querySelectorAll('[hidden], [aria-hidden="true"], .d-none, [style]').forEach(element => {
-    const style = element.getAttribute('style') || '';
-    if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true' || element.classList.contains('d-none') || /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(style)) element.remove();
-  });
-  const text=(doc.body?.textContent || '').replace(/\s+/g,' ');
-  if (/invalid\s*captcha|captcha\s*(?:is\s*)?(?:incorrect|invalid)/i.test(text)) {
-    return {success:false,error:'INVALID_CAPTCHA',message:'VTOP rejected the CAPTCHA. Enter the characters from the new image.'};
-  }
-  if (/password\s*(?:(?:has|is)\s*)?expired/i.test(text)) {
-    return {success:false,error:'PASSWORD_EXPIRED',message:'Your VTOP password expired. Change it on the official portal.'};
-  }
-  if (/invalid\s*(?:user\s*name|login\s*id|user\s*id|password|credentials|registration\s*(?:number|no\.?))|user\s*does\s*not\s*exist/i.test(text)) {
-    return {success:false,error:'INVALID_CREDENTIALS',message:'VTOP rejected the username or password.'};
-  }
+  try {
+    const doc = new window.DOMParser().parseFromString(visibleMarkup(html), 'text/html');
+    doc.querySelectorAll('[hidden], [aria-hidden="true"], .d-none, [style]').forEach(element => {
+      const style = element.getAttribute('style') || '';
+      if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true' || element.classList.contains('d-none') || /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(style)) element.remove();
+    });
+    const text=(doc.body?.textContent || '').replace(/\s+/g,' ');
+    if (/invalid\s*captcha|captcha\s*(?:is\s*)?(?:incorrect|invalid)/i.test(text)) {
+      return {success:false,error:'INVALID_CAPTCHA',message:'VTOP rejected the CAPTCHA. Enter the characters from the new image.'};
+    }
+    if (/password\s*(?:(?:has|is)\s*)?expired/i.test(text)) {
+      return {success:false,error:'PASSWORD_EXPIRED',message:'Your VTOP password expired. Change it on the official portal.'};
+    }
+    if (/invalid\s*(?:user\s*name|login\s*id|user\s*id|password|credentials|registration\s*(?:number|no\.?))|user\s*does\s*not\s*exist/i.test(text)) {
+      return {success:false,error:'INVALID_CREDENTIALS',message:'VTOP rejected the username or password.'};
+    }
+  } finally {void window.happyDOM.close();}
 }
 
 /** The upstream supplies authorizedID/authorizedIDX; neither is the student's input. */

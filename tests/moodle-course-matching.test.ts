@@ -46,4 +46,14 @@ describe('Moodle courses matched to a personal VTOP timetable', () => {
     expect(matchCourses([course],sections).get(1)?.classId).toBe('CH001 / CH004');
     expect(matchCourses([course,{...course,id:2}],sections).size).toBe(0);
   });
+  it('matches single-word non-numeric faculty names when no multi-word faculty field exists',()=>{
+    const singleWordReg = VtopParser.parseRegistrations(`<table>
+      <tr><th>Course</th><th>Class Id</th><th>Faculty Details</th></tr>
+      <tr><td>TEST3001 - Synthetic Systems</td><td>CH010</td><td>9005 - SENTHILKUMAR - SCOPE</td></tr>
+    </table>`);
+    const matches = matchCourses([
+      {id:1, fullname:'TEST3001', shortname:'Systems', teachers:'Teacher: SENTHILKUMAR'},
+    ], singleWordReg, true);
+    expect(matches.get(1)?.classId).toBe('CH010');
+  });
 });

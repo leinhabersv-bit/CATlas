@@ -1028,4 +1028,65 @@ describe('React authentication state',()=>{
       window.history.replaceState(null, '', '/');
     }
   });
+
+  it('gates calendar day types and holidays by the active source filter', () => {
+    state.mockApp.events = [exam('e1', '2026-11-18')];
+    state.mockApp.academicCalendar = [
+      { id: 'hol-1', date: '2026-11-15', title: 'Diwali Holiday', type: 'holiday', category: 'General' },
+    ];
+    render(<CalendarScreen onReconnectVtop={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-15/ }).getAttribute('data-holiday')).toBe('true');
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-18/ }).getAttribute('data-day-type')).toBe('exam');
+
+    fireEvent.click(screen.getByRole('button', { name: 'LMS' }));
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-15/ }).getAttribute('data-holiday')).toBeNull();
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-15/ }).getAttribute('data-day-type')).toBeNull();
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-18/ }).getAttribute('data-day-type')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'VTOP' }));
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-15/ }).getAttribute('data-holiday')).toBeNull();
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-18/ }).getAttribute('data-day-type')).toBe('exam');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Academic calendar' }));
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-15/ }).getAttribute('data-holiday')).toBe('true');
+    expect(screen.getByRole('button', { name: /Inspect 2026-11-18/ }).getAttribute('data-day-type')).toBeNull();
+  });
+
+  it('filters SyncButton vtopCount to visible official exams and dedupes academic calendar days across groups', () => {
+    state.mockApp.events = [exam('dated', '2026-12-10'), exam('undated')];
+    const sharedEntry = { id: 'acal-1', date: '2026-12-01', title: 'Instructional Day', type: 'instructional' };
+    state.mockApp.academicCalendar = [sharedEntry];
+    state.mockApp.academicCalendarByGroup = {
+      ALL: [sharedEntry],
+      ALL02: [{ id: 'acal-2', date: '2026-12-02', title: 'Holiday', type: 'holiday' }],
+    };
+    render(<SyncButton onReconnectVtop={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sync', exact: true }));
+    const dialog = screen.getByRole('dialog', { name: 'What would you like to sync?' });
+    const vtopRow = dialog.querySelector('.sync-status-row[data-source="vtop"]') as HTMLElement;
+    expect(within(vtopRow).getByText('1 exam · 2 calendar days')).toBeDefined();
+  });
+
+  it('handles non-JSON 502 HTML responses in SourcesScreen without leaking SyntaxError', async () => {
+    state.mockApp.sourceReports.vtop = { status: 'connected', isConfigured: true };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html><body>502 Bad Gateway</body></html>', { status: 502 })));
+    render(<SourcesScreen onOpenVtop={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose VTOP-published account' }));
+    await screen.findByText('Could not read VTOP accounts.');
+    expect(screen.queryByText(/Unexpected token|JSON/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(screen.queryByText('Could not read VTOP accounts.')).toBeNull();
+  });
+
+  it('filters system alerts in UpdatesScreen with System pill', () => {
+    state.mockApp.notifications = [
+      { id: 'n1', notificationType: 'source_health_alert', isRead: false, createdAt: '2026-11-21T05:00:00Z', title: 'VTOP session degraded', body: 'Check Sources' },
+      { id: 'n2', notificationType: 'schedule_changed', isRead: false, createdAt: '2026-11-21T05:00:00Z', title: 'Exam moved', body: 'New date' },
+    ];
+    render(<UpdatesScreen />);
+    fireEvent.click(screen.getByRole('button', { name: 'System' }));
+    expect(screen.getByText('VTOP session degraded')).toBeDefined();
+    expect(screen.queryByText('Exam moved')).toBeNull();
+  });
 });

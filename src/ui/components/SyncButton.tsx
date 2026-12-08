@@ -7,6 +7,7 @@ import {Button} from './Button.js';
 import {Modal} from './Modal.js';
 import {LastSuccessfulSync} from './LastSuccessfulSync.js';
 import {formatIstTime} from '../format.js';
+import {isVisibleOfficialExam} from '../../domain/examVisibility.js';
 
 const options = [
   {id:'all', label:'All', description:'VTOP, LMS and VITOL', Icon:RefreshCw},
@@ -33,7 +34,7 @@ function formatCount(count: number, singular: string, plural: string, empty: str
 }
 
 export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)=>void}){
-  const {syncSource,syncJob,sourceReports,currentUser,isOffline,syncInProgress,events = [],academicCalendar = []}=useApp();
+  const {syncSource,syncJob,sourceReports,currentUser,isOffline,syncInProgress,events = [],academicCalendar = [],academicCalendarByGroup = {}}=useApp();
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState<SyncSource|null>(null);
   const activeLabel = syncJob?.status === 'running' ? 'Syncing…' : 'Waiting to sync';
   const vtop = sourceReports.vtop;
@@ -46,10 +47,14 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
     try{await syncSource(source);}finally{setBusy(null);setOpen(false);}
   };
 
-  const vtopCount = events.filter(e => e.origin === 'vtop').length;
+  const vtopCount = events.filter(e => e.origin === 'vtop' && isVisibleOfficialExam(e)).length;
   const lmsCount = events.filter(e => e.origin === 'lms').length;
   const vitolCount = events.filter(e => e.origin === 'vitol').length;
-  const calendarDays = academicCalendar.length;
+  const calendarDays = new Set(
+    [...academicCalendar, ...Object.values(academicCalendarByGroup).flat()].map(e =>
+      e.id ?? `${e.date}|${e.title ?? ''}|${e.type ?? ''}|${(e as {label?:string}).label ?? ''}|${(e as {dayType?:string}).dayType ?? ''}|${e.classGroupId ?? ''}`
+    )
+  ).size;
 
   const syncedSources = [
     {

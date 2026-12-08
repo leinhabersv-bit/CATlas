@@ -23,13 +23,13 @@ export function HelpScreen({onStartTutorial}: {onStartTutorial?: () => void}) {
     <section className="workspace-panel help-topic" id="help-sync" aria-labelledby="help-sync-title">
       <div className="classroom-panel-heading"><RefreshCw size={20} aria-hidden="true"/><h2 id="help-sync-title">Sign in and sync</h2></div>
       <ol>
-        <li>Choose <strong>Connect Student Account</strong> and sign in with your VTOP registration number and password. Enter the characters in the CAPTCHA to finish signing in.</li>
+        <li>Choose <strong>Sign in with VTOP</strong> and sign in with your VTOP registration number and password. Enter the characters in the CAPTCHA to finish signing in.</li>
         <li>Click <strong>Sync</strong> at the top. Pick <strong>VTOP</strong> for exams, <strong>LMS</strong> for assignments, <strong>VITOL</strong> for quizzes, or <strong>All</strong> for all three.</li>
         <li>Open CATlas online before you go offline. Your last saved schedule stays on this device. Reconnect and use <strong>Sync</strong> to get the latest from VIT. On a shared device, sign out while online to remove the saved copy.</li>
         <li>Keep using CATlas while it syncs. Once it finishes, the app confirms which portal synced. Open <strong>Sources</strong> to see the last successful sync time.</li>
       </ol>
       <details><summary>What if a sync fails?</summary>
-        <p>Check the portal’s message in <strong>Sources</strong>. When you see <strong>Reconnect VTOP</strong>, sign in again inside CATlas. You can use a saved password from your browser and enter the CAPTCHA characters shown.</p>
+        <p>Check the portal’s message in <strong>Sources</strong>. When you see <strong>Enter CAPTCHA</strong>, sign in again inside CATlas. You can use a saved password from your browser and enter the CAPTCHA characters shown.</p>
       </details>
       <details><summary>What if the CAPTCHA won’t load?</summary>
         <p>Choose <strong>Refresh CAPTCHA</strong> in the CATlas sign-in form. If VTOP asks for an extra security check, <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">open official VTOP</a> to access the university portal directly.</p>

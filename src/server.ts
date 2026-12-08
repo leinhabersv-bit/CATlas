@@ -42,8 +42,6 @@ const localClassrooms = new ClassroomStorage(undefined,
     ? undefined : path.join(rootDir, 'data', 'classrooms.json'));
 
 export const vtopConnector = new VtopConnector();
-export const lmsConnector = new LmsConnector();
-export const vitolConnector = new VitolConnector();
 
 const app = express();
 if (process.env.VERCEL === '1') app.set('trust proxy', 1);
@@ -305,6 +303,10 @@ app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Resp
   if (!rawGroup || !/^[A-Z0-9_-]{1,24}$/i.test(rawGroup)) {
     return res.status(400).json({ success: false, error: 'INVALID_GROUP', message: 'Select a valid academic calendar option.' });
   }
+  const store = sharedStorage();
+  if (store && await store.activeJob(session.user.studentId)) {
+    return res.status(409).json({ success: false, error: 'SYNC_IN_PROGRESS', message: 'Wait for the running sync to finish before changing the academic calendar.' });
+  }
   const vtop = getConnectors(session).vtop;
   const vtopSession = vtop.getSession();
   if (!vtopSession) {
@@ -312,9 +314,8 @@ app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Resp
   }
   try {
     const result = await vtop.syncAcademicCalendar(vtopSession, 15_000, rawGroup, true);
-    const store = sharedStorage();
     if (vtop.getStatusReport().status === 'auth_required') {
-      if (store) {
+      if (store && !await store.activeJob(session.user.studentId)) {
         await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
       }
       return res.status(409).json({
@@ -324,7 +325,14 @@ app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Resp
       });
     }
     if (store) {
-      await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session));
+      if (await store.activeJob(session.user.studentId) ||
+          !await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session))) {
+        return res.status(409).json({
+          success: false,
+          error: 'SESSION_CHANGED',
+          message: 'Your session updated while loading the academic calendar. Refresh and try again.',
+        });
+      }
     }
     return res.json({
       success: true,
@@ -346,11 +354,14 @@ app.post('/api/v1/vtop-keepalive', handleAsync(async (req: Request, res: Respons
     return res.json({ success: true, alive: true, busy: true });
   }
   const vtop = getConnectors(session).vtop;
-  if (!vtop.getSession()) {
+  const before = vtop.getSession();
+  if (!before) {
     return res.json({ success: true, alive: false });
   }
   const alive = await vtop.keepAlive(8000);
-  if (store) {
+  const after = vtop.getSession();
+  const changed = !after || after.cookies !== before.cookies || after.csrfToken !== before.csrfToken;
+  if (store && changed && !await store.activeJob(session.user.studentId)) {
     await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
   }
   return res.json({ success: true, alive, status: vtop.getStatusReport().status });
@@ -693,6 +704,9 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
       return undefined;
     });
     const queued = job && await enqueue(job);
+    if (job && !queued && !job.dispatched_at) {
+      await store.failUndispatchedJob(job.id).catch(() => {});
+    }
     return res.json({success:true, protectedResourceVerified:true, user, studentName:authRes.studentName,
       report:connector.getStatusReport(),
       syncJob:queued ? publicJob(job) : undefined,
@@ -813,9 +827,6 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         failures[key]='AUTH_EXPIRED';
         continue;
       }
-      const timetable = key === 'vtop' || (key === 'vitol' && session.vitolSessionSemester &&
-        session.vitolSessionSemester !== connectors.vtop.getVerifiedTimetable()?.semesterId)
-        ? undefined : connectors.vtop.getVerifiedTimetable();
       const connectFromVtop = async (portal:'lms'|'vitol') => {
         dependency = 'vtop';
         const account = await connectors.vtop.fetchPortalAccount(portal, undefined, credentialCache);
@@ -825,6 +836,9 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         if (portal === 'vitol') session.vitolSessionSemester = connectors.vtop.getVerifiedTimetable()?.semesterId;
       };
       if (key !== 'vtop' && !current) await connectFromVtop(key);
+      const timetable = key === 'vtop' || (key === 'vitol' && session.vitolSessionSemester &&
+        session.vitolSessionSemester !== connectors.vtop.getVerifiedTimetable()?.semesterId)
+        ? undefined : connectors.vtop.getVerifiedTimetable();
 
       const options = {studentId:session.user.studentId,semesterId,timetable,deadlineAt};
       let result = key === 'vtop'
@@ -948,7 +962,11 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   const store = sharedStorage();
   if (store) {
     const job = await store.reserveJob(session.user.studentId,sessionKey(session.token),source,semesterId);
-    if (!job || !await enqueue(job)) return res.status(503).json({success:false,message:'Could not queue the sync. Try again.'});
+    const queued = job && await enqueue(job);
+    if (!queued) {
+      if (job && !job.dispatched_at) await store.failUndispatchedJob(job.id).catch(() => {});
+      return res.status(503).json({success:false,message:'Could not queue the sync. Try again.'});
+    }
     if(job.source!==source || (job.semester??null)!==(semesterId??null))return res.status(409).json({success:false,job:publicJob(job),message:'Another academic sync is already running. Wait for it to finish, then retry.'});
     return res.status(202).json({success:true, job:publicJob(job)});
   }
@@ -1035,10 +1053,12 @@ async function scheduleDailyBatches(day:string) {
     for (let start = 0; start < targets.length; start += 10) {
       const results = await Promise.all(targets.slice(start,start+10).map(async ({owner,id})=>{
         const job = await store.reserveJob(owner,id,'all',undefined,day);
-        return job?.status === 'queued' && await enqueue(job);
+        if (!job) return 'failed';
+        if (job.status !== 'queued') return 'skipped';
+        return (await enqueue(job)) ? 'queued' : 'failed';
       }));
-      queued += results.filter(Boolean).length;
-      failed += results.filter(result=>!result).length;
+      queued += results.filter(result=>result==='queued').length;
+      failed += results.filter(result=>result==='failed').length;
     }
     if (failed || targets.length < 100) break;
     if (batch === 9 && process.env.VERCEL === '1') await send(queueTopic,{daily:day},{delaySeconds:1});

@@ -152,7 +152,7 @@ export class VtopParser {
       const columns = header?.cells.map(c => c.text.toLowerCase()) ||
         ['sl.no', 'course code','course title','course type','class id','slot','exam date','session','reporting time','exam time','venue','seat location','seat no'];
       const index = (test: RegExp) => columns.findIndex(c => test.test(c));
-      let section = (html.match(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi) || []).map(h=>this.text(h)).find(h=>/continuous assessment|final assessment|\bCAT\b|\bFAT\b/i.test(h)) || '';
+      let section = (html.match(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi) || []).map(h=>this.text(h)).find(h=>/continuous assessment|final assessment|\bCAT(?=\d|\b)|\bFAT\b/i.test(h)) || '';
       for (const row of rows) {
         if (row.cells.length === 1) {
           if (/\bCAT(?=\d|\b)|\bFAT\b|\bMT\b|mid.?term|continuous assessment|final assessment|laboratory|lab exam/i.test(row.cells[0]!.text)) section = row.cells[0]!.text;
@@ -167,19 +167,19 @@ export class VtopParser {
         const courseCode = get(/^course\s*code$/i).toUpperCase();
         const dateText = get(/^(?:exam(?:ination)?\s*)?date$/i);
         const examDate = this.normalizeDate(dateText);
-        const unpublishedDate = /^(?:[-—]*|not allotted|n\/a)$/i.test(dateText) &&
-          !get(/^(?:exam\s*)?session$/i) && !get(/^exam(?:ination)?\s*time$|^time$/i) && !get(/^reporting\s*time$/i);
+        const clean = (value: string) => !value || /^(?:[-—]+|n\/a|not allotted|unassigned|fn\/an)$/i.test(value) ? undefined : value;
+        const session = get(/^(?:exam\s*)?session$|^fn\/an$/i);
+        const unpublishedDate = !clean(dateText) &&
+          !clean(session) && !clean(get(/^exam(?:ination)?\s*time$|^time$/i)) && !clean(get(/^reporting\s*time$/i));
         if (!/^[A-Z][A-Z0-9-]{3,}$/.test(courseCode) || (!examDate && !unpublishedDate) || row.cells.length !== columns.length) {
           invalidRows++; continue;
         }
         const examType = get(/^exam(?:ination)?\s*type$/i) || section;
         const kind = /final assessment|\bFAT\b/i.test(examType) ? 'fat' :
           /continuous assessment|\bCAT(?=\d|\b)/i.test(examType) ? 'cat' : 'exam';
-        const clean = (value: string) => !value || /^(?:[-—]+|n\/a|not allotted|unassigned)$/i.test(value) ? undefined : value;
-        const session = get(/^(?:exam\s*)?session$|^fn\/an$/i);
         const time = this.times(get(/^exam(?:ination)?\s*time$|^time$/i) || session);
         const reportingTime = this.times(get(/^reporting\s*time$/i))[0];
-        const classId = get(/^class\s*(?:id|nbr|number)$/i) || 'UNSPECIFIED';
+        const classId = get(/^class\s*(?:id|nbr|number|no)\.?$/i).toUpperCase() || 'UNSPECIFIED';
         const notice = get(/notice|remarks|status/i);
         exams.push({source:'vtop', courseCode, courseTitle:get(/^course\s*(?:title|name)$/i), classId,
           sourceEventId:`vtop:${courseCode}:${classId}:${(examType || kind).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,

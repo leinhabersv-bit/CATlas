@@ -117,6 +117,11 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     this.seatingCount = 0;
     this.registrations = [];
     this.timetableVerified = false;
+    this.academicCalendar = [];
+    this.academicCalendarGroups = [];
+    this.academicCalendarGroupId = 'ALL';
+    this.academicCalendarByGroup = {};
+    this.retryAfterAt = undefined;
     this.lastSuccessfulSyncAt = undefined;
     this.lastErrorMessage = undefined;
     this.lastErrorCode = undefined;
@@ -205,25 +210,33 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       (inputState.cookies === this.session.cookies && inputState.authorizedId === this.session.authorizedId)
     );
     const state = sessionMatches ? this.session! : inputState;
-    if (!state.cookies || !state.authorizedId || !state.csrfToken) {
+    if (!state.cookies || !state.authorizedId || !state.csrfToken || this.syncing) {
       return cached();
     }
 
-    const postWithAuthGuard = async (path: keyof typeof vtopPages, body: string, reqTimeout: number) => {
-      try {
-        return await this.retryMenuOn404(path, state, body, reqTimeout);
-      } catch (error) {
-        if (error instanceof VtopRequestError && error.code === 'AUTH_EXPIRED' && this.session === state) {
-          this.authExpired = true;
-          this.session = undefined;
-          this.lastErrorCode = 'AUTH_EXPIRED';
-          this.lastErrorMessage = error.message;
+    this.syncing = true;
+    try {
+      const postWithAuthGuard = async (path: keyof typeof vtopPages, body: string, reqTimeout: number) => {
+        try {
+          return await this.retryMenuOn404(path, state, body, reqTimeout);
+        } catch (error) {
+          if (error instanceof VtopRequestError && this.session === state) {
+            if (error.code === 'AUTH_EXPIRED') {
+              this.authExpired = true;
+              this.session = undefined;
+              this.lastErrorCode = 'AUTH_EXPIRED';
+              this.lastErrorMessage = error.message;
+            } else if (error.code === 'RATE_LIMITED' && error.retryAfterAt) {
+              this.retryAfterAt = error.retryAfterAt;
+              this.lastErrorCode = 'RATE_LIMITED';
+              this.lastErrorMessage = error.message;
+            }
+          }
+          throw error;
         }
-        throw error;
-      }
-    };
-    const post = (path: '/vtop/processViewCalendar' | '/vtop/academics/common/CalendarPreview', body: string, reqTimeout: number) =>
-      postWithAuthGuard(path, body, reqTimeout);
+      };
+      const post = (path: '/vtop/processViewCalendar' | '/vtop/academics/common/CalendarPreview', body: string, reqTimeout: number) =>
+        postWithAuthGuard(path, body, reqTimeout);
 
     if (!this.semesterId && discoverSemesterIfMissing) {
       let semOptions: Array<{ id: string; label: string; selected: boolean }> = [];
@@ -327,12 +340,15 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
         this.academicCalendar = entries;
       }
     }
-    return {
-      groupId: this.academicCalendarGroupId,
-      groups: this.getAcademicCalendarGroups(),
-      entries,
-      byGroup: this.getAcademicCalendarByGroup(),
-    };
+      return {
+        groupId: this.academicCalendarGroupId,
+        groups: this.getAcademicCalendarGroups(),
+        entries,
+        byGroup: this.getAcademicCalendarByGroup(),
+      };
+    } finally {
+      this.syncing = false;
+    }
   }
 
   public async keepAlive(timeoutMs = 8000): Promise<boolean> {
@@ -592,6 +608,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
       if (isVtopLoginMarkup(html)) {
         this.authExpired = true;
         this.session = undefined;
+        this.lastErrorCode = 'AUTH_EXPIRED';
         this.lastErrorMessage = 'VTOP session expired or captcha challenged. Attended re-authentication required.';
         return {
           source: 'vtop',

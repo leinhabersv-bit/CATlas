@@ -803,50 +803,6 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
     font-size: .72rem;
   }
 }
-.catlas-acal-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  border-radius: 13px;
-  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-.catlas-acal-control {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.catlas-acal-select {
-  min-height: 38px;
-  max-width: 100%;
-  padding: 6px 30px 6px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background-color: var(--surface-2);
-  color: var(--ink);
-  font-size: .84rem;
-  font-weight: 650;
-  cursor: pointer;
-  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
-}
-.catlas-acal-select:hover:not(:disabled) {
-  border-color: var(--brand);
-}
-.catlas-acal-select:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-.catlas-acal-select:disabled {
-  opacity: .6;
-  cursor: not-allowed;
-}
 .sync-option, .classroom-group-link {
   transition: border-color .16s ease, background-color .16s ease, transform .16s var(--ease-spring), box-shadow .16s ease;
 }
@@ -1030,7 +986,7 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
 }
 @media (max-width: 800px) {
   .workspace-layout { display: block; }
-  .workspace-content { padding: 16px clamp(12px, 3.8vw, 24px) calc(var(--mobile-nav-height, 74px) + env(safe-area-inset-bottom, 0px) + 22px); }
+  .workspace-content { padding: 16px clamp(12px, 3.8vw, 24px) calc(var(--mobile-nav-height, 74px) + 22px); }
   .workspace-content .workspace-panel { padding: clamp(15px, 3.6vw, 20px); }
   .workspace-content .classroom-tips { padding: 14px; }
   .workspace-header-inner { height: 60px; padding-inline: 16px; }
@@ -1052,8 +1008,6 @@ html.dark .catlas-acal-event-detail[data-highlight=true] {
   .workspace-reconnect button { align-self: flex-start; }
   .catlas-update-notice { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
   .catlas-update-notice-actions { justify-content: flex-end; }
-  .catlas-acal-bar { padding: 10px 12px; gap: 8px; border-radius: 13px; }
-  .catlas-acal-select { flex: 1 1 180px; min-height: 40px; font-size: .82rem; }
   .calendar-toolbar .calendar-actions .calendar-stepper button { min-height: 44px; padding-inline: 10px; gap: 4px; font-size: .82rem; }
   .calendar-toolbar { padding: 12px; border-radius: 14px; }
   .sync-picker { padding: 16px; border-radius: 16px; }

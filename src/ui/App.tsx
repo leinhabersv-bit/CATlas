@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {AlertTriangle,Bell,BookOpen,Building2,CalendarDays,CheckCircle2,CircleHelp,ClipboardList,Download,GraduationCap,Info,LayoutDashboard,LogOut,Moon,Settings,Sun,Users,WifiOff,X} from 'lucide-react';
+import {AlertTriangle,Bell,BookOpen,Building2,CalendarDays,CheckCircle2,CircleHelp,ClipboardList,Download,GraduationCap,Info,LayoutDashboard,LogOut,Moon,MoreHorizontal,Settings,Sun,Users,WifiOff,X} from 'lucide-react';
 import {useApp} from './context/AppContext.js';
 import {LandingScreen} from './screens/LandingScreen.js';
 import {DashboardScreen,ExamsScreen} from './screens/DashboardScreen.js';
@@ -60,7 +60,8 @@ export function App() {
   const closeIntro=useCallback(()=>setShowIntro(false),[]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const toast=useRef<HTMLDivElement>(null);
-  const {activeScreen,navigateTo,isAuthenticated,isOffline,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
+  const toastTimer=useRef<number|undefined>(undefined);
+  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
   const lastCaptchaPrompt=useRef(captchaPromptCount);
   useEffect(()=>{
     if (captchaPromptCount>lastCaptchaPrompt.current) {
@@ -68,13 +69,17 @@ export function App() {
       if (isAuthenticated && !isOffline && !showLogin) openSyncLogin(true);
     }
   },[captchaPromptCount,isAuthenticated,isOffline,showLogin,openSyncLogin]);
-  useEffect(()=>{
+  const scheduleToastDismiss=useCallback(()=>{
+    window.clearTimeout(toastTimer.current);
     if (feedbackMessage?.type !== 'success') return;
-    const timer=window.setTimeout(()=>{
+    toastTimer.current=window.setTimeout(()=>{
       if (!toast.current?.matches(':focus-within, :hover')) clearFeedback();
     },6500);
-    return ()=>window.clearTimeout(timer);
   },[feedbackMessage,clearFeedback]);
+  useEffect(()=>{
+    scheduleToastDismiss();
+    return ()=>window.clearTimeout(toastTimer.current);
+  },[scheduleToastDismiss]);
   const [startupComplete,setStartupComplete]=useState(false);
   useEffect(()=>{if(!isLoading) setStartupComplete(true);},[isLoading]);
   useEffect(()=>{
@@ -149,8 +154,7 @@ export function App() {
       </>}
     </section>;
     if (isLanding && isLoading && !showLogin) return <section className="workspace-panel" role="status">Loading CATlas…</section>;
-    if (isLanding) return <LandingScreen onOpenLogin={connectAccount} installButton={installButton}
-      onOpenSavedCalendar={isAuthenticated ? ()=>navigateTo('calendar') : undefined}/>;
+    if (isLanding) return <LandingScreen onOpenLogin={connectAccount} installButton={installButton}/>;
     switch (page) {
       case 'exams': return <ExamsScreen onOpenVtop={openLogin}/>;
       case 'calendar': return <CalendarScreen onReconnectVtop={openLogin}/>;
@@ -191,7 +195,11 @@ export function App() {
         setBlockedLoginTarget(loginTarget);
         setLoginTarget(null);
       }}/>
-    {feedbackMessage && <div ref={toast} className="workspace-toast" data-tone={feedbackMessage.type}>
+    {feedbackMessage && <div ref={toast} className="workspace-toast" data-tone={feedbackMessage.type}
+      onMouseLeave={scheduleToastDismiss}
+      onBlur={event=>{
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleToastDismiss();
+      }}>
       <span className="catlas-toast-icon" aria-hidden="true">
         {feedbackMessage.type==='success' ? <CheckCircle2 size={18}/>
           : feedbackMessage.type==='info' ? <Info size={18}/>
@@ -251,7 +259,7 @@ export function App() {
           <p role="status"><strong>Viewing saved data</strong><span>Connect to the internet, then use Sync to get the latest from VIT.</span></p>
           <button type="button" className="workspace-text-link" onClick={()=>void refreshData()}>Check connection</button>
         </div>}
-        <div key={page} className="catlas-screen-enter">
+        <div key={`${page}:${selectedRoomId ?? ''}`} className="catlas-screen-enter">
           {renderScreen()}
         </div>
         {((page==='settings' && isAuthenticated) || (!isLanding && installButton)) && <footer className="workspace-footer">
@@ -270,7 +278,7 @@ export function App() {
       <div className="workspace-mobile-primary" role="group" aria-label="Academics">
         {academic.filter(item=>item.id==='dashboard'||item.id==='exams'||item.id==='calendar'||item.id==='rooms').map(navLink)}
         <button type="button" className="workspace-nav-item" aria-expanded={mobileMore} onClick={()=>setMobileMore(!mobileMore)}>
-          <Settings size={18} aria-hidden="true"/><span>More</span>
+          <MoreHorizontal size={18} aria-hidden="true"/><span>More</span>
           {unread>0 && !mobileMore && <span className="workspace-unread" aria-label={`${unread} unread`}>{unread}</span>}
         </button>
       </div>

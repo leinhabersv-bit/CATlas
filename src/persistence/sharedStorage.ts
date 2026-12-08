@@ -83,16 +83,21 @@ export class SharedStorage {
 
   private async transaction<T>(operation: (client: PoolClient) => Promise<T>) {
     const client = await this.pool.connect();
+    let rollbackErr: unknown;
     try {
       await client.query('BEGIN');
       const result = await operation(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch (err) {
+        rollbackErr = err;
+      }
       throw error;
     } finally {
-      client.release();
+      client.release(rollbackErr instanceof Error ? rollbackErr : undefined);
     }
   }
 
@@ -376,8 +381,15 @@ export class SharedStorage {
     await this.ready();
     await this.recoverAbandonedJobs(owner);
     const {rows} = await this.pool.query<SyncJob>(
-      'SELECT * FROM catalyst_jobs WHERE owner=$1 AND status IN ' + activeStates, [owner]);
+      'SELECT * FROM catalyst_jobs WHERE owner=$1 AND status IN ' + activeStates + " AND (dispatched_at IS NOT NULL OR status = 'running')", [owner]);
     return rows[0];
+  }
+
+  async failUndispatchedJob(id: string) {
+    await this.ready();
+    await this.pool.query(
+      "UPDATE catalyst_jobs SET status='failed', message='Could not queue the sync. Try again.', updated_at=now() WHERE id=$1 AND status='queued' AND dispatched_at IS NULL",
+      [id]);
   }
 
   async markDispatched(id:string) {

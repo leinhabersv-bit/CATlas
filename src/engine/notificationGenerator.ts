@@ -53,12 +53,20 @@ export class NotificationGenerator {
     const timeChange = changes.find((c) => c.fieldName === 'startsAt');
     const dueChange = changes.find((c) => c.fieldName === 'dueAt');
 
-    // Seating Published
+    // Seating Published / Reassigned
     if (seatChange && !previous.seatNo && updated.seatNo) {
       const title = `Seating Allotted: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
       const body = `Hall: ${updated.venue || 'TBD'}, Seat: ${updated.seatNo} (${updated.seatLocation || 'Row TBD'})`;
       this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'seating_allotted', title, body, {
         venue: updated.venue,
+        seatNo: updated.seatNo,
+      });
+    } else if (seatChange && updated.seatNo) {
+      const title = `Seat Changed: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
+      const body = `Hall: ${updated.venue || 'TBD'}, Seat updated from ${previous.seatNo} to ${updated.seatNo} (${updated.seatLocation || 'Row TBD'})`;
+      this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'seating_allotted', title, body, {
+        venue: updated.venue,
+        oldSeatNo: previous.seatNo,
         seatNo: updated.seatNo,
       });
     }
@@ -81,7 +89,7 @@ export class NotificationGenerator {
     } else if (venueChange && !dateChange && !timeChange) {
       // Venue Shift Only
       const title = `Venue Changed: ${updated.courseCode} ${updated.kind.toUpperCase()}`;
-      const body = `Venue updated from ${previous.venue || 'TBD'} to ${updated.venue}`;
+      const body = `Venue updated from ${previous.venue || 'TBD'} to ${updated.venue || 'TBD'}`;
       this.dispatch(updated.ownerUserId, updated.id, updated.currentVersion, 'schedule_changed', title, body, {
         oldVenue: previous.venue,
         newVenue: updated.venue,

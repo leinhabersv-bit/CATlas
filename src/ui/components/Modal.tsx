@@ -13,6 +13,9 @@ export interface ModalProps {
   mobileSheet?: boolean;
 }
 
+let openModalCount = 0;
+let savedBodyOverflow = '';
+
 export const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
@@ -35,8 +38,11 @@ export const Modal: React.FC<ModalProps> = ({
     const element = panel.current;
     if (!isOpen || !element) return;
     const previous = document.activeElement;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (openModalCount === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    openModalCount++;
     element.focus({preventScroll:true});
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -59,7 +65,10 @@ export const Modal: React.FC<ModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = overflow;
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) {
+        document.body.style.overflow = savedBodyOverflow;
+      }
       window.removeEventListener('keydown', handleKeyDown);
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({preventScroll:true});
     };

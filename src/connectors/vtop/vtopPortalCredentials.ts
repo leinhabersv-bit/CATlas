@@ -8,7 +8,7 @@ const decodeCell=(html:string)=>html.replace(/<[^>]*>/g,'').replace(/&(#x[0-9a-f
 
 /** Only the selected account leaves the parser. Passwords are never returned to the browser. */
 export function readPortalAccounts(html:string,source:'lms'|'vitol'):Array<PortalAccount & {label:string}> {
-  const candidates:Array<PortalAccount & {label:string}>=[];let recognized=false;
+  const candidates:Array<PortalAccount & {label:string}>=[];let recognized=false;let skippedError:PortalCredentialError|undefined;
   for(const table of html.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi)||[]){
     const rows=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(r=>[...r[1]!.matchAll(/<t([dh])\b[^>]*>([\s\S]*?)<\/t\1>/gi)].map(c=>c[2]!));
     const header=rows.findIndex(row=>['account','username','defaultcredentials','url'].every(label=>row.map(c=>decodeCell(c).toLowerCase().replace(/\W/g,'')).includes(label)));
@@ -23,14 +23,25 @@ export function readPortalAccounts(html:string,source:'lms'|'vitol'):Array<Porta
       const href=/href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(cell);
       let address=href?decodeCell(href[1]||href[2]||href[3]||''):decodeCell(cell);
       if(/^(?:lms|vitolcc[12]?)\.vit\.ac\.in(?:\/[^\s]*)?$/i.test(address))address=`https://${address}`;
-      let url:URL;try{url=new URL(address);}catch{throw new PortalCredentialError('PARSER_ERROR','VTOP did not publish a recognized portal link for this account.');}
+      let url:URL;
+      try{
+        if(!address || /^[-—]+$/.test(address)) throw new Error('EMPTY_URL');
+        url=new URL(address);
+      }catch{
+        skippedError??=new PortalCredentialError('PARSER_ERROR','VTOP did not publish a recognized portal link for this account.');
+        continue;
+      }
       const allowed=source==='lms'?url.hostname==='lms.vit.ac.in':/^vitolcc[12]?\.vit\.ac\.in$/.test(url.hostname);
       if(!allowed || !['https:','http:'].includes(url.protocol) || url.port || url.username || url.password)throw new PortalCredentialError('INVALID_CONFIG','VTOP published a portal host outside the approved university allowlist. No credentials were sent.');
-      if(!username || !password || /^[-—]+$/.test(username) || /^[-—]+$/.test(password))throw new PortalCredentialError('PARSER_ERROR','VTOP has not published complete credentials for this account.');
+      if(!username || !password || /^[-—]+$/.test(username) || /^[-—]+$/.test(password)){
+        skippedError=new PortalCredentialError('PARSER_ERROR','VTOP has not published complete credentials for this account.');
+        continue;
+      }
       candidates.push({label,username,password,host:url.hostname});
     }
   }
   if(!recognized)throw new PortalCredentialError('PARSER_ERROR','VTOP returned an unrecognized credentials page. No credentials were used.');
+  if(!candidates.length && skippedError)throw skippedError;
   return candidates;
 }
 
@@ -45,7 +56,7 @@ export function parsePortalAccount(html:string,source:'lms'|'vitol',semesterLabe
   let selected=candidates;
   if(source==='vitol' && semesterLabel){
     const term=semesterLabel.match(/fall|winter|summer/i)?.[0]?.toLowerCase(),year=semesterLabel.match(/20\d{2}/)?.[0];
-    const accountTerm=(label:string)=>/\b(?:winter|win|winsem)\b/i.test(label)?'winter':/\b(?:fall|fallsem)\b/i.test(label)?'fall':/\b(?:summer|summersem)\b/i.test(label)?'summer':undefined;
+    const accountTerm=(label:string)=>/\b(?:winter|win|winsem)(?=\b|\d)/i.test(label)?'winter':/\b(?:fall|fallsem)(?=\b|\d)/i.test(label)?'fall':/\b(?:summer|summersem)(?=\b|\d)/i.test(label)?'summer':undefined;
     const variant = (label:string) => /\bindustry\b/i.test(label) ? 'industry' : /\bspecial\b/i.test(label) ? 'special' : 'regular';
     const exact=term&&year?candidates.filter(c=>accountTerm(c.label)===term && c.label.includes(year) && variant(c.label)===variant(semesterLabel)):[];
     const generic=candidates.filter(c=>/^vitol\s*$/i.test(c.label.trim()));

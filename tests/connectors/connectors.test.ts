@@ -564,7 +564,7 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
       expect(repo1.getAllEvents()).toHaveLength(1);
       expect(repo1.getAllEvents()[0]?.currentVersion).toBe(2);
       expect(repo1.getAllFieldChanges()).toHaveLength(3); // date, venue, seat
-      expect(repo1.getAllNotifications()).toHaveLength(2); // new_event + schedule_changed
+      expect(repo1.getAllNotifications()).toHaveLength(3); // new_event + seating_allotted + schedule_changed
 
       // Verify file exists on disk
       expect(fs.existsSync(testPersistencePath)).toBe(true);
@@ -590,8 +590,9 @@ describe('Stage 2C: Source Connectors & Integration Test Suite', () => {
 
       // Restored notifications
       const restoredNotifs = repoRestarted.getAllNotifications();
-      expect(restoredNotifs).toHaveLength(2);
+      expect(restoredNotifs).toHaveLength(3);
       expect(restoredNotifs.some((n) => n.notificationType === 'schedule_changed')).toBe(true);
+      expect(restoredNotifs.some((n) => n.notificationType === 'seating_allotted')).toBe(true);
     });
   });
 

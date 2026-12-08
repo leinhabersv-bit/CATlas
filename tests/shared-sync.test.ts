@@ -282,13 +282,13 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await scheduleExamPush(storage,owner,dueAt-62000);
     const message={owner,eventId:exam.id,dueAt};
     expect(enqueue).toHaveBeenCalledExactlyOnceWith('catalyst-exam-push',message,expect.objectContaining({delaySeconds:62}));
-    await runExamPush(storage,message,dueAt-1000);
+    await expect(runExamPush(storage,message,dueAt-65000)).rejects.toThrow('EXAM_PUSH_NOT_DUE_YET');
     expect(deliver).not.toHaveBeenCalled();
     await storage.mutateRepository(owner,repo=>repo.saveEvent({...exam,startsAt:'15:00'}));
     await runExamPush(storage,message,dueAt);
     expect(deliver).not.toHaveBeenCalled();
     await storage.mutateRepository(owner,repo=>repo.saveEvent(exam));
-    await Promise.all([runExamPush(storage,message,dueAt),runExamPush(storage,message,dueAt)]);
+    await Promise.all([runExamPush(storage,message,dueAt-30000),runExamPush(storage,message,dueAt)]);
     expect(deliver).toHaveBeenCalledOnce();
     expect(JSON.parse(deliver.mock.calls[0]![1] as string)).toMatchObject({title:'Exam reminder',url:'/calendar'});
     await storage.mutateRepository(owner,repo=>repo.saveEvent({...exam,status:'cancelled'}));

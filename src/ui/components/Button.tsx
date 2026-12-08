@@ -33,7 +33,7 @@ export const Button: React.FC<ButtonProps> = ({
     secondary: 'bg-[var(--card-overlay)] hover:bg-[var(--border)] text-[var(--text)] border border-[var(--border)]',
     outline: 'bg-transparent hover:bg-[var(--card-overlay)] text-[var(--text)] border border-[var(--border)] hover:border-[var(--border-subtle)]',
     ghost: 'bg-transparent hover:bg-[var(--card-overlay)] text-[var(--text-muted)] hover:text-[var(--text)]',
-    danger: 'bg-rose-500 hover:bg-rose-600 text-white font-semibold shadow-sm',
+    danger: 'bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-sm',
   };
 
   return (

@@ -356,4 +356,95 @@ describe('CATalyst Change Detection & Normalization Engine', () => {
     expect(deadlineNotif).toBeDefined();
     expect(deadlineNotif?.body).toContain('2026');
   });
+
+  // 14. Seat Reassignment & Venue TBD Fallback
+  it('Scenario 14: Emits seat reassignment notification and uses TBD when venue is cleared', () => {
+    const base = EventNormalizer.normalizeExam({
+      ...examBeforeRaw,
+      seatNo: 'A12',
+      venue: 'SJT-101',
+    }, '24BCE1234', '2026-11-20T10:00:00Z');
+    detector.processEvent(base);
+
+    const reassigned = EventNormalizer.normalizeExam({
+      ...examBeforeRaw,
+      seatNo: 'B04',
+      venue: undefined,
+    }, '24BCE1234', '2026-11-20T12:00:00Z');
+    const result = detector.processEvent(reassigned);
+    expect(result.hasChanged).toBe(true);
+
+    const notifs = repository.getAllNotifications('24BCE1234');
+    const seatNotif = notifs.find((n) => n.title.startsWith('Seat Changed:'));
+    expect(seatNotif).toBeDefined();
+    expect(seatNotif?.body).toContain('A12 to B04');
+    const venueNotif = notifs.find((n) => n.title.startsWith('Venue Changed:'));
+    expect(venueNotif?.body).toContain('to TBD');
+    expect(venueNotif?.body).not.toContain('undefined');
+  });
+
+  // 15. Restore from unconfirmed_missing without false alerts
+  it('Scenario 15: Restoring unconfirmed_missing event to scheduled emits zero false alerts', () => {
+    const eventA = EventNormalizer.normalizeExam(examBeforeRaw, '24BCE1234', '2026-11-20T10:00:00Z');
+    const eventB = EventNormalizer.normalizeExam({
+      ...examBeforeRaw,
+      sourceEventId: 'exam:BCSE202:DEMO:CAT2',
+      courseCode: 'BCSE202',
+    }, '24BCE1234', '2026-11-20T10:00:00Z');
+    detector.processBatch('vtop', [eventA, eventB]);
+    const notifCountBefore = repository.getAllNotifications('24BCE1234').length;
+
+    const scanMissing = EventNormalizer.normalizeExam(examBeforeRaw, '24BCE1234', '2026-11-20T11:00:00Z');
+    detector.processBatch('vtop', [scanMissing], false, false);
+    const missingB = repository.getBySourceEventId(eventB.sourceEventId, '24BCE1234');
+    expect(missingB?.status).toBe('unconfirmed_missing');
+    expect(missingB?.materialHash).not.toBe(eventB.materialHash);
+
+    const restoredA = EventNormalizer.normalizeExam(examBeforeRaw, '24BCE1234', '2026-11-20T12:00:00Z');
+    const restoredB = EventNormalizer.normalizeExam({
+      ...examBeforeRaw,
+      sourceEventId: 'exam:BCSE202:DEMO:CAT2',
+      courseCode: 'BCSE202',
+    }, '24BCE1234', '2026-11-20T12:00:00Z');
+    const outcome = detector.processBatch('vtop', [restoredA, restoredB], false, false);
+    expect(outcome.itemsUpdated).toBe(0);
+    expect(repository.getBySourceEventId(eventB.sourceEventId, '24BCE1234')?.status).toBe('scheduled');
+    expect(repository.getBySourceEventId(eventB.sourceEventId, '24BCE1234')?.materialHash).toBe(eventB.materialHash);
+    expect(repository.getAllNotifications('24BCE1234')).toHaveLength(notifCountBefore);
+  });
+
+  // 16. Normalizer invalid and TZ-less dates
+  it('Scenario 16: Normalizer ignores invalid dates and treats TZ-less timestamps as IST', () => {
+    const invalidAssignment = EventNormalizer.normalizeAssignment({
+      courseCode: 'BCSE101',
+      assignmentName: 'Invalid date DA',
+      deadline: 'not-a-valid-date',
+    }, '24BCE1234');
+    expect(invalidAssignment.dueAt).toBeUndefined();
+
+    const tzLessAssignment = EventNormalizer.normalizeAssignment({
+      courseCode: 'BCSE101',
+      assignmentName: 'IST space format DA',
+      deadline: '2026-11-28 23:59:00',
+    }, '24BCE1234');
+    expect(tzLessAssignment.dueAt).toBe('2026-11-28T18:29:00.000Z');
+
+    const tzLessQuiz = EventNormalizer.normalizeQuiz({
+      courseCode: 'BCSE101',
+      quizTitle: 'IST T-format Quiz',
+      opensAt: '2026-11-28T09:00:00',
+      dueDate: 'invalid-due-date',
+    }, '24BCE1234');
+    expect(tzLessQuiz.startsOn).toBe('2026-11-28');
+    expect(tzLessQuiz.startsAt).toBe('09:00');
+    expect(tzLessQuiz.dueAt).toBeUndefined();
+
+    const invalidQuiz = EventNormalizer.normalizeQuiz({
+      courseCode: 'BCSE101',
+      quizTitle: 'Invalid open Quiz',
+      opensAt: 'totally-invalid',
+    }, '24BCE1234');
+    expect(invalidQuiz.startsOn).toBeUndefined();
+    expect(invalidQuiz.startsAt).toBeUndefined();
+  });
 });

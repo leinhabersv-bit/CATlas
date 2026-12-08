@@ -231,18 +231,26 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     items.push(item);
     byDate.set(item.date, items);
   }
-  const holidayDates = new Set(displayedAcademicEntries.filter(e => e.type === 'holiday').map(e => e.date));
+  const showAcademic = source === 'all' || source === 'academic';
+  const showVtop = source === 'all' || source === 'vtop';
+  const holidayDates = new Set(
+    showAcademic ? displayedAcademicEntries.filter(e => e.type === 'holiday').map(e => e.date) : []
+  );
   const dayTypeByDate = new Map<string, DayType>();
   const rankDayType = (next: DayType, prev?: DayType): DayType => {
     const order: Record<DayType, number> = { exam: 5, holiday: 4, no_instructional: 3, other: 2, instructional: 1 };
     return !prev || order[next] > order[prev] ? next : prev;
   };
-  for (const entry of displayedAcademicEntries) {
-    dayTypeByDate.set(entry.date, rankDayType(entry.type, dayTypeByDate.get(entry.date)));
+  if (showAcademic) {
+    for (const entry of displayedAcademicEntries) {
+      dayTypeByDate.set(entry.date, rankDayType(entry.type, dayTypeByDate.get(entry.date)));
+    }
   }
-  for (const exam of officialEvents) {
-    if (exam.origin === 'vtop') {
-      dayTypeByDate.set(exam.date, rankDayType('exam', dayTypeByDate.get(exam.date)));
+  if (showVtop) {
+    for (const exam of officialEvents) {
+      if (exam.origin === 'vtop') {
+        dayTypeByDate.set(exam.date, rankDayType('exam', dayTypeByDate.get(exam.date)));
+      }
     }
   }
   const selectedEvents = byDate.get(selected) ?? [];

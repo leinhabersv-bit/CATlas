@@ -333,7 +333,8 @@ export class VtopAcademicCalendarConnector {
           all.set(entry.id, entry);
         }
       } catch (err) {
-        if ((err as { code?: string } | null)?.code === 'AUTH_EXPIRED') {
+        const code = (err as { code?: string } | null)?.code;
+        if (code === 'AUTH_EXPIRED' || code === 'RATE_LIMITED' || code === 'ACCESS_DENIED') {
           break;
         }
         // One missing/unpublished month must not erase other verified months or fail exam sync.

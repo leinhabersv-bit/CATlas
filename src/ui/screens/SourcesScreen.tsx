@@ -18,6 +18,7 @@ import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 import { formatIstTime } from '../format.js';
+import '../components/ui.css';
 
 function retryHint(report?: import('../types.js').SourceStatusReport) {
   if (!report?.retryAfterAt || report.retryAfterAt <= Date.now()) return undefined;
@@ -61,8 +62,8 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     setPublishedOpen(true);setVitolBusy(true);setVitolMessage('');setPublishedAccounts([]);
     try{
       const response=await fetch('/api/sources/vitol/published-accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-      const result=await response.json();
-      if(!response.ok||!result.success)throw new Error(result.message||'Could not read VTOP accounts.');
+      const result=await response.json().catch(()=>null);
+      if(!response.ok||!result?.success)throw new Error(result?.message||'Could not read VTOP accounts.');
       setPublishedAccounts(result.accounts||[]);
       if(!result.accounts?.length)setVitolMessage('VTOP has not published a VITOL account.');
     }catch(error){setVitolMessage(error instanceof Error?error.message:'Connection unavailable.');}
@@ -73,8 +74,8 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     setVitolBusy(true);setVitolMessage('');
     try{
       const response=await fetch('/api/sources/vitol/connect-published',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(account)});
-      const result=await response.json();
-      if(!response.ok||!result.success)throw new Error(result.message||'Connection failed.');
+      const result=await response.json().catch(()=>null);
+      if(!response.ok||!result?.success)throw new Error(result?.message||'Connection failed.');
       setPublishedOpen(false);setPublishedAccounts([]);await refreshData();
       setVitolMessage('VITOL connected. Sync VITOL Quizzes to verify current courses.');
     }catch(error){setVitolMessage(error instanceof Error?error.message:'Connection unavailable.');}
@@ -87,8 +88,8 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     setLmsBusy(true);setLmsMessage('');
     try{
       const response=await fetch('/api/sources/lms/connect',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({password})});
-      const result=await response.json();
-      if(!response.ok||!result.success){setLmsMessage(result.message||'LMS connection failed.');return;}
+      const result=await response.json().catch(()=>null);
+      if(!response.ok||!result?.success){setLmsMessage(result?.message||'LMS connection failed.');return;}
       form.reset();setLmsLogin(false);await refreshData();
       setLmsMessage('LMS connected and synced.');
     }catch{setLmsMessage('LMS connection unavailable. Try again.');}
@@ -101,8 +102,8 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     setVitolBusy(true);setVitolMessage('');
     try{
       const response=await fetch('/api/sources/vitol/connect',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({site:vitolSite,password})});
-      const result=await response.json();
-      if(!response.ok||!result.success){setVitolMessage(result.message||'VITOL connection failed.');return;}
+      const result=await response.json().catch(()=>null);
+      if(!response.ok||!result?.success){setVitolMessage(result?.message||'VITOL connection failed.');return;}
       form.reset();setVitolLogin(false);await refreshData();
       setVitolMessage('VITOL connected. Select Sync VITOL Quizzes.');
     }catch{setVitolMessage('VITOL connection unavailable. Try again.');}
@@ -372,7 +373,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
       </section>
 
-      <Modal isOpen={publishedOpen} onClose={()=>{setPublishedOpen(false);setPublishedAccounts([]);}} closeDisabled={vitolBusy} title="VITOL accounts from VTOP" maxWidth="md">
+      <Modal isOpen={publishedOpen} onClose={()=>{setPublishedOpen(false);setPublishedAccounts([]);setVitolMessage('');}} closeDisabled={vitolBusy} title="VITOL accounts from VTOP" maxWidth="md">
         <div className="space-y-3">
           <p className="workspace-note">Select the account for your semester. No password entry is needed. Only courses verified against your timetable will be imported.</p>
           {vitolBusy&&<p role="status">Connecting to your academic portal…</p>}

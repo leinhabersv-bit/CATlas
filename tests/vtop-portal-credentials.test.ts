@@ -28,4 +28,15 @@ describe('Private VTOP-published account selection, fictional credentials only',
     expect(parsePortalAccount(html,'lms').host).toBe('lms.vit.ac.in');
     expect(parsePortalAccount(page(row('LMS','lms.vit.ac.in')),'lms').host).toBe('lms.vit.ac.in');
   });
+  it('matches concatenated WINSEM/FALLSEM labels and skips placeholder rows when a valid candidate exists',()=>{
+    const html=page(
+      row('VITOL-FALLSEM2025-26','https://vitolcc1.vit.ac.in','-')+
+      row('VITOL-WINSEM2025-26','https://vitolcc2.vit.ac.in','valid-pass')+
+      row('VITOL-FALLSEM2025-26','https://vitolcc1.vit.ac.in','fall-pass')
+    );
+    expect(parsePortalAccount(html,'vitol','Winter Semester 2025-26').host).toBe('vitolcc2.vit.ac.in');
+    expect(parsePortalAccount(html,'vitol','Fall Semester 2025-26')).toEqual({
+      username:'SYNTHETIC',password:'fall-pass',host:'vitolcc1.vit.ac.in',
+    });
+  });
 });

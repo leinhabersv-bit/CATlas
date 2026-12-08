@@ -94,7 +94,8 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     return;
   }
   const {owner,eventId,dueAt}=message;
-  if (typeof owner!=='string' || typeof eventId!=='string' || !Number.isFinite(dueAt) || now<dueAt || now>dueAt+2*60*60*1000) return;
+  if (typeof owner!=='string' || typeof eventId!=='string' || !Number.isFinite(dueAt) || now>dueAt+2*60*60*1000) return;
+  if (now < dueAt - 60_000) throw new Error('EXAM_PUSH_NOT_DUE_YET');
   const repo=await store.getRepository(owner);
   const event=repo.getAllEvents(owner).find(item=>item.id===eventId);
   if (!event || examReminderAt(event)!==dueAt) return;

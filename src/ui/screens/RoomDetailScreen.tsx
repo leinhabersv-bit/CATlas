@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ArrowLeft, CalendarDays, Check, Clock3, Plus, QrCode, Trash2, Users} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {Button} from '../components/Button.js';
@@ -44,6 +44,12 @@ export function RoomDetailScreen() {
   const [deleteError, setDeleteError] = useState('');
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const reminderPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    setEditing(null);
+    setConfirmation('');
+    setDeleteError('');
+    deleteDialog.current?.close();
+  }, [selectedRoomId]);
   const room = rooms.find(item => item.id === selectedRoomId);
   if (!room) return <section className="workspace-panel space-y-3">
     <h1 role={classroomsLoading ? 'status' : undefined}>{classroomsLoading ? 'Loading class group…' : 'Class group unavailable.'}</h1>

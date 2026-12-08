@@ -11,7 +11,9 @@ function hasCode(title:string,raw:string){
 
 function facultyName(details = '') {
   const fields = details.split(/\s+[-–]\s+/).map(normalize);
-  return fields.find(field => /\p{L}/u.test(field) && field.split(' ').length >= 2) || '';
+  return fields.find(field => /\p{L}/u.test(field) && field.split(' ').length >= 2)
+    || fields.find(field => /\p{L}/u.test(field) && !/\d/.test(field))
+    || '';
 }
 
 export function courseCandidates(course: MoodleCourse, registrations: TimetableRegistration[]) {

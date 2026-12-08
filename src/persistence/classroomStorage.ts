@@ -98,16 +98,21 @@ export class ClassroomStorage {
 
   private async transaction<T>(operation: (client: PoolClient) => Promise<T>) {
     const client = await this.pool!.connect();
+    let rollbackErr: unknown;
     try {
       await client.query('BEGIN');
       const result = await operation(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch (err) {
+        rollbackErr = err;
+      }
       throw error;
     } finally {
-      client.release();
+      client.release(rollbackErr instanceof Error ? rollbackErr : undefined);
     }
   }
 

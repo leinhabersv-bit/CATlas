@@ -37,6 +37,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
 
   const captchaRequest = useRef(0);
   const loginInProgress = useRef(false);
+  const studentIdRef = useRef(currentUser?.studentId);
+  studentIdRef.current = currentUser?.studentId;
   const [username, setUsername] = useState(currentUser?.studentId || '');
   const [isChoosingPassword, setIsChoosingPassword] = useState(false);
   const [passwordManagerMessage, setPasswordManagerMessage] = useState('');
@@ -89,7 +91,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   useEffect(() => {
     let cancelled = false;
     if (isOpen) {
-      const initialUsername = currentUser?.studentId || '';
+      const initialUsername = studentIdRef.current || '';
       setIsSyncing(false);
       setIsChoosingPassword(false);
       setPasswordManagerMessage('');
@@ -126,7 +128,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       cancelled = true;
       captchaRequest.current++;
     };
-  }, [isOpen, currentUser?.studentId]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || !captchaImage || !signInForm.current) return;
@@ -303,7 +305,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               </div>
             </div>
 
-            {errorMessage && <p role="alert" className="text-sm text-[var(--text)]">{errorMessage}</p>}
+            {errorMessage && <p role="alert" className="text-sm text-[var(--bad)]">{errorMessage}</p>}
 
             <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">
               <Button type="button" variant="outline" onClick={onClose}>

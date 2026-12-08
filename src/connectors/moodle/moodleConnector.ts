@@ -19,7 +19,7 @@ export function parsePersonalCalendar(events:unknown[],source:'lms'|'vitol',host
     if(!Number.isFinite(date.getTime()))throw new MoodleError('PARSER_ERROR','University returned an invalid assessment time.');
     const iso=date.toISOString();
     const courseName=[ev.course.fullname,ev.course.shortname].find(name=>typeof name==='string' && name.trim());
-    const courseCode=String(ev.course.shortname || ev.course.fullname || '').match(/\b[A-Z]{3,5}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || 'UNKNOWN';
+    const courseCode=`${ev.course.shortname || ''} ${ev.course.fullname || ''}`.match(/\b[A-Z]{2,6}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || 'UNKNOWN';
     const common={source,sourceEventId:`${source}:moodle:event:${ev.id}`,courseCode,courseName,classId:`COURSE-${ev.course.id}`};
     const activity = source === 'lms' ? 'assign' : 'quiz';
     const submissionUrl = host ? activityLink(ev.action?.url, host, activity) ?? activityLink(ev.url, host, activity) : undefined;
@@ -39,7 +39,7 @@ export function parsePersonalCalendar(events:unknown[],source:'lms'|'vitol',host
     const key=item.sourceEventId!;
     const previous=merged.get(key);
     if(previous && previous.classId!==item.classId) throw new MoodleError('PARSER_ERROR','Assessment identity conflicted across courses.');
-    merged.set(key,{...previous,...item,opensAt:item.opensAt??previous?.opensAt,openDate:item.openDate??previous?.openDate,dueDate:item.dueDate??previous?.dueDate,deadline:item.deadline??previous?.deadline});
+    merged.set(key,{...previous,...item,submissionUrl:item.submissionUrl??previous?.submissionUrl,opensAt:item.opensAt??previous?.opensAt,openDate:item.openDate??previous?.openDate,dueDate:item.dueDate??previous?.dueDate,deadline:item.deadline??previous?.deadline});
   }
   return [...merged.values()];
 }
@@ -242,7 +242,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
             if (!fallback) enriched.push(candidate);
             continue;
           }
-          const courseCode=details.courseName.match(/\b[A-Z]{3,5}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || candidate.courseCode || 'UNKNOWN';
+          const courseCode=details.courseName.match(/\b[A-Z]{2,6}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || candidate.courseCode || 'UNKNOWN';
           const moduleId = new URL(url).searchParams.get('id')!;
           const item={...candidate,source:this.id,sourceEventId:`${this.id}:${this.host}:activity:${activity}:${moduleId}`,courseCode,courseName:details.courseName,classId:`COURSE-${details.courseId}`,submissionUrl:candidate.submissionUrl,isCompleted:details.isCompleted,
             ...(this.id==='lms'?{assignmentName:details.title,deadline:details.deadline??candidate.deadline}:{quizTitle:details.title,opensAt:details.opensAt??candidate.opensAt,dueDate:details.deadline??candidate.dueDate})};
@@ -286,8 +286,9 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if(unmatched>0)partial=true;
       if(matched.size)this.matchedCourses=[...matched].map(([id,registration])=>({...registration,url:`https://${this.host}/course/view.php?id=${id}`}));
       this.calendarContinuation=nextCalendarPage;
+      if(timetable?.semesterId && timetable.semesterId !== this.syncedSemester)this.verifiedAssignmentIds.clear();
       this.syncedSemester=timetable?.semesterId ?? this.syncedSemester;
-      for(const event of normalizedEvents)this.verifiedAssignmentIds.add(event.sourceEventId);
+      for(const event of normalizedEvents)if(event.semesterVerification==='verified')this.verifiedAssignmentIds.add(event.sourceEventId);
       if(!partial){this.lastSuccessfulSyncAt=new Date().toISOString();this.retryAfterAt=undefined;}
       this.lastErrorMessage=partial?[fallback?'Using the current and next month of the portal calendar.':'',unmatched?`${unmatched} personal assessments have no confirmed VTOP semester match.`:'',detailFailures?`${detailFailures} assessment details could not be refreshed.`:'',!timetable?'VTOP timetable unavailable; semester not confirmed.':'',nextCalendarPage?'Sync again to continue reading the calendar.':'',!fallback&&!unmatched&&!detailFailures&&timetable&&!nextCalendarPage?'Some course or calendar details could not be verified.':''].filter(Boolean).join(' '):undefined;
       this.lastErrorCode=unmatched ? 'SEMESTER_UNVERIFIED' : undefined;

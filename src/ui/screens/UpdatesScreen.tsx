@@ -105,7 +105,7 @@ export const UpdatesScreen: React.FC = () => {
           onClick={() => setActiveFilter('rescheduled')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'rescheduled'
-              ? 'bg-[var(--warn)] text-white border-[var(--warn)]'
+              ? 'bg-[var(--warn)] text-[var(--surface)] border-[var(--warn)]'
               : 'bg-[var(--surface)] text-[var(--warn)] border-[var(--line)] hover:border-[var(--warn)]'
           }`}
         >
@@ -116,7 +116,7 @@ export const UpdatesScreen: React.FC = () => {
           onClick={() => setActiveFilter('seating')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'seating'
-              ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
+              ? 'bg-[var(--brand)] text-[var(--surface)] border-[var(--brand)]'
               : 'bg-[var(--surface)] text-[var(--brand)] border-[var(--line)] hover:border-[var(--brand)]'
           }`}
         >
@@ -127,11 +127,22 @@ export const UpdatesScreen: React.FC = () => {
           onClick={() => setActiveFilter('deadline')}
           className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'deadline'
-              ? 'bg-[var(--ok)] text-white border-[var(--ok)]'
+              ? 'bg-[var(--ok)] text-[var(--surface)] border-[var(--ok)]'
               : 'bg-[var(--surface)] text-[var(--ok)] border-[var(--line)] hover:border-[var(--ok)]'
           }`}
         >
           Deadlines & Room
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveFilter('system')}
+          className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
+            activeFilter === 'system'
+              ? 'bg-[var(--bad)] text-[var(--surface)] border-[var(--bad)]'
+              : 'bg-[var(--surface)] text-[var(--bad)] border-[var(--line)] hover:border-[var(--bad)]'
+          }`}
+        >
+          System
         </button>
       </div>
 
@@ -152,14 +163,11 @@ export const UpdatesScreen: React.FC = () => {
 
           <ol className="changes">
             {changes.map((c, i) => (
-              <li key={i} className="change">
+              <li key={`${c.eventId}-${c.fieldName}-${c.detectedAt ?? i}`} className="change">
                 <div className="change-top">
                   <strong>{events.find((e) => e.id === c.eventId)?.title || 'Academic Record Update'}</strong>
                   <time>
-                    {new Date(c.detectedAt || Date.now()).toLocaleString('en-IN', {
-                      timeZone: 'Asia/Kolkata',
-                    })}{' '}
-                    IST
+                    {formatIstDateTime(c.detectedAt)}
                   </time>
                 </div>
                 <span className="diff-pill">{c.fieldName}</span>

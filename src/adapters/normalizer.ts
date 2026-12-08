@@ -50,6 +50,21 @@ export interface RawQuizItem {
   classId?: string;
 }
 
+function parseDateSafe(raw?: string): Date | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const isoInput = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(trimmed)
+    ? trimmed.replace(' ', 'T') + '+05:30'
+    : trimmed;
+  const date = new Date(isoInput);
+  return Number.isFinite(date.getTime()) ? date : undefined;
+}
+
+function toIsoSafe(raw?: string): string | undefined {
+  return parseDateSafe(raw)?.toISOString();
+}
+
 /**
  * Source-Independent Normalization Layer.
  * Converts heterogeneous university payload formats into typed CanonicalEvents.
@@ -149,7 +164,7 @@ export class EventNormalizer {
       `${kind}:${raw.assignmentName || 'default'}`
     );
 
-    const dueAt = raw.deadline ? new Date(raw.deadline).toISOString() : undefined;
+    const dueAt = toIsoSafe(raw.deadline);
     const status: EventStatus = raw.isCompleted ? 'completed' : 'scheduled';
 
     const materialHash = computeMaterialHash({
@@ -199,10 +214,10 @@ export class EventNormalizer {
       `${kind}:${raw.quizTitle || 'default'}`
     );
 
-    const opening=raw.opensAt?new Date(raw.opensAt):undefined;
+    const opening = parseDateSafe(raw.opensAt);
     const startsOn = opening ? new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(opening) : raw.openDate?.slice(0,10);
     const startsAt = opening ? opening.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false}) : undefined;
-    const dueAt = raw.dueDate ? new Date(raw.dueDate).toISOString() : undefined;
+    const dueAt = toIsoSafe(raw.dueDate);
     const status: EventStatus = raw.isCompleted ? 'completed' : 'scheduled';
 
     const materialHash = computeMaterialHash({

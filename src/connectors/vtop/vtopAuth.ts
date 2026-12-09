@@ -543,7 +543,16 @@ export async function authenticateVtop(
         headers: { Cookie: currentCookies.join('; '), Referer: `https://${VTOP_HOST}/vtop/login` },
       });
       currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
-      if ([404,405].includes(verified.statusCode)) {
+      // A successful HTTP response may be an application shell rather than the
+      // authenticated student page. Check the second official page only when
+      // the first response is inconclusive, never on a visible sign-in or denial.
+      const visible = verified.statusCode === 200 ? visibleVtopResponse(verified.body).text : '';
+      const inconclusiveShell = verified.statusCode === 200 &&
+        !authenticatedPage(verified.body) &&
+        !studentLoginForm(verified.body) &&
+        !vtopLoginFailure(verified.body) &&
+        !/access\s*(?:is\s*)?denied|not\s*authorized|unauthorized|forbidden|session\s*(?:has\s*)?expired|security\s*check/i.test(visible);
+      if ([404,405].includes(verified.statusCode) || inconclusiveShell) {
         verified = await makeHttpsRequest('/vtop/content', {headers:{Cookie:currentCookies.join('; '),Referer:`https://${VTOP_HOST}/vtop/login`}});
         currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
       }

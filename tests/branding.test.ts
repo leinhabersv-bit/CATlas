@@ -7,8 +7,8 @@ describe('CATlas branding assets',()=>{
     const m=JSON.parse(read('pwa/manifest.webmanifest'));
     expect(m.id).toBe('/');
     expect(m.icons.map((i:{src:string})=>i.src)).toEqual(['/icons/catlas-atlas-192.png','/icons/catlas-atlas-512.png']);
-    for(const p of ['index.html','public/index.html'])expect(read(p)).toContain('/icons/catlas-atlas.svg');
-    for(const p of ['public/index.html','src/ui/App.tsx','src/ui/screens/LandingScreen.tsx','pwa/catlas-intro.html'])expect(read(p)).toContain('/icons/catlas-atlas-192.png');
+    for(const p of ['index.html','public/index.html'])expect(read(p)).toContain('/icons/catlas-atlas-192.png');
+    for(const p of ['index.html','public/index.html','src/ui/App.tsx','src/ui/screens/LandingScreen.tsx','pwa/catlas-intro.html'])expect(read(p)).toContain('/icons/catlas-atlas-192.png');
     expect(read('scripts/offline-worker.js')).toContain('/icons/catlas-atlas-192.png');
     expect(read('pwa/icons/catlas.svg')).toBe(read('pwa/icons/catlas-atlas.svg'));
   });

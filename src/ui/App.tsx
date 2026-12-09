@@ -207,7 +207,7 @@ export function App() {
         }}
       >
         <div style={{ display: 'grid', justifyItems: 'center', gap: '14px', width: 'min(220px, 100%)' }}>
-          <img src="/icons/catlas-atlas-192.png" width="44" height="44" alt="" style={{ borderRadius: '12px' }} />
+          <img src="/icons/catlas-atlas-192.png" width="44" height="44" alt="" style={{ borderRadius: '12px', objectFit: 'cover' }} />
           <div className="catlas-skeleton" style={{ width: '100%', height: '8px', borderRadius: '999px' }} aria-hidden="true" />
         </div>
       </div>

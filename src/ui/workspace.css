@@ -6,7 +6,7 @@
 .workspace-header-inner {height:64px; max-width:1440px; margin:auto; padding:0 clamp(16px,3vw,36px); display:flex; align-items:center; justify-content:space-between; gap:12px;}
 .workspace-brand,.workspace-header-actions {display:flex; align-items:center;}
 .workspace-brand {gap:9px; min-height:44px; font:800 1.4rem var(--display); letter-spacing:-.045em; white-space:nowrap; cursor:pointer;}
-.workspace-brand img {width:36px; height:36px; flex:none; border-radius:11px; box-shadow:0 2px 6px #102a2229;}
+.workspace-brand img {width:36px; height:36px; flex:none; border-radius:10px; object-fit:cover; box-shadow:0 2px 6px #102a2229;}
 .workspace-brand-campus {color:var(--ink-2);}
 .planner-intro {
   --intro-lime:#c8c4ff;

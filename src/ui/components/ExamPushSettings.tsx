@@ -14,6 +14,7 @@ function deviceAction(endpoint:string,action:'status'|'disable'|'test') {
 export function ExamPushSettings() {
   const supported='serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const [registration,setRegistration]=useState<ServiceWorkerRegistration>();
+  const [existingSubscription,setExistingSubscription]=useState<PushSubscription>();
   const [key,setKey]=useState<Uint8Array<ArrayBuffer>>();
   const [enabled,setEnabled]=useState(false);
   const [academic,setAcademic]=useState(false);
@@ -35,7 +36,7 @@ export function ExamPushSettings() {
         const device=status?.ok ? await status.json() : undefined;
         const activeOnDevice=device?.enabled===true;
         if (!active) return;
-        setRegistration(worker);
+        setRegistration(worker);setExistingSubscription(existing??undefined);
         setKey(Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),char=>char.charCodeAt(0)));
         setEnabled(!!activeOnDevice);setAcademic(device?.academic===true);
       } catch {
@@ -53,11 +54,11 @@ export function ExamPushSettings() {
     setMessage('');
     try {
       // Call subscribe directly from the tap so installed iOS apps can prompt.
-      const subscription=await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      const subscription=existingSubscription ?? await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
       const response=await fetch('/api/exam-push',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({...subscription.toJSON(),academic:true})});
       if (!response.ok) throw new Error();
-      setEnabled(true);setAcademic(true);
+      setExistingSubscription(subscription);setEnabled(true);setAcademic(true);
       setMessage('Academic notifications are on for this device.');
     } catch {
       setMessage(Notification.permission==='denied' ? 'Allow notifications for CATlas in your device or browser settings.'
@@ -71,14 +72,14 @@ export function ExamPushSettings() {
     try {
       const subscription=await currentExamSubscription();
       if (!subscription) {
-        setEnabled(false);
+        setExistingSubscription(undefined);setEnabled(false);setAcademic(false);
         setMessage('Enable notifications again to register this device.');
         return;
       }
       const response=await deviceAction(subscription.endpoint,action);
       if (response.status===410) {
         await subscription.unsubscribe().catch(()=>false);
-        setEnabled(false);
+        setExistingSubscription(undefined);setEnabled(false);setAcademic(false);
         setMessage('This device’s subscription expired. Enable notifications again.');
       } else if (response.status===429) {
         setMessage('Wait a minute before sending another test.');
@@ -86,7 +87,7 @@ export function ExamPushSettings() {
         setMessage('Could not complete the request. Try again.');
       } else if (action==='disable') {
         await subscription.unsubscribe().catch(()=>false);
-        setEnabled(false);
+        setExistingSubscription(undefined);setEnabled(false);setAcademic(false);
         setMessage('Notifications are off for this device.');
       } else {
         setMessage('Test queued for 12 seconds from now. You can close CATlas.');

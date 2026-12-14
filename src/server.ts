@@ -1116,7 +1116,7 @@ app.post('/api/exam-push',handleAsync(async(req,res)=>{
   if (!validExamSubscription(req.body)) return res.status(400).json({error:'INVALID_SUBSCRIPTION'});
   const owner=session.user.studentId;
   const existing=(await store.examPushSubscriptions(owner)).find(device=>device.id===sessionKey(req.body.endpoint));
-  const academicSince=req.body.academic===true ? existing?.academicSince??Date.now() : existing?.academicSince;
+  const academicSince=(req.body as {academic?:unknown}).academic===true ? existing?.academicSince??Date.now() : existing?.academicSince;
   await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}},academicSince);
   if(academicSince)await store.mutateRepository(owner,data=>data.setAcademicPushVisibility(owner,visibleEvents(session,data)));
   await scheduleExamPush(store,owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));

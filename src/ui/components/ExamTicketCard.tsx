@@ -111,6 +111,11 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
     statusText = 'Missing upstream, unconfirmed';
   }
 
+  if (isPortalWork && event.semesterVerification === 'unverified' && !isCancelled) {
+    statusText = 'Semester not verified';
+    statusClass = 'status-missing';
+  }
+
   const formattedDue = formatIstTimeValue(event.dueAt);
   const timeStr = event.startsAt ? (
     <>

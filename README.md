@@ -5,10 +5,10 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 ## Features
 
 - **VTOP Exams & Seating**: Syncs CAT/FAT exam schedules, slots, venues, seat locations, and seat numbers, with timetable verification enforced before official imports.
-- **8-Track VTOP Academic Calendar**: Syncs VTOP academic calendar events across all 8 semester tracks (`ALL`, `ALL02`, `ALL03`, `ALL05`, `ALL06`, `ALL08`, `ALL11`, `WEI`) with Month, Week, and Agenda views.
-- **LMS & VITOL Assessments**: Imports Moodle assignments and VITOL quizzes using conservative course/faculty matching against student's verified VTOP timetable.
+- **VTOP Academic Calendar**: Supports eight upstream semester tracks (`ALL`, `ALL02`, `ALL03`, `ALL05`, `ALL06`, `ALL08`, `ALL11`, `WEI`). The current interface defaults to General Semester and exposes General tracks, with Month, Week, and Agenda views.
+- **LMS & VITOL Assessments**: Reads the signed-in student's personal Moodle calendar and verifies course/faculty against the VTOP timetable. Shared courses require module-level faculty evidence; explicitly denied or conflicting activities are withheld. Unmatched records are excluded when the current semester is known. Without a verified timetable, personal-calendar records may be displayed as unverified.
 - **Collaborative Classrooms & Personal Planner**: Moderated class rooms for shared deadlines alongside personal reminders and events.
-- **PWA Offline Shell & Push Notifications**: Vite-generated service worker (`sw.js`) caches app shell for offline schedule access and supports Web Push alerts for schedule/seating changes.
+- **PWA Offline Shell & Push Notifications**: Vite-generated service worker (`sw.js`) caches app shell for offline schedule access and supports opt-in Web Push exam reminders approximately 24 hours before the exam. Schedule and seating changes are tracked in the in-app inbox.
 
 *(Note: Microsoft Teams is retired and no longer active source.)*
 
@@ -21,13 +21,12 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 ├── backend/
 │   ├── src/
 │   │   ├── lib/
-│   │   │   ├── clients/    # VTOPClient, LMSClient, VitolClient, MicrosoftClient, storage
+│   │   │   ├── clients/    # VTOPClient, LMSClient, VitolClient, storage
 │   │   │   ├── academicCalendar.ts
 │   │   │   ├── changeDetector.ts
 │   │   │   ├── examPush.ts
 │   │   │   └── syncResult.ts
 │   │   ├── routes/
-│   │   │   ├── login/      # Attended-CAPTCHA VTOP auth route exports (login.ts)
 │   │   │   ├── notifications/ # Push & notification route descriptors (config, status, subscribe, unsubscribe, test)
 │   │   │   └── *.ts        # Modular route descriptors (status, auth, workspace, calendar, sync, FetchLMSdata, FetchVitoldata, sources, classrooms, examPush, notifications, index)
 │   │   ├── types/
@@ -46,15 +45,23 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 │   └── offline-worker.js           # Service worker template compiled by Vite
 ├── src/
 │   ├── adapters/           # Upstream-to-canonical event normalizers
-│   ├── connectors/         # Direct VTOP, LMS, VITOL, Moodle, and legacy Microsoft connectors
+│   ├── connectors/         # Direct VTOP, LMS, VITOL and shared Moodle connectors
 │   ├── domain/             # Shared domain types, classroom RBAC, and exam visibility rules
-│   ├── engine/             # Sync orchestrator, change detector, and notification generator
+│   ├── engine/             # Change detector, notification generator and exam reminder worker
 │   ├── persistence/        # Local JSON & PostgreSQL repositories, session store, queue lease
 │   ├── ui/                 # React 19 + Tailwind CSS v4 frontend
 │   ├── pageRoute.ts        # Client/server route matching
-│   └── server.ts           # Express API server & /api/v1 handlers
+│   └── server.ts           # Express API, sync orchestration and /api/v1 handlers
 └── tests/                  # Vitest unit, connector, and UI test suites
 ```
+
+## Data accuracy and operational limits
+
+- The app session and university portal sessions have separate lifetimes. An expired upstream session may require attended CAPTCHA or reconnection; CATlas does not bypass university access controls.
+- Source synchronization is on demand, with optional daily background synchronization when enabled and supported by the deployment. It is not real-time publication monitoring. Assessments absent from the personal Moodle calendar can be missed.
+- Temporary outages retain previously verified data. Explicit activity permission denials and shared-faculty conflicts suppress affected activities. An assessment missing from a time-bounded calendar is not proof of cancellation.
+- Exact deadlines are taken from published timestamps. If fallback calendar HTML supplies only a date and the assessment page has no exact time, the record is withheld and the sync is marked incomplete rather than assuming 23:59.
+- Synthetic regressions do not prove live upstream behaviour. Validate with authorized student sessions, including shared LMS courses and restricted groups, before treating imports as authoritative.
 
 ## Getting Started
 

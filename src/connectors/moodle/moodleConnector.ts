@@ -230,10 +230,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       // Inspect individual activity pages to obtain official published times and completion.
       // A failed detail request does not erase a valid calendar record.
       const candidates:Array<RawAssignmentItem & RawQuizItem>= fallback
-        ? links.map(submissionUrl=>{
-            const fallbackDate=client.calendarLinkDates.get(submissionUrl);
-            return fallbackDate ? {submissionUrl, ...(this.id==='lms'?{deadline:fallbackDate}:{dueDate:fallbackDate})} : {submissionUrl};
-          })
+        ? links.map(submissionUrl=>({submissionUrl})) // A calendar day is not an exact deadline.
         : items;
       const enriched:Array<RawAssignmentItem & RawQuizItem>=[];
       const moduleMatches = new Map<string, NonNullable<typeof timetable>['registrations'][number]>();
@@ -289,7 +286,9 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         }
       }
       if(candidates.length>60 && enriched.length < candidates.length){partial=true;if(!fallback)enriched.push(...candidates.slice(60));}
-      if(fallback&&links.length&&!enriched.length)throw new MoodleError('PARSER_ERROR','Calendar links were found but no assessment could be verified.');
+      // Date-only calendar links are not exact deadlines. Leave the sync partial
+      // rather than inventing 23:59 or destroying previously verified records.
+      if(fallback&&links.length&&!enriched.length)partial=true;
       // Calendar membership alone is insufficient for a shared faculty course. Do not
       // assign every activity to the first matched teacher or retain explicit denials.
       const eligible = enriched.filter(item => {

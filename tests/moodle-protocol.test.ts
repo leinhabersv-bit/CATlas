@@ -316,7 +316,7 @@ describe('Moodle attended protocol with fictional data',()=>{
     expect((await new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','password')).userId).toBe(42);
   });
 
-  it('strips honorifics from courseTeachers, filters empty cookies, resets stale PARSER_ERROR, and preserves htmlCalendar fallback dates',async()=>{
+  it('strips honorifics from courseTeachers, filters empty cookies, resets stale PARSER_ERROR, and refuses to invent a fallback deadline time',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');
     const session={host:'lms.vit.ac.in',cookies:['MoodleSession=s'],sesskey:'syntheticKey',userId:42};
     upstream([{body:'<ul class="teachers"><li>Teacher: Prof. Dr. Iris Example</li></ul>'}]);
@@ -344,8 +344,8 @@ describe('Moodle attended protocol with fictional data',()=>{
     ]);
     const res=await vitol.sync({studentId:'SYNTHETIC'});
     expect(res.success).toBe(true);
-    expect(res.normalizedEvents).toHaveLength(1);
-    expect(res.normalizedEvents[0]?.dueAt).toBe('2026-12-18T18:29:00.000Z');
+    expect(res.isPartial).toBe(true);
+    expect(res.normalizedEvents).toHaveLength(0);
   });
 
   it('parses quizinfo available until as deadline and preserves PM with seconds',()=>{

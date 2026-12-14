@@ -149,7 +149,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(lms.querySelector('a')?.href).toBe('https://lms.vit.ac.in/course/view.php?id=7');
     expect(lms.textContent).toContain('Iris Example');
     expect(lms.textContent).toContain('There are no assignments yet.');
-    expect(vitol.textContent).toContain('There are no quizzes yet.');
+    expect(vitol.textContent).toContain('Sync this source to check for assessments.');
   });
 
   it('shows clean empty-state copy when LMS and VITOL report empty course availability',()=>{
@@ -846,7 +846,7 @@ describe('React authentication state',()=>{
     expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to refresh.')).toBeDefined();
   });
 
-  it('hides diagnostic lastErrorMessage strings in PortalWork and falls back to clean empty copy', () => {
+  it('hides diagnostic lastErrorMessage strings in PortalWork and distinguishes incomplete syncs', () => {
     state.mockApp.events = [];
     state.mockApp.sourceReports = {
       vtop: { status: 'live_synced' },
@@ -855,10 +855,10 @@ describe('React authentication state',()=>{
     };
     const view = render(<PortalWork source="lms" />);
     expect(screen.queryByText(/Some course or calendar details/)).toBeNull();
-    expect(screen.getByText('There are no assignments yet.')).toBeDefined();
+    expect(screen.getByText(/Sync incomplete/)).toBeDefined();
     view.rerender(<PortalWork source="vitol" />);
     expect(screen.queryByText(/VTOP account discovery is required/)).toBeNull();
-    expect(screen.getByText('There are no quizzes yet.')).toBeDefined();
+    expect(screen.getByText(/Sync incomplete/)).toBeDefined();
   });
 
   it('shows concise sync toast on async syncJob completion with verified_empty and partial results', async () => {

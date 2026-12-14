@@ -961,7 +961,11 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     return;
   }
   const codes = Object.values(result.failures);
-  const authRequired = codes.length > 0 && codes.every(code=>code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED');
+  // A frequent job can intentionally skip a recently synced VTOP session.
+  // Missing Moodle sessions must not mark the whole account auth-required if
+  // another usable portal session remains; that would stop background discovery.
+  const anyUsablePortal=academicSources.some(source=>{const connector=getConnectors(session)[source];return !!connector.getSession()&&connector.getStatusReport().status!=='auth_required';});
+  const authRequired = codes.length > 0 && codes.every(code=>code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED') && (!job.automatic||!anyUsablePortal);
   const retry = !result.successes && codes.length > 0 && job.attempts < 3 &&
     codes.every(code=>['NETWORK_TIMEOUT','UPSTREAM_5XX'].includes(code));
   const status = retry ? 'queued' : result.successes ? 'succeeded' : authRequired ? 'auth_required' : 'failed';

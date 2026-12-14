@@ -79,7 +79,8 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
   const p = dateParts(event);
   const origin = event.origin || 'vtop';
   const isPortalWork = origin === 'lms' || origin === 'vitol';
-  const timeLabel = isPortalWork ? (event.calendarDate && !event.dueAt && !event.startsAt ? 'Calendar time' : event.startsAt ? 'Opens' : 'Due') : 'Time';
+  const isQuiz = origin === 'vitol';
+  const timeLabel = isPortalWork ? (event.calendarDate && !event.dueAt && !event.startsAt ? 'Time' : isQuiz ? (event.startsAt ? 'Opens' : 'Closes') : 'Due') : 'Time';
   const isCancelled = event.status === 'cancelled';
   const isRescheduled = event.status === 'moved';
   const isMissing = event.status === 'unconfirmed_missing';
@@ -111,10 +112,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
     statusText = 'Missing upstream, unconfirmed';
   }
 
-  if (isPortalWork && event.semesterVerification === 'unverified' && !isCancelled) {
-    statusText = event.personalCalendarVerified ? 'Personal calendar · faculty/semester unverified' : 'Semester not verified';
-    statusClass = 'status-missing';
-  }
+  const needsMapping = isPortalWork && event.semesterVerification === 'unverified';
 
   const formattedDue = formatIstTimeValue(event.dueAt);
   const timeStr = event.startsAt ? (
@@ -193,7 +191,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
                 {origin.toUpperCase()}
               </span>
               {event.kind && <span className="chip plain">{event.kind.toUpperCase()}</span>}
-              {event.provenance && (density !== 'calendar' || origin === 'room') && <span className="chip plain">{event.provenance}</span>}
+              {event.provenance && !isPortalWork && (density !== 'calendar' || origin === 'room') && <span className="chip plain">{event.provenance}</span>}
               {event.slot && <span className="chip plain">Slot {event.slot}</span>}
             </div>
             <h2 className="event-title">
@@ -212,6 +210,10 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
             <span className="meta-label">{timeLabel}</span>
             <span className="meta-val">{timeStr}</span>
           </div>
+          {isQuiz && event.startsAt && formattedDue && <div className="meta-item">
+            <span className="meta-label">Closes</span>
+            <span className="meta-val">{safeFormatDate(parseValidDate(event.dueAt),new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'}),'')} · {formattedDue} <span className="sub">IST</span></span>
+          </div>}
           {!isPortalWork && (!density || event.venue) && <div className="meta-item">
             <span className="meta-label">Venue</span>
             <span className="meta-val">{event.venue || 'No venue yet'}</span>
@@ -223,7 +225,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
           <div className="meta-item">
             <span className="meta-label">{isPortalWork || density ? 'Course' : 'Course and class'}</span>
             <span className="meta-val">
-              {event.courseCode}
+              {isPortalWork && event.courseCode === 'UNKNOWN' ? (event.courseTitle || 'Course not identified') : event.courseCode}
               {!isPortalWork && !density && event.classId && <span className="sub catlas-class-id">{event.classId}</span>}
             </span>
           </div>
@@ -233,6 +235,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
           </div>}
         </div>
 
+        {needsMapping && <p className="portal-verification-note">{event.personalCalendarVerified ? 'From your portal · Course mapping pending' : 'Course mapping pending'}</p>}
         {children && <div className="event-actions mt-4 pt-3 border-t border-[var(--line)]">{children}</div>}
       </div>
     </article>

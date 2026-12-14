@@ -632,3 +632,17 @@
  .classroom-entry-actions > button {width:100%;min-width:0;}
  .workspace-mobile-primary .workspace-nav-item {font-size:clamp(.61rem,2.65vw,.72rem);}
 }
+
+/* Portal cards: verification metadata must never crowd out the assessment title. */
+.event-card[data-portal-work] .ticket {min-width:0;}
+.event-card[data-portal-work] .event-header {display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 10px;}
+.event-card[data-portal-work] .event-header > div {flex:1 1 160px;min-width:0;}
+.event-card[data-portal-work] .event-title {overflow-wrap:anywhere;word-break:normal;}
+.event-card[data-portal-work] .status-badge {flex:0 1 auto;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.event-card[data-portal-work] .meta-val {overflow-wrap:anywhere;}
+.portal-verification-note {font-size:.72rem;line-height:1.45;color:var(--ink-3);margin-top:10px;overflow-wrap:anywhere;}
+@media (max-width:480px) {
+  .event-card[data-portal-work] .event-header {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;}
+  .event-card[data-portal-work] .status-badge {justify-self:start;}
+  .event-card[data-portal-work] .event-title {font-size:1rem;line-height:1.4;}
+}

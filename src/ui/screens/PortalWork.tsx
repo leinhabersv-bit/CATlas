@@ -18,7 +18,7 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
       : report?.lastErrorCode === 'RATE_LIMITED'
         ? 'Please wait a moment and try syncing again.'
         : report?.status === 'degraded'
-          ? 'Sync incomplete. Some assessments could not be verified. Try syncing again.'
+          ? 'Some course details are pending verification. Showing available assessments. Sync again to refresh.'
           : undefined;
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)

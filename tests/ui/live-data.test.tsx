@@ -181,6 +181,15 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     await waitFor(()=>expect(state.mockApp.navigateTo).toHaveBeenCalledWith('room-detail',{roomId:'fake-room'}));
   });
 
+  it('keeps a quiz title and completion status separate from course mapping information',()=>{
+    render(<ExamTicketCard density="dashboard" event={{...exam('quiz-layout'),origin:'vitol',kind:'quiz',title:'Engineering Mathematics Quiz 1',status:'completed',semesterVerification:'unverified',personalCalendarVerified:true,startsAt:'10:00',dueAt:'2026-12-12T06:00:00Z'}}/>);
+    expect(screen.getByRole('heading',{name:'Engineering Mathematics Quiz 1'})).toBeDefined();
+    expect(screen.getByText('Completed',{exact:true})).toBeDefined();
+    expect(screen.getByText('From your portal · Course mapping pending')).toBeDefined();
+    expect(screen.getByText('Opens',{exact:true})).toBeDefined();
+    expect(screen.getByText('Closes',{exact:true})).toBeDefined();
+    expect(screen.queryByText('Personal calendar · faculty/semester unverified')).toBeNull();
+  });
   it('shows the assignment deadline and course without exam seating fields', () => {
     render(<ExamTicketCard event={{...exam('da'), origin:'lms', kind:'da', venue:'Sample venue', seatNo:'B12',
       startsAt:undefined, dueAt:'2026-12-12T20:00:00Z', title:'Sample assignment'}}/>);

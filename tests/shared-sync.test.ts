@@ -305,6 +305,8 @@ describe('Shared PostgreSQL and queued sync',()=>{
     vi.stubEnv('VERCEL','1');
     const enqueue=vi.spyOn(queue,'send').mockResolvedValue({messageId:'fixture'});
     const deliver=vi.spyOn(webPush,'sendNotification').mockResolvedValue({statusCode:201,headers:{},body:''});
+    // The module-level spy is shared with the preceding legacy reminder test.
+    enqueue.mockClear();deliver.mockClear();
     const owner='ACADEMIC_PUSH_OWNER';
     const now=Date.now();
     const event={...EventNormalizer.normalizeAssignment({sourceEventId:'da-1',courseCode:'TEST1001',deadline:new Date(now+3*3600000).toISOString()},owner),personalCalendarVerified:true};

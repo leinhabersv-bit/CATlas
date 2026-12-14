@@ -827,7 +827,7 @@ function scheduleLocalJob(id: string) {
 
 async function performSync(session:AppSession, source:SyncSource, semesterId:string|undefined,
   stillAuthorized:()=>boolean|Promise<boolean>, accept:(source:Exclude<SyncSource,'all'>, events:CanonicalEvent[], partial:boolean)=>void,
-  existingSessionsOnly = false) {
+  existingSessionsOnly = false, frequent = false) {
   const connectors = getConnectors(session);
   const deadlineAt = Date.now() + 245_000;
   const credentialCache: {page?: Promise<string>; deadlineAt: number} = {deadlineAt};
@@ -846,6 +846,9 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       timeout();
       const current = connectors[key].getSession();
       const report=connectors[key].getStatusReport();
+      // Frequent checks prioritize LMS/VITOL. A recent VTOP sync avoids repeating
+      // full exam, registration and academic-calendar requests every half hour.
+      if(frequent&&key==='vtop'&&current&&report.status==='live_synced'&&report.lastSuccessfulSyncAt&&Date.now()-Date.parse(report.lastSuccessfulSyncAt)<4*3600000)continue;
       const vtopReport=connectors.vtop.getStatusReport();
       const canRecover=key!=='vtop' && !!connectors.vtop.getSession() && vtopReport.status!=='auth_required' && !(vtopReport.retryAfterAt && vtopReport.retryAfterAt>Date.now()) && !(report.retryAfterAt && report.retryAfterAt>Date.now()) && (report.credentialsVerified||!!report.lastSuccessfulSyncAt) && (current||report.status==='auth_required');
       if(existingSessionsOnly&&report.retryAfterAt&&report.retryAfterAt>Date.now()){
@@ -945,7 +948,7 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
   const syncStarted = performance.now();
   const result = await performSync(session,job.source,job.semester ?? undefined,
     ()=>store.isSessionCurrent(job.session_id,saved.revision),
-    (source,events,partial)=>accepted.push({source,events,partial}),!!(job.daily_day||job.automatic));
+    (source,events,partial)=>accepted.push({source,events,partial}),!!(job.daily_day||job.automatic),!!job.automatic);
   if (process.env.VERCEL === '1') {
     console.info(JSON.stringify({
       event:'sync_attempt', source:job.source, daily:!!job.daily_day, automatic:!!job.automatic, queueWaitMs:job.queueWaitMs,
@@ -1090,6 +1093,40 @@ app.get('/api/internal/daily-sync', handleAsync(async (req,res) => {
   return res.status(counts.failed ? 503 : 200).json(counts);
 }));
 
+// Bounded, oldest-first scheduled dispatch. The same database lease and
+// cooldown are shared with foreground checks, so multiple triggers cannot
+// continuously poll one student or bypass portal rate limits.
+async function scheduleAcademicFreshness() {
+  const store=sharedStorage();
+  if(!store||!dailyAllowed())return {queued:0,failed:0};
+  const configured=Number(process.env.CATALYST_FRESHNESS_BATCH_SIZE??'8');
+  const limit=Number.isFinite(configured)?Math.min(40,Math.max(1,Math.trunc(configured))):8;
+  const targets=await store.academicFreshnessBatch(limit);
+  let queued=0,failed=0;
+  for(const target of targets){
+    const job=await store.reserveAutomaticJob(target.owner,target.id);
+    if(!job)continue;
+    const result=await enqueue(job);
+    if(result.queued)queued++;
+    else{failed++;if(result.sendFailed)await store.failUndispatchedJob(job.id).catch(()=>{});}
+  }
+  return {queued,failed};
+}
+
+app.get('/api/internal/academic-freshness',handleAsync(async(req,res)=>{
+  const secret=process.env.CRON_SECRET;
+  const header=req.get('authorization')||'';
+  if(!secret||!crypto.timingSafeEqual(Buffer.from(sessionKey(header)),Buffer.from(sessionKey('Bearer '+secret))))return res.status(401).end();
+  if(!dailyAllowed()||process.env.CATALYST_DISABLE_FREQUENT_SYNC==='true')return res.json({scheduled:false});
+  const slot=Math.floor(Date.now()/1800000);
+  if(process.env.VERCEL==='1'){
+    await send(queueTopic,{freshness:slot},{idempotencyKey:'academic-freshness-'+slot,retentionSeconds:1800});
+    return res.status(202).json({scheduled:true});
+  }
+  const result=await scheduleAcademicFreshness();
+  return res.status(result.failed?503:200).json(result);
+}));
+
 async function scheduleDailyBatches(day:string) {
   const store = sharedStorage()!;
   let queued = 0;
@@ -1121,6 +1158,15 @@ async function scheduleDailyBatches(day:string) {
 }
 
 export async function runSyncMessage(payload:unknown) {
+  const freshness=(payload as {freshness?:unknown}|null)?.freshness;
+  if(freshness!==undefined){
+    if(typeof freshness==='number'&&Number.isInteger(freshness)&&freshness<=Math.floor(Date.now()/1800000)&&freshness>=Math.floor(Date.now()/1800000)-1&&dailyAllowed()&&process.env.CATALYST_DISABLE_FREQUENT_SYNC!=='true'){
+      const result=await scheduleAcademicFreshness();
+      console.info(JSON.stringify({event:'academic_freshness_dispatch',...result}));
+      if(result.failed)throw new Error('Some academic freshness jobs could not be queued.');
+    }
+    return;
+  }
   const value = (payload as {daily?:unknown} | null)?.daily;
   if (value === undefined) return runQueuedSync(payload);
   if (dailyAllowed() && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {

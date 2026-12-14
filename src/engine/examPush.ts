@@ -114,10 +114,10 @@ export async function queueExamPushTest(owner:string,id:string) {
   await send(topic,{test:{owner,id}},{delaySeconds:12,retentionSeconds:120});
 }
 
-export async function sendExamPush(subscription:PushSubscription, payload:{title:string;body:string;tag:string;url:string}) {
+export async function sendExamPush(subscription:PushSubscription, payload:{title:string;body:string;tag:string;url:string},ttl=3600) {
   const vapidDetails=pushKeys();
   if (!vapidDetails || !validExamSubscription(subscription)) throw new Error('Push unavailable.');
-  return sendNotification(subscription,JSON.stringify(payload),{vapidDetails,TTL:3600,timeout:8000,
+  return sendNotification(subscription,JSON.stringify(payload),{vapidDetails,TTL:Math.max(0,Math.min(3600,Math.floor(ttl))),timeout:8000,
     topic:sessionKey(payload.tag).slice(0,32)});
 }
 
@@ -186,7 +186,7 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     if(!reminder||now>=reminder.target||!repo.academicPushEligible(owner,eventId))return;
     const title=event.origin==='lms'?'Assignment reminder':event.origin==='vitol'?'Quiz closing soon':'Exam reminder';
     const url=event.origin==='lms'?'/assignments':event.origin==='vitol'?'/quizzes':'/calendar';
-    await deliverToDevices(store,owner,{title,body:'Based on your last verified sync. Open CATlas for the published time.',url,tag:sessionKey(JSON.stringify({eventId,dueAt,leadMinutes}))},dueAt+2*day,device=>typeof device.academicSince==='number'&&device.preferences[eventCategory(event.origin)]);
+    await deliverToDevices(store,owner,{title,body:'Based on your last verified sync. Open CATlas for the published time.',url,tag:sessionKey(JSON.stringify({eventId,dueAt,leadMinutes}))},dueAt+2*day,device=>typeof device.academicSince==='number'&&device.preferences[eventCategory(event.origin)],Math.floor((reminder.target-now)/1000));
     return;
   }
   if(examReminderAt(event)!==dueAt)return;
@@ -194,7 +194,7 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
   await deliverToDevices(store,owner,{title:'Exam reminder',body:'A VTOP exam is coming up. Open CATlas for details.',tag,url:'/calendar'},dueAt+2*day,device=>!device.academicSince||device.preferences.exams);
 }
 
-async function deliverToDevices(store:SharedStorage,owner:string,payload:{title:string;body:string;tag:string;url:string},expiresAt:number,eligible:(device:Awaited<ReturnType<SharedStorage['examPushSubscriptions']>>[number])=>boolean){
+async function deliverToDevices(store:SharedStorage,owner:string,payload:{title:string;body:string;tag:string;url:string},expiresAt:number,eligible:(device:Awaited<ReturnType<SharedStorage['examPushSubscriptions']>>[number])=>boolean,ttl=3600){
   let failed=false;
   for(const device of await store.examPushSubscriptions(owner)){
     if(!eligible(device))continue;
@@ -203,7 +203,7 @@ async function deliverToDevices(store:SharedStorage,owner:string,payload:{title:
     const key=sessionKey(owner+':'+id+':'+tag);
     if (!await store.claimExamPush(key,expiresAt)) continue;
     try {
-      await sendExamPush(subscription,payload);
+      await sendExamPush(subscription,payload,ttl);
     } catch(error) {
       const status=(error as {statusCode?:number}).statusCode;
       if (status===404 || status===410) await store.deleteExamPush(owner,id);

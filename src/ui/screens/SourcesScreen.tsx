@@ -179,7 +179,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             Sync automatically
           </label>
         </div>
-        <p className="text-sm text-[var(--ink-2)]">CATlas checks connected portals daily while their sessions are valid, and checks for fresh work when the app is open or reopened (at most once every 30 minutes). Automatic checks do not open a CAPTCHA dialog.</p>
+        <p className="text-sm text-[var(--ink-2)]">CATlas checks connected portals daily and when the app is open or reopened. Devices with academic notifications also qualify for scheduled background checks about every 30 minutes, subject to queue capacity and portal availability. Automatic checks do not open a CAPTCHA dialog.</p>
       </section>}
 
       {/* Source 1: VTOP */}

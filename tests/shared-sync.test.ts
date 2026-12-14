@@ -369,6 +369,19 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect(await secondInstance.reserveAutomaticJob('AUTO_OWNER','auto-session')).toBeUndefined();
   });
 
+  it('selects only academic-notification subscribers for bounded background checks',async()=>{
+    const sub=(id:string)=>({endpoint:'https://fcm.googleapis.com/fcm/send/'+id,keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}});
+    for(const owner of ['ACTIVE','LEGACY','OPT_OUT','EXPIRED']){
+      await storage.createSession(owner,owner,{owner},owner==='EXPIRED'?Date.now()-1000:future());
+      await storage.saveExamPush(owner,sub(owner),owner==='LEGACY'?undefined:Date.now());
+    }
+    await storage.setDaily('OPT_OUT',false);
+    expect(await storage.academicFreshnessBatch(8)).toEqual([{owner:'ACTIVE',id:'ACTIVE'}]);
+    const job=await storage.reserveAutomaticJob('ACTIVE','ACTIVE');
+    expect(job?.automatic).toBe(true);
+    expect(await storage.academicFreshnessBatch(8)).toEqual([]);
+  });
+
   it('returns source-specific outcomes and still queues Sync All after VTOP disconnect',async()=>{
     await storage.putCaptcha('sync-all-attempt',{cookies:['fixture'],csrf:'csrf-fixture',createdAt:Date.now()},future());
     vi.spyOn(vtopAuth,'authenticateVtop').mockImplementation(async (id,_student,_pw,_captcha,take)=>{

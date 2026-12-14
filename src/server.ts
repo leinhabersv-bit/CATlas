@@ -376,7 +376,11 @@ app.post('/api/v1/vtop-keepalive', handleAsync(async (req: Request, res: Respons
   const changed = !after || after.cookies !== before.cookies || after.csrfToken !== before.csrfToken ||
     afterStatus.retryAfterAt !== beforeStatus.retryAfterAt || afterStatus.status !== beforeStatus.status;
   if (store && changed && !await store.activeJob(session.user.studentId)) {
-    await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
+    const saved=await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
+    if(saved&&afterStatus.status==='auth_required'){
+      await store.mutateRepository(session.user.studentId,data=>data.setPortalReconnect(session.user.studentId,'vtop',true)).catch(()=>{});
+      await scheduleExamPush(store,session.user.studentId).catch(()=>{});
+    }
   }
   return res.json({ success: true, alive: result, status: afterStatus.status });
 }));
@@ -927,6 +931,7 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     return;
   }
   const session = restoreSession('',saved.state,saved.revision);
+  const priorReports=personalSourceStatus(session);
   const accepted: Array<{source:Exclude<SyncSource,'all'>; events:CanonicalEvent[]; partial:boolean}> = [];
   const syncStarted = performance.now();
   const result = await performSync(session,job.source,job.semester ?? undefined,
@@ -956,11 +961,16 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     edit:data=>{
       const changeDetector = new ChangeDetector(data,new NotificationGenerator(data));
       for (const item of accepted) changeDetector.processBatch(item.source,item.events,item.partial,false);
+      data.setAcademicPushVisibility(job.owner,visibleEvents(session,data));
+      for(const source of requestedSources(job.source)){
+        const report=getConnectors(session)[source].getStatusReport();
+        const code=result.failures[source];
+        if(accepted.some(item=>item.source===source))data.setPortalReconnect(job.owner,source,false);
+        else if((code==='AUTH_EXPIRED'||code==='CAPTCHA_REQUIRED') && (priorReports[source].isConfigured||priorReports[source].lastSuccessfulSyncAt||report.status==='auth_required'))data.setPortalReconnect(job.owner,source,true);
+      }
     },
   });
-  if (accepted.some(item=>item.source==='vtop')) {
-    await scheduleExamPush(store,job.owner).catch(()=>console.warn('Exam reminders will retry scheduling in the daily sweep.'));
-  }
+  await scheduleExamPush(store,job.owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));
   return finished;
 }
 
@@ -1105,9 +1115,12 @@ app.post('/api/exam-push',handleAsync(async(req,res)=>{
   if (!store || !pushKeys()) return res.status(503).json({error:'PUSH_UNAVAILABLE'});
   if (!validExamSubscription(req.body)) return res.status(400).json({error:'INVALID_SUBSCRIPTION'});
   const owner=session.user.studentId;
-  await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}});
-  await scheduleExamPush(store,owner).catch(()=>console.warn('Exam reminders will retry scheduling in the daily sweep.'));
-  res.status(201).json({enabled:true});
+  const existing=(await store.examPushSubscriptions(owner)).find(device=>device.id===sessionKey(req.body.endpoint));
+  const academicSince=req.body.academic===true ? existing?.academicSince??Date.now() : existing?.academicSince;
+  await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}},academicSince);
+  if(academicSince)await store.mutateRepository(owner,data=>data.setAcademicPushVisibility(owner,visibleEvents(session,data)));
+  await scheduleExamPush(store,owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));
+  res.status(201).json({enabled:true,academic:!!academicSince});
 }));
 
 app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
@@ -1124,7 +1137,10 @@ app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
     await store.deleteExamPush(owner,id);
     return res.json({enabled:false});
   }
-  if (req.body.action==='status') return res.json({enabled:await store.hasExamPush(owner,id)});
+  if(req.body.action==='status'){
+    const device=(await store.examPushSubscriptions(owner)).find(item=>item.id===id);
+    return res.json({enabled:!!device,academic:!!device?.academicSince});
+  }
   if (!await store.hasExamPush(owner,id)) return res.status(410).json({error:'DEVICE_NOT_REGISTERED'});
   const minute=Math.floor(Date.now()/60000);
   const claimId=sessionKey('test:'+id+':'+minute);
@@ -1308,6 +1324,10 @@ app.post('/api/sources/disconnect',handleAsync(async (req,res)=>{
   if (store && (await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))) {
     return res.status(409).json({success:false,error:'SESSION_CHANGED'});
   }
+  if(store)await store.mutateRepository(session.user.studentId,data=>{
+    data.setPortalReconnect(session.user.studentId,source as 'vtop'|'lms'|'vitol',false);
+    data.setAcademicPushVisibility(session.user.studentId,visibleEvents(session,data).filter(event=>event.origin!==source));
+  });
   return res.json({success:true});
 }));
 

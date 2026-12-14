@@ -1,6 +1,7 @@
 import {sendNotification,type PushSubscription} from 'web-push';
 import {send} from '@vercel/queue';
-import type {CanonicalEvent} from '../domain/types.js';
+import type {CanonicalEvent, NotificationRecord} from '../domain/types.js';
+import type {AcademicEventRepository} from '../persistence/repository.js';
 import {type SharedStorage, sessionKey} from '../persistence/sharedStorage.js';
 
 const day = 24 * 60 * 60 * 1000;
@@ -36,18 +37,61 @@ export function examReminderAt(event:CanonicalEvent) {
   return Number.isFinite(start) ? start-day : undefined;
 }
 
-type Reminder = {owner:string; eventId:string; dueAt:number};
-type Message = Reminder | {after:string} | {test:{owner:string;id:string}};
+type Reminder = {owner:string; eventId:string; dueAt:number;leadMinutes?:number};
+type Alert = {owner:string;notificationId:string};
+type Message = Reminder | Alert | {after:string} | {test:{owner:string;id:string}};
+const hour=60*60*1000;
+export function academicReminderTimes(event:CanonicalEvent) {
+  if(event.provenance!=='official'||!['scheduled','moved'].includes(event.status))return [];
+  const exam=examReminderAt(event);
+  const target=event.origin==='vtop' && exam!==undefined ? exam+day : (event.origin==='lms'||event.origin==='vitol') && event.dueAt ? Date.parse(event.dueAt) : NaN;
+  if(!Number.isFinite(target))return [];
+  const leads=event.origin==='vtop'?[60]:event.origin==='lms'?[1440,120]:[60,30];
+  return leads.map(leadMinutes=>({leadMinutes,dueAt:target-leadMinutes*60000,target}));
+}
+const alertTypes=new Set(['new_event','quiz_published','schedule_changed','seating_allotted','deadline_moved','event_cancelled','source_health_alert']);
+function alertPayload(repo:AcademicEventRepository,owner:string,notification:NotificationRecord,now:number){
+  if(notification.userId!==owner||notification.channel!=='in_app'||!alertTypes.has(notification.notificationType)||notification.isRead||Date.parse(notification.createdAt)<now-day)return;
+  const tag=sessionKey(notification.idempotencyKey);
+  if(notification.notificationType==='source_health_alert'){
+    const source=notification.payload?.source;
+    if(typeof source!=='string'||!['vtop','lms','vitol'].includes(source)||!repo.portalReconnectPending(owner,source))return;
+    return {title:'Reconnect '+source.toUpperCase(),body:'University sign-in expired. Open CATlas to reconnect; saved reminders still work.',url:'/sources',tag};
+  }
+  if(!notification.eventId)return;
+  const event=repo.getById(notification.eventId);
+  if(!event||event.ownerUserId!==owner||!repo.academicPushEligible(owner,event.id)||event.currentVersion!==notification.eventVersion)return;
+  if(event.status==='completed'||(event.status==='cancelled'&&notification.notificationType!=='event_cancelled'))return;
+  const url=event.origin==='lms'?'/assignments':event.origin==='vitol'?'/quizzes':'/calendar';
+  const label=event.origin==='lms'?'assignment':event.origin==='vitol'?'quiz':'exam';
+  if(notification.notificationType==='new_event'||notification.notificationType==='quiz_published'){
+    if(event.dueAt&&Date.parse(event.dueAt)<=now)return;
+    if(event.origin==='vtop'&&examReminderAt(event)!==undefined&&examReminderAt(event)!+day<=now)return;
+    return {title:'New '+label,body:'New academic work was found in your latest sync. Open CATlas for details.',url,tag};
+  }
+  const title=notification.notificationType==='deadline_moved'?'Deadline updated':notification.notificationType==='seating_allotted'?'Exam seating updated':notification.notificationType==='event_cancelled'?'Assessment cancelled':'Academic schedule updated';
+  return {title,body:'Details changed in your latest university sync. Open CATlas to review.',url,tag};
+}
 
 export async function scheduleExamPush(store:SharedStorage,owner:string,now=Date.now()) {
   if (!pushKeys() || process.env.VERCEL !== '1' || !await store.hasExamPush(owner)) return;
   const repo=await store.getRepository(owner);
+  const devices=await store.examPushSubscriptions(owner);
+  const academic=devices.filter(device=>typeof device.academicSince==='number');
   for (const event of repo.getAllEvents(owner)) {
     const dueAt=examReminderAt(event);
-    if (dueAt===undefined || dueAt < now || dueAt > now+2*day) continue;
-    const message:Reminder={owner,eventId:event.id,dueAt};
-    await send(topic,message,{delaySeconds:Math.ceil((dueAt-now)/1000),retentionSeconds:3*86400,
-      idempotencyKey:sessionKey(JSON.stringify(message))});
+    const reminders:Reminder[]=[];
+    if(dueAt!==undefined)reminders.push({owner,eventId:event.id,dueAt});
+    if(academic.length && repo.academicPushEligible(owner,event.id))for(const reminder of academicReminderTimes(event))reminders.push({owner,eventId:event.id,dueAt:reminder.dueAt,leadMinutes:reminder.leadMinutes});
+    for(const message of reminders){
+      if(message.dueAt<now||message.dueAt>now+2*day)continue;
+      await send(topic,message,{delaySeconds:Math.ceil((message.dueAt-now)/1000),retentionSeconds:3*86400,idempotencyKey:sessionKey(JSON.stringify(message))});
+    }
+  }
+  if(academic.length){
+    const earliest=Math.min(...academic.map(device=>device.academicSince!));
+    const alerts=repo.getAllNotifications(owner).filter(n=>Date.parse(n.createdAt)>=earliest&&alertPayload(repo,owner,n,now)).slice(0,40);
+    for(const notification of alerts){const message:Alert={owner,notificationId:notification.id};await send(topic,message,{retentionSeconds:86400,idempotencyKey:sessionKey(JSON.stringify(message))});}
   }
 }
 
@@ -76,7 +120,7 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     const device=(await store.examPushSubscriptions(owner)).find(item=>item.id===id);
     if (!device) return;
     try {
-      await sendExamPush(device.subscription,{title:'CATlas test',body:'Exam push notifications work on this device.',
+      await sendExamPush(device.subscription,{title:'CATlas test',body:'CATlas push notifications work on this device.',
         tag:'catalyst-test',url:'/settings'});
     } catch(error) {
       const status=(error as {statusCode?:number}).statusCode;
@@ -93,19 +137,45 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     if (owners.length===50) await queueExamPushSweep(owners[49]);
     return;
   }
-  const {owner,eventId,dueAt}=message;
+  if ('notificationId' in message) {
+    const {owner,notificationId}=message;
+    if(typeof owner!=='string'||typeof notificationId!=='string')return;
+    const repo=await store.getRepository(owner);
+    const notification=repo.getAllNotifications(owner).find(item=>item.id===notificationId);
+    const payload=notification&&alertPayload(repo,owner,notification,now);
+    if(!notification||!payload)return;
+    await deliverToDevices(store,owner,payload,now+2*day,device=>typeof device.academicSince==='number'&&device.academicSince<=Date.parse(notification.createdAt));
+    return;
+  }
+  const {owner,eventId,dueAt,leadMinutes}=message;
   if (typeof owner!=='string' || typeof eventId!=='string' || !Number.isFinite(dueAt) || now>dueAt+2*60*60*1000) return;
   if (now < dueAt - 60_000) throw new Error('EXAM_PUSH_NOT_DUE_YET');
   const repo=await store.getRepository(owner);
   const event=repo.getAllEvents(owner).find(item=>item.id===eventId);
-  if (!event || examReminderAt(event)!==dueAt) return;
+  if(!event)return;
+  if(leadMinutes!==undefined){
+    const reminder=academicReminderTimes(event).find(item=>item.dueAt===dueAt&&item.leadMinutes===leadMinutes);
+    if(!reminder||now>=reminder.target||!repo.academicPushEligible(owner,eventId))return;
+    const title=event.origin==='lms'?'Assignment reminder':event.origin==='vitol'?'Quiz closing soon':'Exam reminder';
+    const url=event.origin==='lms'?'/assignments':event.origin==='vitol'?'/quizzes':'/calendar';
+    await deliverToDevices(store,owner,{title,body:'Based on your last verified sync. Open CATlas for the published time.',url,tag:sessionKey(JSON.stringify({eventId,dueAt,leadMinutes}))},dueAt+2*day,device=>typeof device.academicSince==='number');
+    return;
+  }
+  if(examReminderAt(event)!==dueAt)return;
   const tag=sessionKey(JSON.stringify({eventId,dueAt}));
+  await deliverToDevices(store,owner,{title:'Exam reminder',body:'A VTOP exam is coming up. Open CATlas for details.',tag,url:'/calendar'},dueAt+2*day,()=>true);
+}
+
+async function deliverToDevices(store:SharedStorage,owner:string,payload:{title:string;body:string;tag:string;url:string},expiresAt:number,eligible:(device:Awaited<ReturnType<SharedStorage['examPushSubscriptions']>>[number])=>boolean){
   let failed=false;
-  for (const {id,subscription} of await store.examPushSubscriptions(owner)) {
+  for(const device of await store.examPushSubscriptions(owner)){
+    if(!eligible(device))continue;
+    const {id,subscription}=device;
+    const tag=payload.tag;
     const key=sessionKey(owner+':'+id+':'+tag);
-    if (!await store.claimExamPush(key,dueAt+2*day)) continue;
+    if (!await store.claimExamPush(key,expiresAt)) continue;
     try {
-      await sendExamPush(subscription,{title:'Exam reminder',body:'A VTOP exam is coming up. Open CATlas for details.',tag,url:'/calendar'});
+      await sendExamPush(subscription,payload);
     } catch(error) {
       const status=(error as {statusCode?:number}).statusCode;
       if (status===404 || status===410) await store.deleteExamPush(owner,id);

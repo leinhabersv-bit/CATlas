@@ -106,3 +106,7 @@ Copy `.env.example` to `.env` when configuring PostgreSQL or Web Push. Local dev
 
 - **Vercel** (`vercel.json`): Serves static assets from `public/dist` and routes `/api/*` to `api/backend.ts`, with queue consumers on `api/sync-worker.ts` (`catalyst-sync`) and `api/exam-push-worker.ts` (`catalyst-exam-push`), plus daily cron at `0 0 * * *` (`Asia/Kolkata`).
 - **Cloudflare Pages** (`infra/cloudflare-pages/_worker.js`): Reverse proxy that enforces HTTPS, blocks cross-origin `/api/*` requests, strips forwarded headers, and proxies traffic to Vercel deployment.
+
+### Academic push notifications
+
+Existing exam-only subscriptions retain their original scope. Opt in to all academic notifications in Settings on each device. Reminders use previously verified, persistently saved records and do not require an active university session. New and changed assessments and reconnect notices are queued after successful sync commits; a daily sweep retries recent alerts and schedules upcoming reminders. Expired or revoked assessments are suppressed using the latest saved visibility snapshot. The lock screen receives generic text rather than student or course details. Background discovery remains once daily if enabled and a valid portal session exists; there is no guarantee of real-time retrieval. Exam alerts: 24h and 1h; assignment: 24h and 2h; quiz closing: 1h and 30min, for known published times. Enable early enough for scheduled reminders. Explicit logout/disable removes the device subscription; university expiry does not.

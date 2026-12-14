@@ -16,7 +16,7 @@ import {EventNormalizer} from '../src/adapters/normalizer.js';
 import vercelBackend from '../api/backend.js';
 import * as queue from '@vercel/queue';
 import * as webPush from 'web-push';
-import {examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
+import {academicReminderTimes,examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
 
 vi.mock('@vercel/queue',{spy:true});
 vi.mock('web-push',{spy:true});
@@ -297,6 +297,37 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await storage.mutateRepository(owner,repo=>repo.saveEvent({...exam,status:'cancelled'}));
     await runExamPush(storage,message,dueAt);
     expect(deliver).toHaveBeenCalledOnce();
+  });
+
+  it('delivers opted-in academic reminders from persisted verified data without a portal session, suppresses revoked work, and deduplicates reconnect alerts',async()=>{
+    vi.stubEnv('CATALYST_PUSH_PUBLIC_KEY','fixture-public-key');
+    vi.stubEnv('CATALYST_PUSH_PRIVATE_KEY','fixture-private-key');
+    vi.stubEnv('VERCEL','1');
+    const enqueue=vi.spyOn(queue,'send').mockResolvedValue({messageId:'fixture'});
+    const deliver=vi.spyOn(webPush,'sendNotification').mockResolvedValue({statusCode:201,headers:{},body:''});
+    const owner='ACADEMIC_PUSH_OWNER';
+    const now=Date.now();
+    const event={...EventNormalizer.normalizeAssignment({sourceEventId:'da-1',courseCode:'TEST1001',deadline:new Date(now+3*3600000).toISOString()},owner),personalCalendarVerified:true};
+    const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/academic',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}};
+    await storage.saveExamPush(owner,subscription,now-1000);
+    await storage.mutateRepository(owner,repo=>{repo.saveEvent(event);repo.setAcademicPushVisibility(owner,[event]);repo.setPortalReconnect(owner,'vtop',true);repo.setPortalReconnect(owner,'vtop',true);});
+    const persisted=await secondInstance.getRepository(owner);
+    expect(persisted.getAllNotifications(owner)).toHaveLength(1);
+    expect(persisted.academicPushEligible(owner,event.id)).toBe(true);
+    await scheduleExamPush(storage,owner,now);
+    const reminder=academicReminderTimes(event).find(item=>item.leadMinutes===120)!;
+    const message={owner,eventId:event.id,dueAt:reminder.dueAt,leadMinutes:120};
+    expect(enqueue).toHaveBeenCalledWith('catalyst-exam-push',message,expect.any(Object));
+    await runExamPush(secondInstance,message,reminder.dueAt);
+    await runExamPush(secondInstance,message,reminder.dueAt);
+    expect(deliver).toHaveBeenCalledOnce();
+    const notice=persisted.getAllNotifications(owner)[0]!;
+    await runExamPush(storage,{owner,notificationId:notice.id},now+1000);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    await storage.mutateRepository(owner,repo=>{repo.setAcademicPushVisibility(owner,[]);repo.setPortalReconnect(owner,'vtop',false);});
+    await runExamPush(storage,{...message,dueAt:reminder.dueAt},reminder.dueAt);
+    await runExamPush(storage,{owner,notificationId:notice.id},now+2000);
+    expect(deliver).toHaveBeenCalledTimes(2);
   });
 
   it('returns source-specific outcomes and still queues Sync All after VTOP disconnect',async()=>{

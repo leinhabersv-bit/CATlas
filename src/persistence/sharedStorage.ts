@@ -285,12 +285,12 @@ export class SharedStorage {
     return this.transaction(client => this.mutateStudent(client, owner, edit));
   }
 
-  async saveExamPush(owner:string, subscription:PushSubscription) {
+  async saveExamPush(owner:string, subscription:PushSubscription, academicSince?:number) {
     await this.ready();
     const id = sessionKey(subscription.endpoint);
     await this.pool.query(`INSERT INTO catalyst_exam_push (id,owner,payload) VALUES ($1,$2,$3)
       ON CONFLICT (id) DO UPDATE SET owner=EXCLUDED.owner,payload=EXCLUDED.payload`,
-      [id,owner,this.seal(subscription,'exam-push:'+id)]);
+      [id,owner,this.seal({...subscription,...(academicSince ? {academicSince} : {})},'exam-push:'+id)]);
   }
 
   async deleteExamPush(owner:string,id:string) {
@@ -307,7 +307,10 @@ export class SharedStorage {
   async examPushSubscriptions(owner:string) {
     await this.ready();
     const {rows}=await this.pool.query<{id:string;payload:string}>('SELECT id,payload FROM catalyst_exam_push WHERE owner=$1',[owner]);
-    return rows.map(({id,payload})=>({id,subscription:this.open<PushSubscription>(payload,'exam-push:'+id)}));
+    return rows.map(({id,payload})=>{
+      const {academicSince,...subscription}=this.open<PushSubscription & {academicSince?:number}>(payload,'exam-push:'+id);
+      return {id,subscription,academicSince};
+    });
   }
 
   async examPushOwners(after:string) {

@@ -16,7 +16,9 @@ import {EventNormalizer} from '../src/adapters/normalizer.js';
 import vercelBackend from '../api/backend.js';
 import * as queue from '@vercel/queue';
 import * as webPush from 'web-push';
-import {academicReminderTimes,examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
+import {academicReminderTimes,reminderCandidates,examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
+
+import {defaultPushPreferences,quietUntil,validPushPreferences} from '../src/domain/pushPreferences.js';
 
 vi.mock('@vercel/queue',{spy:true});
 vi.mock('web-push',{spy:true});
@@ -330,6 +332,26 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await runExamPush(storage,{...message,dueAt:reminder.dueAt},reminder.dueAt);
     await runExamPush(storage,{owner,notificationId:notice.id},now+2000);
     expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it('catches up a short-notice quiz without scheduling two overdue reminders, and handles overnight quiet hours in IST',()=>{
+    const now=Date.parse('2026-12-14T23:15:00+05:30');
+    const quiz=EventNormalizer.normalizeQuiz({sourceEventId:'short',courseCode:'TEST1001',dueDate:new Date(now+10*60000).toISOString()},'OWNER');
+    expect(reminderCandidates(quiz,now).map(item=>item.leadMinutes)).toEqual([30]);
+    expect(reminderCandidates({...quiz,status:'completed'},now)).toEqual([]);
+    const preferences={...defaultPushPreferences,quietEnabled:true};
+    expect(quietUntil(preferences,now)).toBe(Date.parse('2026-12-15T07:00:00+05:30'));
+    expect(quietUntil(preferences,Date.parse('2026-12-15T10:00:00+05:30'))).toBeUndefined();
+    expect(validPushPreferences({...preferences,quietEnd:23})).toBe(false);
+  });
+  it('stores device preferences independently and rejects another owner',async()=>{
+    const sub={endpoint:'https://fcm.googleapis.com/fcm/send/prefs',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}};
+    await storage.saveExamPush('OWNER',sub,Date.now());
+    const id=sessionKey(sub.endpoint);
+    const prefs={...defaultPushPreferences,quizzes:false};
+    expect(await storage.updatePushPreferences('OTHER',id,prefs)).toBe(false);
+    expect(await storage.updatePushPreferences('OWNER',id,prefs)).toBe(true);
+    expect((await secondInstance.examPushSubscriptions('OWNER'))[0]?.preferences.quizzes).toBe(false);
   });
 
   it('returns source-specific outcomes and still queues Sync All after VTOP disconnect',async()=>{

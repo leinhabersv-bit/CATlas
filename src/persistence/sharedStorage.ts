@@ -6,6 +6,7 @@ import {AcademicEventRepository} from './repository.js';
 import type {PersistedRepositoryState} from './repository.js';
 import {ClassroomStorage} from './classroomStorage.js';
 import type {PushSubscription} from 'web-push';
+import {readPushPreferences,type AcademicPushPreferences} from '../domain/pushPreferences.js';
 
 export type SyncSource = 'all' | 'vtop' | 'lms' | 'vitol';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'auth_required';
@@ -285,12 +286,12 @@ export class SharedStorage {
     return this.transaction(client => this.mutateStudent(client, owner, edit));
   }
 
-  async saveExamPush(owner:string, subscription:PushSubscription, academicSince?:number) {
+  async saveExamPush(owner:string, subscription:PushSubscription, academicSince?:number, preferences?:AcademicPushPreferences) {
     await this.ready();
     const id = sessionKey(subscription.endpoint);
     await this.pool.query(`INSERT INTO catalyst_exam_push (id,owner,payload) VALUES ($1,$2,$3)
       ON CONFLICT (id) DO UPDATE SET owner=EXCLUDED.owner,payload=EXCLUDED.payload`,
-      [id,owner,this.seal({...subscription,...(academicSince ? {academicSince} : {})},'exam-push:'+id)]);
+      [id,owner,this.seal({...subscription,...(academicSince ? {academicSince,preferences:readPushPreferences(preferences)} : {})},'exam-push:'+id)]);
   }
 
   async deleteExamPush(owner:string,id:string) {
@@ -308,8 +309,20 @@ export class SharedStorage {
     await this.ready();
     const {rows}=await this.pool.query<{id:string;payload:string}>('SELECT id,payload FROM catalyst_exam_push WHERE owner=$1',[owner]);
     return rows.map(({id,payload})=>{
-      const {academicSince,...subscription}=this.open<PushSubscription & {academicSince?:number}>(payload,'exam-push:'+id);
-      return {id,subscription,academicSince};
+      const {academicSince,preferences,...subscription}=this.open<PushSubscription & {academicSince?:number;preferences?:AcademicPushPreferences}>(payload,'exam-push:'+id);
+      return {id,subscription,academicSince,preferences:readPushPreferences(preferences)};
+    });
+  }
+
+  async updatePushPreferences(owner:string,id:string,preferences:AcademicPushPreferences) {
+    await this.ready();
+    return this.transaction(async client=>{
+      const {rows}=await client.query<{payload:string}>('SELECT payload FROM catalyst_exam_push WHERE owner=$1 AND id=$2 FOR UPDATE',[owner,id]);
+      if(!rows[0])return false;
+      const stored=this.open<PushSubscription & {academicSince?:number}>(rows[0].payload,'exam-push:'+id);
+      if(!stored.academicSince)return false;
+      await client.query('UPDATE catalyst_exam_push SET payload=$3 WHERE owner=$1 AND id=$2',[owner,id,this.seal({...stored,preferences:readPushPreferences(preferences)},'exam-push:'+id)]);
+      return true;
     });
   }
 

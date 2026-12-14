@@ -22,6 +22,7 @@ import type { VtopSessionState } from './connectors/vtop/vtopAuth.js';
 import type { CanonicalEvent } from './domain/types.js';
 import { send } from '@vercel/queue';
 import { pushKeys, queueExamPushSweep, queueExamPushTest, scheduleExamPush, validExamSubscription, validPushEndpoint } from './engine/examPush.js';
+import {validPushPreferences} from './domain/pushPreferences.js';
 import type {ConnectorErrorCode} from './connectors/types.js';
 import {failedSource, sourceResult, summarizeSources} from './connectors/syncResult.js';
 import type {AcademicSource, SourceSyncResults} from './connectors/syncResult.js';
@@ -1117,7 +1118,7 @@ app.post('/api/exam-push',handleAsync(async(req,res)=>{
   const owner=session.user.studentId;
   const existing=(await store.examPushSubscriptions(owner)).find(device=>device.id===sessionKey(req.body.endpoint));
   const academicSince=(req.body as {academic?:unknown}).academic===true ? existing?.academicSince??Date.now() : existing?.academicSince;
-  await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}},academicSince);
+  await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}},academicSince,existing?.preferences);
   if(academicSince)await store.mutateRepository(owner,data=>data.setAcademicPushVisibility(owner,visibleEvents(session,data)));
   await scheduleExamPush(store,owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));
   res.status(201).json({enabled:true,academic:!!academicSince});
@@ -1128,7 +1129,7 @@ app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
   if (!session) return;
   const store=sharedStorage();
   if (!store || !pushKeys()) return res.status(503).json({error:'PUSH_UNAVAILABLE'});
-  if (!validPushEndpoint(req.body?.endpoint) || !['status','disable','test'].includes(req.body?.action)) {
+  if (!validPushEndpoint(req.body?.endpoint) || !['status','disable','test','preferences'].includes(req.body?.action)) {
     return res.status(400).json({error:'INVALID_DEVICE'});
   }
   const owner=session.user.studentId;
@@ -1139,7 +1140,13 @@ app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
   }
   if(req.body.action==='status'){
     const device=(await store.examPushSubscriptions(owner)).find(item=>item.id===id);
-    return res.json({enabled:!!device,academic:!!device?.academicSince});
+    return res.json({enabled:!!device,academic:!!device?.academicSince,preferences:device?.preferences});
+  }
+  if(req.body.action==='preferences'){
+    if(!validPushPreferences(req.body.preferences))return res.status(400).json({error:'INVALID_PREFERENCES'});
+    if(!await store.updatePushPreferences(owner,id,req.body.preferences))return res.status(410).json({error:'DEVICE_NOT_REGISTERED'});
+    await scheduleExamPush(store,owner).catch(()=>{});
+    return res.json({enabled:true,academic:true,preferences:req.body.preferences});
   }
   if (!await store.hasExamPush(owner,id)) return res.status(410).json({error:'DEVICE_NOT_REGISTERED'});
   const minute=Math.floor(Date.now()/60000);

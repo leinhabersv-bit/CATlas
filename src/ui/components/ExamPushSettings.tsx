@@ -1,5 +1,6 @@
 import React, {useEffect,useState} from 'react';
 import {Button} from './Button.js';
+import {defaultPushPreferences,readPushPreferences,type AcademicPushPreferences} from '../../domain/pushPreferences.js';
 
 export async function currentExamSubscription() {
   const registration=await navigator.serviceWorker?.getRegistration();
@@ -21,6 +22,7 @@ export function ExamPushSettings() {
   const [loading,setLoading]=useState(supported);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
+  const [preferences,setPreferences]=useState<AcademicPushPreferences>({...defaultPushPreferences});
 
   useEffect(()=>{
     if (!supported) return;
@@ -38,7 +40,7 @@ export function ExamPushSettings() {
         if (!active) return;
         setRegistration(worker);setExistingSubscription(existing??undefined);
         setKey(Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),char=>char.charCodeAt(0)));
-        setEnabled(!!activeOnDevice);setAcademic(device?.academic===true);
+        setEnabled(!!activeOnDevice);setAcademic(device?.academic===true);setPreferences(readPushPreferences(device?.preferences));
       } catch {
         if (active) setMessage('Notifications are temporarily unavailable. Reload CATlas to try again.');
       } finally {
@@ -66,6 +68,16 @@ export function ExamPushSettings() {
     } finally {setBusy(false);}
   };
 
+  const savePreferences=async()=>{
+    if(!existingSubscription)return;
+    if(preferences.quietStart===preferences.quietEnd){setMessage('Choose different quiet-hour start and end times.');return;}
+    setBusy(true);setMessage('');
+    try{
+      const response=await fetch('/api/exam-push/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:existingSubscription.endpoint,action:'preferences',preferences})});
+      if(!response.ok)throw new Error();
+      setMessage('Notification preferences saved for this device.');
+    }catch{setMessage('Could not save preferences. Try again.');}finally{setBusy(false);}
+  };
   const update=async(action:'disable'|'test')=>{
     setBusy(true);
     setMessage('');
@@ -106,6 +118,14 @@ export function ExamPushSettings() {
         <Button variant="ghost" disabled={busy} onClick={()=>void update('disable')}>Turn off on this device</Button>
       </> : <Button disabled={busy || loading || !key} onClick={()=>void enable()}>Enable academic notifications</Button>}
     </div> : <p>On iPhone or iPad, add CATlas to your Home Screen and open it there to enable reminders. Use a browser with Web Push support on other devices.</p>}
+    {enabled&&academic&&<fieldset disabled={busy} className="space-y-3 mt-4">
+      <legend className="font-semibold">Notification preferences</legend>
+      {([['exams','Exam alerts'],['assignments','LMS assignments'],['quizzes','VITOL quizzes'],['changes','Schedule and deadline changes'],['reconnect','Reconnection alerts']] as const).map(([key,label])=><label key={key} className="flex items-center gap-3"><input type="checkbox" checked={preferences[key]} onChange={event=>setPreferences(prev=>({...prev,[key]:event.target.checked}))}/><span>{label}</span></label>)}
+      <label className="flex items-center gap-3"><input type="checkbox" checked={preferences.quietEnabled} onChange={event=>setPreferences(prev=>({...prev,quietEnabled:event.target.checked}))}/>Quiet hours for new and changed work</label>
+      {preferences.quietEnabled&&<div className="flex flex-wrap gap-3">{(['quietStart','quietEnd'] as const).map(key=><label key={key}>{key==='quietStart'?'From':'Until'} <select className="ml-2" value={preferences[key]} onChange={event=>setPreferences(prev=>({...prev,[key]:Number(event.target.value)}))}>{Array.from({length:24},(_,hour)=><option key={hour} value={hour}>{String(hour).padStart(2,'0')}:00</option>)}</select></label>)}</div>}
+      <p className="workspace-note">Quiet hours use IST. Updates and reconnection alerts wait until quiet hours end; time-sensitive exam, assignment and quiz reminders still arrive.</p>
+      <Button variant="outline" disabled={busy} onClick={()=>void savePreferences()}>Save preferences</Button>
+    </fieldset>}
     {message && <p role="status">{message}</p>}
   </section>;
 }

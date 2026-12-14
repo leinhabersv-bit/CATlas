@@ -864,10 +864,10 @@ describe('React authentication state',()=>{
     };
     const view = render(<PortalWork source="lms" />);
     expect(screen.queryByText(/Some course or calendar details/)).toBeNull();
-    expect(screen.getByText(/Sync incomplete/)).toBeDefined();
+    expect(screen.getByText(/Some course details are pending verification/)).toBeDefined();
     view.rerender(<PortalWork source="vitol" />);
     expect(screen.queryByText(/VTOP account discovery is required/)).toBeNull();
-    expect(screen.getByText(/Sync incomplete/)).toBeDefined();
+    expect(screen.getByText(/Some course details are pending verification/)).toBeDefined();
   });
 
   it('shows concise sync toast on async syncJob completion with verified_empty and partial results', async () => {

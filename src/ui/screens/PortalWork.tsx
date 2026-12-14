@@ -23,8 +23,8 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)
     .sort((a,b)=>{
-      const aDate=a.dueAt || a.startsOn;
-      const bDate=b.dueAt || b.startsOn;
+      const aDate=a.dueAt || a.startsOn || a.calendarDate;
+      const bDate=b.dueAt || b.startsOn || b.calendarDate;
       if (!aDate && !bDate) return 0;
       if (!aDate) return 1;
       if (!bDate) return -1;

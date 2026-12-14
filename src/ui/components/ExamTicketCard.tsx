@@ -39,13 +39,13 @@ const stubDayFormat = new Intl.DateTimeFormat('en-IN', { day: '2-digit', timeZon
 const stubMonFormat = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone:'Asia/Kolkata' });
 const stubWkFormat = new Intl.DateTimeFormat('en-IN', { weekday: 'long', timeZone:'Asia/Kolkata' });
 
-export function dateParts(e: { startsOn?: string; dueAt?: string }): {
+export function dateParts(e: { startsOn?: string; dueAt?: string; calendarDate?: string }): {
   raw: string;
   day: string;
   mon: string;
   wk: string;
 } {
-  const src = e.startsOn || e.dueAt;
+  const src = e.startsOn || e.dueAt || e.calendarDate;
   const d = parseValidDate(src);
   if (!d) {
     return { raw: src || 'Date TBD', day: '', mon: '', wk: '' };
@@ -79,7 +79,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
   const p = dateParts(event);
   const origin = event.origin || 'vtop';
   const isPortalWork = origin === 'lms' || origin === 'vitol';
-  const timeLabel = isPortalWork ? (event.startsAt ? 'Opens' : 'Due') : 'Time';
+  const timeLabel = isPortalWork ? (event.calendarDate && !event.dueAt && !event.startsAt ? 'Calendar time' : event.startsAt ? 'Opens' : 'Due') : 'Time';
   const isCancelled = event.status === 'cancelled';
   const isRescheduled = event.status === 'moved';
   const isMissing = event.status === 'unconfirmed_missing';
@@ -112,7 +112,7 @@ export const ExamTicketCard: React.FC<ExamTicketCardProps> = ({
   }
 
   if (isPortalWork && event.semesterVerification === 'unverified' && !isCancelled) {
-    statusText = 'Semester not verified';
+    statusText = event.personalCalendarVerified ? 'Personal calendar · faculty/semester unverified' : 'Semester not verified';
     statusClass = 'status-missing';
   }
 

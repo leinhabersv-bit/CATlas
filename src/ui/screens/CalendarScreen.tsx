@@ -161,12 +161,12 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   const officialEvents: CalendarItem[] = events.filter(event => isVisibleOfficialExam(event)).flatMap(event => {
     const instant = event.dueAt && new Date(event.dueAt);
     const validInstant = instant && Number.isFinite(instant.getTime()) ? instant : undefined;
-    const date = event.startsOn || (validInstant && istDate.format(validInstant));
+    const date = event.startsOn || (validInstant && istDate.format(validInstant)) || event.calendarDate;
     if (!date) return [];
     return [{
       id:event.id, title:event.title, origin:event.origin, date,
       time:event.startsAt || (validInstant && clockLabel.format(validInstant)),
-      label:event.origin.toUpperCase() + (event.courseCode ? ' · ' + event.courseCode : ''),
+      label:event.origin.toUpperCase() + (event.courseCode ? ' · ' + event.courseCode : '') + (event.calendarDate && !event.dueAt && !event.startsAt ? ' · Time not published' : ''),
       link:event.origin === 'lms' || event.origin === 'vitol' ? event.submissionUrl : undefined,
       past:['past','completed'].includes(getExamTiming(event) || ''),
     }];

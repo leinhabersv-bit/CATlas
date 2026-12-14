@@ -149,6 +149,26 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     expect(repository.getAllEvents('STUDENT_B')).toHaveLength(0);
     const repeat=await (await sync()).json();expect(repeat.outcomes.lms.itemsAdded).toBe(0);expect(auth).toHaveBeenCalledTimes(1);expect(published).toHaveBeenCalledTimes(1);
   });
+  it('returns a genuine personal VITOL quiz even with a known semester and missing faculty metadata',async()=>{
+    const session=loginSession('personal-quiz','QUIZ_OWNER');
+    const vtop=new VtopConnector(),lms=new LmsConnector(),vitol=new VitolConnector();
+    Object.assign(session,{connectors:{vtop,lms,vitol}});
+    vitol.setSession({source:'vitol',cookies:'MoodleSession=synthetic',authorizedId:'42',csrfToken:'synthetic',createdAt:new Date().toISOString()});
+    const semester='CH202600001';
+    vi.spyOn(vtop,'getVerifiedTimetable').mockReturnValue({semesterId:semester,registrations:[{courseCode:'TEST1001',classId:'CH01',faculty:'Synthetic Faculty'}]});
+    const status=vtop.getStatusReport();
+    vi.spyOn(vtop,'getStatusReport').mockReturnValue({...status,semesterId:semester});
+    vi.spyOn(MoodleClient.prototype,'calendar').mockResolvedValue([{id:77,name:'Personal quiz',component:'mod_quiz',eventtype:'close',timestart:2000000000,course:{id:7,shortname:'TEST1001'},action:{url:'/mod/quiz/view.php?id=77'}}]);
+    vi.spyOn(MoodleClient.prototype,'enrolledCourses').mockResolvedValue([{id:7,fullname:'TEST1001',shortname:'TEST1001'}]);
+    vi.spyOn(MoodleClient.prototype,'courseTeachers').mockResolvedValue(undefined);
+    vi.spyOn(MoodleClient.prototype,'activity').mockResolvedValue({courseId:7,courseName:'TEST1001',title:'Personal quiz'});
+    vi.spyOn(MoodleClient.prototype,'activityTeacher').mockResolvedValue(undefined);
+    const response=await request('/api/v1/sync','personal-quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"source":"vitol"}'});
+    expect(response.status).toBe(200);
+    const data=await (await request('/api/v1/quizzes','personal-quiz')).json();
+    expect(data.events).toHaveLength(1);
+    expect(data.events[0]).toMatchObject({title:'Personal quiz',semesterVerification:'unverified',personalCalendarVerified:true});
+  });
   it('syncs existing Moodle sessions when VTOP is unavailable and reports a later outage separately',async()=>{
     const session=loginSession('isolated-portals','ISOLATED_A');
     const vtop=new VtopConnector(),lms=new LmsConnector(),vitol=new VitolConnector();

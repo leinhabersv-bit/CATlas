@@ -345,7 +345,9 @@ describe('Moodle attended protocol with fictional data',()=>{
     const res=await vitol.sync({studentId:'SYNTHETIC'});
     expect(res.success).toBe(true);
     expect(res.isPartial).toBe(true);
-    expect(res.normalizedEvents).toHaveLength(0);
+    expect(res.normalizedEvents).toHaveLength(1);
+    expect(res.normalizedEvents[0]).toMatchObject({calendarDate:'2026-12-18',personalCalendarVerified:true});
+    expect(res.normalizedEvents[0]?.dueAt).toBeUndefined();
   });
 
   it('parses quizinfo available until as deadline and preserves PM with seconds',()=>{

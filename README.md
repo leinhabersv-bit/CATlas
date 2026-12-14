@@ -6,7 +6,7 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 
 - **VTOP Exams & Seating**: Syncs CAT/FAT exam schedules, slots, venues, seat locations, and seat numbers, with timetable verification enforced before official imports.
 - **VTOP Academic Calendar**: Supports eight upstream semester tracks (`ALL`, `ALL02`, `ALL03`, `ALL05`, `ALL06`, `ALL08`, `ALL11`, `WEI`). The current interface defaults to General Semester and exposes General tracks, with Month, Week, and Agenda views.
-- **LMS & VITOL Assessments**: Reads the signed-in student's personal Moodle calendar and verifies course/faculty against the VTOP timetable. Shared courses require module-level faculty evidence; explicitly denied or conflicting activities are withheld. Unmatched records are excluded when the current semester is known. Without a verified timetable, personal-calendar records may be displayed as unverified.
+- **LMS & VITOL Assessments**: Reads the signed-in student's personal Moodle calendar and verifies course/faculty against the VTOP timetable. Shared courses use module-level faculty evidence where published; explicit denials and known conflicting instructors are withheld. Authenticated personal-calendar quizzes and sufficiently evidenced assignments remain visible with an unverified faculty/semester label rather than disappearing when VTOP mapping is incomplete.
 - **Collaborative Classrooms & Personal Planner**: Moderated class rooms for shared deadlines alongside personal reminders and events.
 - **PWA Offline Shell & Push Notifications**: Vite-generated service worker (`sw.js`) caches app shell for offline schedule access and supports opt-in Web Push exam reminders approximately 24 hours before the exam. Schedule and seating changes are tracked in the in-app inbox.
 
@@ -60,7 +60,7 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 - The app session and university portal sessions have separate lifetimes. An expired upstream session may require attended CAPTCHA or reconnection; CATlas does not bypass university access controls.
 - Source synchronization is on demand, with optional daily background synchronization when enabled and supported by the deployment. It is not real-time publication monitoring. Assessments absent from the personal Moodle calendar can be missed.
 - Temporary outages retain previously verified data. Explicit activity permission denials and shared-faculty conflicts suppress affected activities. An assessment missing from a time-bounded calendar is not proof of cancellation.
-- Exact deadlines are taken from published timestamps. If fallback calendar HTML supplies only a date and the assessment page has no exact time, the record is withheld and the sync is marked incomplete rather than assuming 23:59.
+- Exact deadlines are taken from published timestamps. If fallback calendar HTML supplies only a date and the assessment page has no exact time, a successfully read assessment retains its published calendar day without an invented time. The sync is marked incomplete.
 - Synthetic regressions do not prove live upstream behaviour. Validate with authorized student sessions, including shared LMS courses and restricted groups, before treating imports as authoritative.
 
 ## Getting Started

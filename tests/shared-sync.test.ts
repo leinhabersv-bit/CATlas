@@ -354,6 +354,20 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect((await secondInstance.examPushSubscriptions('OWNER'))[0]?.preferences.quizzes).toBe(false);
   });
 
+  it('throttles automatic checks across devices and rejects opt-out, invalid and foreign sessions',async()=>{
+    await storage.createSession('auto-session','AUTO_OWNER',{owner:'AUTO_OWNER'},future());
+    expect(await storage.reserveAutomaticJob('AUTO_OWNER','auto-session')).toBeUndefined();
+    await storage.setDaily('AUTO_OWNER',true);
+    expect(await storage.reserveAutomaticJob('AUTO_OWNER','unknown')).toBeUndefined();
+    expect(await storage.reserveAutomaticJob('OTHER','auto-session')).toBeUndefined();
+    const results=await Promise.all([storage.reserveAutomaticJob('AUTO_OWNER','auto-session'),secondInstance.reserveAutomaticJob('AUTO_OWNER','auto-session')]);
+    const job=results.find(Boolean)!;
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(job.automatic).toBe(true);
+    await storage.failUndispatchedJob(job.id);
+    expect(await secondInstance.reserveAutomaticJob('AUTO_OWNER','auto-session')).toBeUndefined();
+  });
+
   it('returns source-specific outcomes and still queues Sync All after VTOP disconnect',async()=>{
     await storage.putCaptcha('sync-all-attempt',{cookies:['fixture'],csrf:'csrf-fixture',createdAt:Date.now()},future());
     vi.spyOn(vtopAuth,'authenticateVtop').mockImplementation(async (id,_student,_pw,_captcha,take)=>{

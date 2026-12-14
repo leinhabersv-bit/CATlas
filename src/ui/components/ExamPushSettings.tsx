@@ -110,7 +110,7 @@ export function ExamPushSettings() {
 
   return <section className="workspace-panel" aria-labelledby="exam-push-heading">
     <h2 id="exam-push-heading" className="font-semibold">Academic notifications</h2>
-    <p className="workspace-note">Get exam and assignment reminders, quiz closing alerts, new or changed academic work, and reconnection alerts. Saved reminders work while CATlas is closed. Fresh updates depend on successful university sync; enable daily sync in Sources for background checks. Notifications hide course details on the lock screen.</p>
+    <p className="workspace-note">Get exam and assignment reminders, quiz closing alerts, new or changed academic work, and reconnection alerts. Saved reminders work while CATlas is closed. Fresh updates depend on successful university sync; enable automatic sync in Sources for daily background checks and 30-minute foreground checks. Notifications hide course details on the lock screen.</p>
     {supported ? <div className="flex flex-wrap gap-2">
       {enabled ? <>
         {!academic && <Button disabled={busy || loading || !key} onClick={()=>void enable()}>Enable all academic notifications</Button>}

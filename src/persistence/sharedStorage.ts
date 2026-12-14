@@ -16,8 +16,9 @@ export interface SyncJob {
   results?: SourceSyncResults | null;
   message: string | null; dispatched_at: Date | null;
   queueWaitMs?: number;
+  automatic?: boolean;
 }
-type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message' | 'results'>;
+type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message' | 'results' | 'automatic'>;
 
 export interface StoredSession<T> {state: T; revision: number;}
 const activeStates = "('queued','running')";
@@ -38,6 +39,9 @@ const schema = [
   'CREATE TABLE IF NOT EXISTS catalyst_schema_v2 (created_at timestamptz DEFAULT now())',
   'ALTER TABLE catalyst_jobs ADD COLUMN IF NOT EXISTS results jsonb',
   'CREATE TABLE IF NOT EXISTS catalyst_schema_v3 (created_at timestamptz DEFAULT now())',
+  'ALTER TABLE catalyst_jobs ADD COLUMN IF NOT EXISTS automatic boolean NOT NULL DEFAULT false',
+  'CREATE INDEX IF NOT EXISTS catalyst_jobs_owner_recent ON catalyst_jobs(owner,updated_at DESC)',
+  'CREATE TABLE IF NOT EXISTS catalyst_schema_v4 (created_at timestamptz DEFAULT now())',
 ];
 
 export const sessionKey = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -72,7 +76,7 @@ export class SharedStorage {
   }
 
   private async ensureSchema() {
-    const check = "SELECT to_regclass('catalyst_schema_v3') IS NOT NULL AS ready";
+    const check = "SELECT to_regclass('catalyst_schema_v4') IS NOT NULL AS ready";
     if ((await this.pool.query<{ready:boolean}>(check)).rows[0]?.ready) return;
     await this.transaction(async client => {
       // Only the first instance performs DDL. Later cold starts do a read.
@@ -206,7 +210,7 @@ export class SharedStorage {
       daily_enabled:boolean | null; job:SyncJobSummary | null;
     }>(`SELECT s.payload, s.revision, s.expires_at, u.snapshot, u.daily_enabled,
           CASE WHEN j.id IS NOT NULL THEN
-            jsonb_build_object('id',j.id,'source',j.source,'status',j.status,'message',j.message)
+            jsonb_build_object('id',j.id,'source',j.source,'status',j.status,'message',j.message,'automatic',(j.automatic OR j.daily_day IS NOT NULL))
           END AS job
         FROM catalyst_sessions s
         LEFT JOIN catalyst_students u ON u.owner=s.owner
@@ -229,8 +233,8 @@ export class SharedStorage {
     if(!owner.rows[0])return undefined;
     await this.recoverAbandonedJobs(owner.rows[0].owner);
     const {rows} = await this.pool.query<{
-      id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null; results:SourceSyncResults | null;
-    }>(`SELECT j.id, j.source, j.status, j.message, j.results
+      id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null; results:SourceSyncResults | null; automatic?:boolean;
+    }>(`SELECT j.id, j.source, j.status, j.message, j.results, (j.automatic OR j.daily_day IS NOT NULL) AS automatic
         FROM catalyst_sessions s
         LEFT JOIN catalyst_jobs j ON j.id=$2 AND j.owner=s.owner
         WHERE s.id=$1 AND s.expires_at>now()`, [sessionId, jobId]);
@@ -385,6 +389,21 @@ export class SharedStorage {
         'SELECT * FROM catalyst_jobs WHERE owner=$1 AND (status IN ' + activeStates + ' OR daily_day=$2) ORDER BY updated_at DESC LIMIT 1',
         [owner, dailyDay ?? null]);
       return existing.rows[0];
+    });
+  }
+
+  async reserveAutomaticJob(owner:string,sessionId:string) {
+    await this.ready();
+    await this.recoverAbandonedJobs(owner);
+    return this.transaction(async client=>{
+      const {rows}=await client.query<{daily_enabled:boolean}>('SELECT daily_enabled FROM catalyst_students WHERE owner=$1 FOR UPDATE',[owner]);
+      if(!rows[0]?.daily_enabled)return undefined;
+      const result=await client.query<SyncJob>(`INSERT INTO catalyst_jobs (id,owner,session_id,source,status,automatic)
+        SELECT $1,$2,$3,'all','queued',true
+        WHERE EXISTS (SELECT 1 FROM catalyst_sessions WHERE id=$3 AND owner=$2 AND expires_at>now())
+          AND NOT EXISTS (SELECT 1 FROM catalyst_jobs WHERE owner=$2 AND (status IN ('queued','running') OR updated_at>now()-interval '30 minutes'))
+        ON CONFLICT DO NOTHING RETURNING *`,[randomUUID(),owner,sessionId]);
+      return result.rows[0];
     });
   }
 

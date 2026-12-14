@@ -790,8 +790,9 @@ const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const dailyAllowed = () => process.env.CATALYST_ALLOW_DAILY_SYNC === 'true';
 const academicSources = ['vtop','lms','vitol'] as const;
 const requestedSources = (source:SyncSource): readonly AcademicSource[] => source === 'all' ? academicSources : [source];
-const publicJob = (job: Pick<SyncJob,'id'|'source'|'status'|'message'|'results'>) => ({
+const publicJob = (job: Pick<SyncJob,'id'|'source'|'status'|'message'|'results'|'automatic'> & {daily_day?:string|null}) => ({
   id:job.id,source:job.source,status:job.status,message:job.message,
+  ...((job.automatic||job.daily_day)?{automatic:true}:{}),
   results: job.status === 'queued' || job.status === 'running'
     ? Object.fromEntries(requestedSources(job.source).map(source => [source,{state:job.status}]))
     : job.results,
@@ -844,7 +845,13 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       };
       timeout();
       const current = connectors[key].getSession();
-      if (existingSessionsOnly && !current) {
+      const report=connectors[key].getStatusReport();
+      const vtopReport=connectors.vtop.getStatusReport();
+      const canRecover=key!=='vtop' && !!connectors.vtop.getSession() && vtopReport.status!=='auth_required' && !(vtopReport.retryAfterAt && vtopReport.retryAfterAt>Date.now()) && !(report.retryAfterAt && report.retryAfterAt>Date.now()) && (report.credentialsVerified||!!report.lastSuccessfulSyncAt) && (current||report.status==='auth_required');
+      if(existingSessionsOnly&&report.retryAfterAt&&report.retryAfterAt>Date.now()){
+        results[key]=failedSource('RATE_LIMITED',new Date().toISOString());failures[key]='RATE_LIMITED';continue;
+      }
+      if (existingSessionsOnly && !current && !canRecover) {
         results[key] = {state:'not_connected'};
         failures[key]='AUTH_EXPIRED';
         continue;
@@ -852,6 +859,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       const connectFromVtop = async (portal:'lms'|'vitol') => {
         dependency = 'vtop';
         const account = await connectors.vtop.fetchPortalAccount(portal, undefined, credentialCache);
+        if(existingSessionsOnly && portal==='vitol' && report.host && account.host!==report.host)throw new PortalCredentialError('AUTH_EXPIRED','VITOL account has changed. Confirm the published account in Sources.');
         if (!await stillAuthorized()) throw new PortalCredentialError('AUTH_EXPIRED','Application session expired.');
         dependency = undefined;
         await connectors[portal].authenticatePublished(account,timeout());
@@ -866,7 +874,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       let result = key === 'vtop'
         ? await connectors.vtop.sync({...options,deadlineAt:Math.min(deadlineAt,Date.now()+65_000)})
         : await connectors[key].sync(options);
-      if (!existingSessionsOnly && key !== 'vtop' && current && !result.success && result.errorClassification === 'AUTH_EXPIRED') {
+      if ((!existingSessionsOnly||canRecover) && key !== 'vtop' && current && !result.success && result.errorClassification === 'AUTH_EXPIRED') {
         await connectFromVtop(key);
         const renewedTimetable = key === 'vitol' ? connectors.vtop.getVerifiedTimetable() : timetable;
         result = await connectors[key].sync({...options,timetable:renewedTimetable});
@@ -927,7 +935,7 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     await store.finishJob(job,'auth_required','Sign in again to sync.');
     return;
   }
-  if (job.daily_day && (!dailyAllowed() || !await store.dailyEnabled(job.owner))) {
+  if ((job.daily_day||job.automatic) && (!dailyAllowed() || !await store.dailyEnabled(job.owner))) {
     await store.finishJob(job,'failed','Daily sync is turned off.');
     return;
   }
@@ -937,10 +945,10 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
   const syncStarted = performance.now();
   const result = await performSync(session,job.source,job.semester ?? undefined,
     ()=>store.isSessionCurrent(job.session_id,saved.revision),
-    (source,events,partial)=>accepted.push({source,events,partial}),!!job.daily_day);
+    (source,events,partial)=>accepted.push({source,events,partial}),!!(job.daily_day||job.automatic));
   if (process.env.VERCEL === '1') {
     console.info(JSON.stringify({
-      event:'sync_attempt', source:job.source, daily:!!job.daily_day, queueWaitMs:job.queueWaitMs,
+      event:'sync_attempt', source:job.source, daily:!!job.daily_day, automatic:!!job.automatic, queueWaitMs:job.queueWaitMs,
       durationMs:Math.round(performance.now()-syncStarted),
       failures:result?.failures ?? {}, sessionChanged:!result,
     }));
@@ -1023,6 +1031,24 @@ app.get(['/api/sources/sync/:id','/api/v1/sync/:id'], handleAsync(async (req,res
   if (store ? !status : !getSession(req)) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   if (!status?.job) return res.status(404).json({success:false,error:'NOT_FOUND'});
   return res.json({success:true,job:publicJob(status.job)});
+}));
+
+app.post('/api/sources/refresh-if-stale',handleAsync(async(req,res)=>{
+  const session=await requireSession(req,res);
+  if(!session)return;
+  const store=sharedStorage();
+  if(!store||!dailyAllowed())return res.status(200).json({scheduled:false});
+  const connectors=getConnectors(session);
+  const ready=academicSources.some(source=>{
+    const report=connectors[source].getStatusReport();
+    return !!connectors[source].getSession()&&report.status!=='auth_required'&&!(report.retryAfterAt&&report.retryAfterAt>Date.now());
+  });
+  if(!ready)return res.json({scheduled:false});
+  const job=await store.reserveAutomaticJob(session.user.studentId,sessionKey(session.token));
+  if(!job)return res.json({scheduled:false});
+  const result=await enqueue(job);
+  if(!result.queued){if(result.sendFailed)await store.failUndispatchedJob(job.id).catch(()=>{});return res.status(503).json({scheduled:false});}
+  return res.status(202).json({scheduled:true,job:publicJob(job)});
 }));
 
 app.get('/api/sources/daily-sync', handleAsync(async (req,res) => {

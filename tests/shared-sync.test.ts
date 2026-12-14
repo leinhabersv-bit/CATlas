@@ -356,6 +356,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
 
   it('throttles automatic checks across devices and rejects opt-out, invalid and foreign sessions',async()=>{
     await storage.createSession('auto-session','AUTO_OWNER',{owner:'AUTO_OWNER'},future());
+    await storage.setDaily('AUTO_OWNER',false); // Existing account defaults enable scheduled sync; test explicit opt-out.
     expect(await storage.reserveAutomaticJob('AUTO_OWNER','auto-session')).toBeUndefined();
     await storage.setDaily('AUTO_OWNER',true);
     expect(await storage.reserveAutomaticJob('AUTO_OWNER','unknown')).toBeUndefined();

@@ -218,8 +218,13 @@ function visibleEvents(session: AppSession, data = repository) {
       const source=connectors[event.origin];
       const report=source.getStatusReport();
       if (source.isAssessmentBlocked(event.sourceEventId)) return false;
-      // Personal-calendar-only records are not confirmed current-semester work.
-      if (event.semesterVerification === 'unverified' && !event.semesterId) return !semester && !report.semesterId && !connectors.vtop.getVerifiedTimetable();
+      // A personal portal record may be genuine even if the VTOP mapping is unknown.
+      // Never promote arbitrary old saved rows or a known previous-semester account.
+      if (event.semesterVerification === 'unverified' && !event.semesterId) {
+        if (semester && report.semesterId && report.semesterId!==semester) return false;
+        if (event.origin==='vitol' && semester && session.vitolSessionSemester && session.vitolSessionSemester!==semester) return false;
+        return event.personalCalendarVerified===true || (!semester && !report.semesterId && !connectors.vtop.getVerifiedTimetable());
+      }
       if (!semester && !report.lastSuccessfulSyncAt) return true;
       const verifiedSemester=semester || report.semesterId;
       if(!verifiedSemester || event.semesterId!==verifiedSemester) return false;

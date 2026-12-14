@@ -36,6 +36,7 @@ export function computeMaterialHash(fields: {
   endsAt?: string;
   reportingAt?: string;
   dueAt?: string;
+  calendarDate?: string;
   venue?: string;
   seatLocation?: string;
   seatNo?: string;
@@ -52,7 +53,7 @@ export function computeMaterialHash(fields: {
     (fields.seatNo || '').trim().toUpperCase(),
     (fields.status || '').trim().toLowerCase(),
   ].join('|');
-  return sha256(norm);
+  return sha256(fields.calendarDate ? norm+'|calendar-date:'+fields.calendarDate : norm);
 }
 
 /**

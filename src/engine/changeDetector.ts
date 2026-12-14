@@ -92,7 +92,7 @@ export class ChangeDetector {
     }
 
     if ((incoming.origin === 'lms' || incoming.origin === 'vitol') &&
-        incoming.semesterVerification === 'unverified' && existing.semesterId) {
+        incoming.semesterVerification === 'unverified' && incoming.personalCalendarVerified!==true && existing.semesterId) {
       // The same official activity can reappear while VTOP is unavailable.
       incoming = {...incoming, semesterId: existing.semesterId, semesterVerification: existing.semesterVerification,
         courseCode: existing.courseCode, courseTitle: existing.courseTitle, classId: existing.classId, faculty: existing.faculty};
@@ -104,9 +104,10 @@ export class ChangeDetector {
       incoming={...incoming,
         status:incoming.completionVerified===false && existing.status==='completed'?'completed':incoming.status,
         completionVerified:incoming.completionVerified===false?existing.completionVerified:incoming.completionVerified,
-        startsOn:incoming.startsOn??existing.startsOn,
-        startsAt:incoming.startsOn && incoming.startsOn!==existing.startsOn?incoming.startsAt:incoming.startsAt??existing.startsAt,
-        dueAt:incoming.dueAt??existing.dueAt,
+        startsOn:incoming.startsOn??(incoming.calendarDate ? undefined : existing.startsOn),
+        startsAt:incoming.calendarDate ? undefined : incoming.startsOn && incoming.startsOn!==existing.startsOn?incoming.startsAt:incoming.startsAt??existing.startsAt,
+        dueAt:incoming.dueAt??(incoming.calendarDate ? undefined : existing.dueAt),
+        calendarDate:incoming.calendarDate??(!incoming.dueAt&&!incoming.startsOn ? existing.calendarDate : undefined),
         submissionUrl:incoming.submissionUrl??existing.submissionUrl,
       };
       incoming.materialHash=computeMaterialHash(incoming);
@@ -131,6 +132,8 @@ export class ChangeDetector {
       if (incoming.origin === 'lms' || incoming.origin === 'vitol') {
         existing.semesterId = incoming.semesterId;
         existing.semesterVerification = incoming.semesterVerification;
+        existing.personalCalendarVerified = incoming.personalCalendarVerified;
+        existing.calendarDate = incoming.calendarDate;
         existing.courseCode = incoming.courseCode;
         existing.courseTitle = incoming.courseTitle;
         existing.classId = incoming.classId;
@@ -166,6 +169,7 @@ export class ChangeDetector {
     this.diffField(fieldChanges, versionId, existing.id, 'endsAt', existing.endsAt, incoming.endsAt, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'reportingAt', existing.reportingAt, incoming.reportingAt, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'dueAt', existing.dueAt, incoming.dueAt, changeSummaries);
+    this.diffField(fieldChanges, versionId, existing.id, 'calendarDate', existing.calendarDate, incoming.calendarDate, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'venue', existing.venue, incoming.venue, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'seatLocation', existing.seatLocation, incoming.seatLocation, changeSummaries);
     this.diffField(fieldChanges, versionId, existing.id, 'seatNo', existing.seatNo, incoming.seatNo, changeSummaries);

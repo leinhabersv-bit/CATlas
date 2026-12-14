@@ -4,6 +4,11 @@ import type {MoodleCourse} from './moodleClient.js';
 const normalize = (value: string) => value.toUpperCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const contains = (text: string, value: string) => !!value && ` ${text} `.includes(` ${value} `);
 const normalizeFaculty = (value: string) => normalize(value).replace(/^(?:(?:DR|PROF|PROFESSOR|MR|MRS|MS)\s+)+/, '').trim();
+// Section headings are not necessarily faculty names. Compare only known names exactly.
+export function sameFacultyLabel(a:string,b:string) {
+  const label=(value:string)=>normalizeFaculty(value.replace(/^[^:]*:\s*/, '')).split(' ').filter(Boolean).sort().join(' ');
+  return !!label(a) && label(a)===label(b);
+}
 // Accept separators between the alphabetic prefix and numeric part, not fuzzy subject names.
 function hasCode(title:string,raw:string){
   const code=normalize(raw);const parts=/^([A-Z]+)(\d+[A-Z]?)$/.exec(code);

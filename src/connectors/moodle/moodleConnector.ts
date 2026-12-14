@@ -3,7 +3,7 @@ import {EventNormalizer,RawAssignmentItem,RawQuizItem} from '../../adapters/norm
 import type {ISourceConnector,SourceAuthSession,SourceStatusReport,SyncOptions,SourceConnectorResult,ConnectorErrorCode,MatchedPortalCourse} from '../types.js';
 import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession,CalendarCoverage} from './moodleClient.js';
 import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
-import {courseCandidates,matchCourses} from './matchCourses.js';
+import {courseCandidates,matchCourses,sameFacultyLabel} from './matchCourses.js';
 import {officialActivityUrl} from './assessmentHtml.js';
 
 export function parsePersonalCalendar(events:unknown[],source:'lms'|'vitol',host?:string) {
@@ -129,7 +129,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       this.createdAt=session.createdAt;
     }
   }
-  clearSession(){this.generation++;this.session=undefined;this.calendarContinuation=undefined;this.status='unconfigured';this.createdAt=undefined;this.lastSuccessfulSyncAt=undefined;this.itemsDetected=0;this.lastErrorMessage=undefined;this.lastErrorCode=undefined;this.credentialsVerified=false;this.matchedCourses=undefined;this.syncedSemester=undefined;this.verifiedAssignmentIds.clear();this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;}
+  clearSession(){this.generation++;this.session=undefined;this.calendarContinuation=undefined;this.status='unconfigured';this.createdAt=undefined;this.lastSuccessfulSyncAt=undefined;this.itemsDetected=0;this.lastErrorMessage=undefined;this.lastErrorCode=undefined;this.credentialsVerified=false;this.matchedCourses=undefined;this.syncedSemester=undefined;this.verifiedAssignmentIds.clear();this.blockedAssignmentIds.clear();this.courseAvailability=undefined;this.enrolledCourseCount=undefined;this.courseCheckSemester=undefined;}
   isAssessmentBlocked(sourceEventId: string) { return this.blockedAssignmentIds.has(sourceEventId); }
   hasVerifiedAssignment(sourceEventId: string, semesterId: string) {
     return this.syncedSemester === semesterId && this.verifiedAssignmentIds.has(sourceEventId);
@@ -223,6 +223,8 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       }
       const matched=matchCourses(relevant,registrations,true);
       const sharedCourses = new Set(relevant.filter(course => new Set((course.teachers || '').split('\n').map(t=>t.trim()).filter(Boolean)).size > 1).map(course=>course.id));
+      const ambiguousModules = new Set<string>();
+      const explicitConflicts = new Set<string>();
       const block = (id?:string) => { if(id){this.blockedAssignmentIds.add(id);this.verifiedAssignmentIds.delete(id);} };
       const activityVerified = new Set<string>();
       if (enrolled) this.courseAvailability = matched.size ? 'matched' : enrolled.length ? 'unmatched' : 'empty';
@@ -230,7 +232,12 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       // Inspect individual activity pages to obtain official published times and completion.
       // A failed detail request does not erase a valid calendar record.
       const candidates:Array<RawAssignmentItem & RawQuizItem>= fallback
-        ? links.map(submissionUrl=>({submissionUrl})) // A calendar day is not an exact deadline.
+        ? links.map(submissionUrl=>{
+            const date=client.calendarLinkDates.get(submissionUrl);
+            // The HTML calendar supplies a day, not a proven opening or closing clock.
+            const calendarDate=date ? new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(date)) : undefined;
+            return {submissionUrl,calendarDate};
+          })
         : items;
       const enriched:Array<RawAssignmentItem & RawQuizItem>=[];
       const moduleMatches = new Map<string, NonNullable<typeof timetable>['registrations'][number]>();
@@ -250,7 +257,8 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           const moduleId = new URL(url).searchParams.get('id')!;
           const item={...candidate,source:this.id,sourceEventId:`${this.id}:${this.host}:activity:${activity}:${moduleId}`,courseCode,courseName:details.courseName,classId:`COURSE-${details.courseId}`,submissionUrl:candidate.submissionUrl,isCompleted:details.isCompleted,
             ...(this.id==='lms'?{assignmentName:details.title,deadline:details.deadline??candidate.deadline}:{quizTitle:details.title,opensAt:details.opensAt??candidate.opensAt,dueDate:details.deadline??candidate.dueDate})};
-          if(this.id==='lms'?!item.deadline:!item.opensAt&&!item.dueDate){partial=true;continue;}
+          if(this.id==='lms'?!item.deadline:!item.opensAt&&!item.dueDate)partial=true;
+          else item.calendarDate=undefined;
           enriched.push(item);
           const enrolledCourse = relevant.find(course=>course.id===details.courseId);
           if (enrolledCourse && (!matched.has(details.courseId) || sharedCourses.has(details.courseId))) {
@@ -261,13 +269,16 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
             if (teachers) {
               const registration = matchCourses([{...enrolledCourse,teachers}],registrations,true).get(details.courseId);
               if (registration) moduleMatches.set(item.sourceEventId,registration);
-              else if (sharedCourses.has(details.courseId)) block(item.sourceEventId);
+              else if ((enrolledCourse.teachers || '').split('\n').some(name=>sameFacultyLabel(name,teachers))) {
+                // A known different instructor is contrary evidence; a generic heading is not.
+                explicitConflicts.add(item.sourceEventId); block(item.sourceEventId);
+              }
+            }
+            if (!moduleMatches.has(item.sourceEventId) && sharedCourses.has(details.courseId)) {
+              ambiguousModules.add(item.sourceEventId); partial=true;
             }
           }
-          // Only a successfully read, correctly attributed activity may clear a prior block.
-          if (!sharedCourses.has(details.courseId) || moduleMatches.has(item.sourceEventId)) {
-            activityVerified.add(item.sourceEventId);
-          }
+          if (!explicitConflicts.has(item.sourceEventId)) activityVerified.add(item.sourceEventId);
         } catch(error) {
           if (error instanceof MoodleError && error.code === 'AUTH_EXPIRED') throw error;
           if (error instanceof MoodleError && error.code === 'ACCESS_DENIED') {
@@ -286,18 +297,17 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         }
       }
       if(candidates.length>60 && enriched.length < candidates.length){partial=true;if(!fallback)enriched.push(...candidates.slice(60));}
-      // Date-only calendar links are not exact deadlines. Leave the sync partial
-      // rather than inventing 23:59 or destroying previously verified records.
+      // Unknown faculty metadata is not a denial. A successfully opened personal
+      // assessment may repair a prior false block; an explicit conflict never can.
       if(fallback&&links.length&&!enriched.length)partial=true;
-      // Calendar membership alone is insufficient for a shared faculty course. Do not
-      // assign every activity to the first matched teacher or retain explicit denials.
       const eligible = enriched.filter(item => {
         const id = item.sourceEventId;
-        if (sharedCourses.has(Number(item.classId?.slice('COURSE-'.length))) && (!id || !moduleMatches.has(id))) {
-          partial=true; block(id); return false;
-        }
+        if (id && explicitConflicts.has(id)) {partial=true;return false;}
         if (id && activityVerified.has(id)) this.blockedAssignmentIds.delete(id);
         if (id && this.blockedAssignmentIds.has(id)) {partial=true;return false;}
+        if (id && sharedCourses.has(Number(item.classId?.slice('COURSE-'.length))) && !moduleMatches.has(id)) {
+          ambiguousModules.add(id); partial=true;
+        }
         return true;
       });
       const unique = new Map(eligible.map(item=>[item.sourceEventId,item]));
@@ -305,9 +315,20 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if(this.session!==session)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source was disconnected during synchronization.',sourceStatus:this.status,connectionMethod:'unconfigured',fetchedAt};
       const normalizedEvents=items.map((raw): CanonicalEvent=>{
         const event=this.id==='lms'?EventNormalizer.normalizeAssignment(raw,options.studentId,fetchedAt):EventNormalizer.normalizeQuiz(raw,options.studentId,fetchedAt);
-        const registration=moduleMatches.get(raw.sourceEventId!) ?? matched.get(Number(raw.classId?.slice('COURSE-'.length)));
-        if(!registration){unmatched++;return {...event,semesterVerification:'unverified'};}
-        return {...event,...registration,semesterId:timetable?.semesterId,semesterVerification:'verified'};
+        const id=raw.sourceEventId!;
+        const courseId=Number(raw.classId?.slice('COURSE-'.length));
+        const course=relevant.find(c=>c.id===courseId);
+        const registration=moduleMatches.get(id) ?? (ambiguousModules.has(id)?undefined:matched.get(courseId));
+        // VITOL's authenticated personal calendar is authoritative for discovery,
+        // even if a separate timetable cannot classify its quizzes. LMS requires
+        // positive activity evidence for a shared/unknown faculty assignment and
+        // does not promote unrelated or known wrong-faculty courses.
+        const courseFacultyUnknown = !course?.teachers?.trim() || sharedCourses.has(courseId);
+        const personalCalendarVerified = !!registration || (this.id==='vitol'
+          ? !fallback || activityVerified.has(id)
+          : activityVerified.has(id) && (!timetable || (!!course && (courseFacultyUnknown || matched.has(courseId)))));
+        if(!registration){unmatched++;return {...event,semesterVerification:'unverified',personalCalendarVerified};}
+        return {...event,...registration,semesterId:timetable?.semesterId,semesterVerification:'verified',personalCalendarVerified};
       });
       if(unmatched>0)partial=true;
       if(enrolled && !partial) this.matchedCourses=[...matched].map(([id,registration])=>({...registration,url:`https://${this.host}/course/view.php?id=${id}`}));

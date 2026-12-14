@@ -215,9 +215,11 @@ function visibleEvents(session: AppSession, data = repository) {
     // Preserve last verified records during outages. Explicitly linked older semesters stay filtered.
     if(event.origin==='vtop') return true;
     if(event.origin==='lms'||event.origin==='vitol'){
-      if (event.semesterVerification === 'unverified' && !event.semesterId) return true;
       const source=connectors[event.origin];
       const report=source.getStatusReport();
+      if (source.isAssessmentBlocked(event.sourceEventId)) return false;
+      // Personal-calendar-only records are not confirmed current-semester work.
+      if (event.semesterVerification === 'unverified' && !event.semesterId) return !semester && !report.semesterId && !connectors.vtop.getVerifiedTimetable();
       if (!semester && !report.lastSuccessfulSyncAt) return true;
       const verifiedSemester=semester || report.semesterId;
       if(!verifiedSemester || event.semesterId!==verifiedSemester) return false;

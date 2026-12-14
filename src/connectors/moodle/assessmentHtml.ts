@@ -119,6 +119,11 @@ export function assessmentDetails(html:string,host:string,activity:'assign'|'qui
   const {window,doc}=documentOf(html);
   try{
   if(doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED','University session expired.');
+  // Some Moodle installations return a permission error as an HTTP 200 page.
+  // Inspect explicit error/availability elements, not arbitrary course description text.
+  const denied = [...doc.querySelectorAll('.errorbox, .alert-danger, [data-region="error-message"], .availabilityinfo')]
+    .some(node=>/you (?:do not|don’t|don't) have permission|not (?:allowed|permitted) to (?:view|access)|access denied|not available (?:to you|for your group)|not a member of (?:the|this) group/i.test(node.textContent || ''));
+  if(denied) throw new MoodleError('ACCESS_DENIED','The university portal denied access to this assessment.');
   const body=doc.querySelector('body');
   if(!body || (!body.id.startsWith(`page-mod-${activity}-`) && !doc.querySelector('.activity-dates, [data-region="completion-info"], table.quizattemptsummary, .submissionstatustable, .quizinfo'))) throw new MoodleError('PARSER_ERROR','University assessment page was not recognized.');
   let courseId=0,courseName='';

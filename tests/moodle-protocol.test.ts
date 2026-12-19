@@ -208,6 +208,21 @@ describe('Moodle attended protocol with fictional data',()=>{
     expect(requests.slice(1).every(r=>r.options.path.includes('info=core_calendar_get_calendar_monthly_view'))).toBe(true);
     expect(JSON.parse(requests[1]!.body)[0].args.view).toBe('monthblock');
   });
+  it('retains authenticated calendar links when a later month is temporarily unavailable',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
+    const html='<table class="calendartable"><tr><td class="day hasevent"><a href="/mod/assign/view.php?id=31">Assignment</a></td></tr></table>';
+    upstream([{body:protectedPage},{body:JSON.stringify([{error:false,data:{html}}])},{status:503},{status:503}]);
+    expect(await client.htmlCalendar(session,'assign')).toEqual(['https://lms.vit.ac.in/mod/assign/view.php?id=31']);
+    expect(client.calendarMonthsIncomplete).toBe(true);
+  });
+  it('does not suppress an access denial on a later calendar month',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
+    const html='<table class="calendartable"><tr><td class="day hasevent"><a href="/mod/assign/view.php?id=31">Assignment</a></td></tr></table>';
+    upstream([{body:protectedPage},{body:JSON.stringify([{error:false,data:{html}}])},{status:403}]);
+    await expect(client.htmlCalendar(session,'assign')).rejects.toMatchObject({code:'ACCESS_DENIED'});
+  });
   it('follows personal calendar pagination and rejects a repeated page',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
     const page=Array.from({length:50},(_,i)=>({...event,id:i+1}));

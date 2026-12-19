@@ -37,6 +37,7 @@ function sourceLabel(report?: import('../types.js').SourceStatusReport) {
   if (report?.lastErrorCode === 'RATE_LIMITED') return 'Rate limited';
   if (report?.lastErrorCode === 'ACCESS_DENIED') return 'Access denied';
   if (report?.lastErrorCode === 'SEMESTER_UNVERIFIED') return 'Semester unverified';
+  if (report?.status === 'degraded' && report.isConfigured && report.lastErrorMessage?.startsWith('Connected; partial sync:')) return 'Connected · partial sync';
   if (report?.status === 'degraded') return 'Needs attention';
   if (report?.status === 'live_synced') return 'Verified';
   if (report?.status === 'connected') return 'Signed in';
@@ -125,6 +126,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
   const renderStatusBadge = (sourceKey: 'vtop' | 'lms' | 'vitol') => {
     if (sourceKey === 'vtop' && vtopSyncActive) return <span className="vx-badge vx-tone-info">{vtopSyncLabel}</span>;
     const status = sourceReports[sourceKey]?.status ?? (sourceKey === 'vtop' && canSyncVtop ? 'connected' : 'unconfigured');
+    if(sourceKey !== 'vtop' && status === 'degraded' && sourceReports[sourceKey]?.isConfigured && sourceReports[sourceKey]?.lastErrorMessage?.startsWith('Connected; partial sync:')) return <span className="vx-badge vx-tone-warn">PARTIAL SYNC</span>;
     const label = {
       live_synced:'LIVE SYNCED', connected:'READY TO SYNC', unconfigured:'NOT CONNECTED',
       auth_required:'SAFETY CHECK', degraded:'NEEDS ATTENTION',

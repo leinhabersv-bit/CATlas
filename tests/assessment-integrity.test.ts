@@ -60,6 +60,10 @@ describe('Student-specific assessment integrity',()=>{
     const result=await connector.sync(options);
     expect(result.normalizedEvents).toHaveLength(1);
     expect(result.normalizedEvents[0]).toMatchObject({semesterVerification:'unverified',personalCalendarVerified:true,dueAt:new Date(quiz.timestart*1000).toISOString()});
+    expect(connector.getStatusReport()).toMatchObject({status:'degraded',lastErrorMessage:expect.stringContaining('some assessments could not be mapped')});
+    const restored=new VitolConnector();
+    restored.restoreState(connector.exportState());
+    expect(restored.getStatusReport().lastErrorMessage).toBe(connector.getStatusReport().lastErrorMessage);
   });
   it('repairs a legacy false block when an accessible generic section is confirmed',async()=>{
     const connector=connected();

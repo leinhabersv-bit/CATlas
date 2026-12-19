@@ -166,7 +166,7 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
 
   public getVerifiedTimetable() {
     if (!this.timetableVerified || !this.semesterId || !this.registrations.length) return undefined;
-    return { semesterId: this.semesterId, registrations: this.registrations.map(row => ({...row})) };
+    return { semesterId: this.semesterId, semesterLabel:this.semesters.find(s=>s.id===this.semesterId)?.label, registrations: this.registrations.map(row => ({...row})) };
   }
 
   public getAcademicCalendar(): AcademicCalendarEntry[] {

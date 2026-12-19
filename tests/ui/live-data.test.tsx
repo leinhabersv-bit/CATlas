@@ -1041,7 +1041,7 @@ describe('React authentication state',()=>{
     state.mockApp.sourceReports.lms = {status:'degraded',isConfigured:true,itemsDetected:0,calendarVerifiedAt:'2026-12-19T12:30:00.000Z',calendarAssessmentCount:0,courseMapping:[{title:'Synthetic Course',instructors:['Iris Example'],candidateCodes:['TEST1001'],state:'instructor_mismatch_or_ambiguous'}]};
     render(<SourcesScreen onOpenVtop={vi.fn()} />);
     expect(screen.getByText(/no assessment records returned/)).toBeDefined();
-    expect(screen.getByText('Course verification · 0/1 matched')).toBeDefined();
+    expect(screen.getByText('Course verification · 0/1 current subjects matched · 1 enrolled')).toBeDefined();
     expect(screen.getByText('Synthetic Course')).toBeDefined();
 
   });

@@ -65,6 +65,24 @@ describe('Student-specific assessment integrity',()=>{
     restored.restoreState(connector.exportState());
     expect(restored.getStatusReport().lastErrorMessage).toBe(connector.getStatusReport().lastErrorMessage);
   });
+  it('verifies a complete empty calendar independently of an admin-only course shell and maps an explicit quiz faculty',async()=>{
+    const connector=new VitolConnector();
+    connector.setSession({source:'vitol',cookies:'MoodleSession=synthetic',csrfToken:'synthetic',authorizedId:'42',createdAt:new Date().toISOString()});
+    const termOptions={...options,timetable:{...options.timetable,semesterLabel:'Winter Semester 2026-27'}};
+    const calendar=vi.spyOn(MoodleClient.prototype,'calendar').mockResolvedValue([]);
+    vi.spyOn(MoodleClient.prototype,'enrolledCourses').mockResolvedValue([{id:7,fullname:'TEST1001 - Win 2026-2027',shortname:'TEST1001'}]);
+    vi.spyOn(MoodleClient.prototype,'courseTeachers').mockResolvedValue('Teacher: Admin User');
+    vi.spyOn(MoodleClient.prototype,'activityTeacher').mockResolvedValue(undefined);
+    expect(await connector.sync(termOptions)).toMatchObject({success:true,isPartial:false});
+    expect(connector.getStatusReport()).toMatchObject({status:'live_synced',courseMapping:[{state:'course_only'}],calendarAssessmentCount:0});
+    expect(connector.getStatusReport().matchedCourses).toEqual([]);
+    const quiz={...activity(21),component:'mod_quiz',eventtype:'close',action:{url:'/mod/quiz/view.php?id=21'}};
+    calendar.mockResolvedValue([quiz]);
+    const detail=vi.spyOn(MoodleClient.prototype,'activity').mockResolvedValue({courseId:7,courseName:'TEST1001',title:'Quiz Faculty Name : Other Faculty / Iris Example',deadline:new Date(quiz.timestart*1000).toISOString()});
+    expect((await connector.sync(termOptions)).normalizedEvents[0]).toMatchObject({semesterVerification:'verified',classId:'CH01'});
+    detail.mockResolvedValue({courseId:7,courseName:'TEST1001',title:'Quiz Faculty Name : Iris Example Smith',deadline:new Date(quiz.timestart*1000).toISOString()});
+    expect((await connector.sync(termOptions)).normalizedEvents[0]).toMatchObject({semesterVerification:'unverified'});
+  });
   it('repairs a legacy false block when an accessible generic section is confirmed',async()=>{
     const connector=connected();
     const previous=connector.exportState();

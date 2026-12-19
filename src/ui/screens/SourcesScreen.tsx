@@ -46,11 +46,11 @@ function sourceLabel(report?: import('../types.js').SourceStatusReport) {
 
 function PortalVerification({report}: {report?: import('../types.js').SourceStatusReport}) {
   if (!report) return null;
-  const labels = {matched:'Matched to VTOP',no_registration:'No matching current registration',instructor_missing:'Instructor not published',instructor_mismatch_or_ambiguous:'Instructor or section not uniquely matched'};
+  const labels = {matched:'Faculty and course verified',course_only:'Course identity matched · faculty not verified',no_registration:'No matching current registration',instructor_missing:'Instructor not published',instructor_mismatch_or_ambiguous:'Instructor or section not uniquely matched'};
   return <>
     {report.calendarVerifiedAt && report.calendarAssessmentCount !== undefined && <p className="workspace-note">Personal calendar checked: {report.calendarAssessmentCount === 0 ? 'no assessment records returned' : `${report.calendarAssessmentCount} assessment records returned`} on {formatIstDateTime(report.calendarVerifiedAt)}. Course verification is separate.</p>}
     {!!report.courseMapping?.length && <details className="workspace-panel">
-      <summary className="workspace-disclosure">Course verification · {report.courseMapping.filter(course=>course.state==='matched').length}/{report.courseMapping.length} matched</summary>
+      <summary className="workspace-disclosure">Course verification · {report.courseMapping.filter(course=>course.state==='matched'||course.state==='course_only').length}/{report.courseMapping.filter(course=>course.candidateCodes.length>0).length} current subjects matched · {report.courseMapping.length} enrolled</summary>
       <ul className="space-y-3 mt-3">
         {report.courseMapping.map((course,i)=><li key={i} className="text-xs border-b border-[var(--line)] pb-2">
           <strong>{course.title}</strong>

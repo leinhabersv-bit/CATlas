@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {matchCourses} from '../src/connectors/moodle/matchCourses.js';
+import {matchCourses,matchCourseSubjects,sameFacultyLabel} from '../src/connectors/moodle/matchCourses.js';
 import {VtopParser} from '../src/connectors/vtop/vtopParser.js';
 
 describe('Moodle courses matched to a personal VTOP timetable', () => {
@@ -22,6 +22,20 @@ describe('Moodle courses matched to a personal VTOP timetable', () => {
     const course={id:9,fullname:'Synthetic Programming',shortname:'Section A',teachers:'Teacher: Dr. Iris Example (SCOPE)'};
     expect(matchCourses([course],[registration],true).get(9)?.classId).toBe(registration.classId);
     expect(matchCourses([{...course,teachers:'Teacher: Iris Example Smith'}],[registration],true).size).toBe(0);
+  });
+  it('ignores appended staff identifiers while preserving exact instructor identity',()=>{
+    const registration={...timetable[0]!,faculty:'IRIS EXAMPLE - SCOPE'};
+    const course={id:7,fullname:'TEST1001',shortname:'TEST1001',teachers:'Teacher: Iris Example 54321'};
+    expect(matchCourses([course],[registration],true).get(7)?.classId).toBe(registration.classId);
+    expect(matchCourses([{...course,teachers:'Teacher: Iris Example K 54321'}],[registration],true).size).toBe(0);
+    expect(sameFacultyLabel('Teacher: Iris Example 54321','Iris Example')).toBe(true);
+  });
+  it('identifies only a unique enrolled subject and verifies explicit VITOL semester without inventing faculty',()=>{
+    const course={id:7,fullname:'Synthetic Programming - TEST1001 / OTHER1001 - Win 2026-2027',shortname:'TEST1001',teachers:'Teacher: Admin User'};
+    expect(matchCourseSubjects([course],timetable,'Winter Semester 2026-27',true).get(7)).toBe('TEST1001');
+    expect(matchCourseSubjects([course],timetable,'Fall Semester 2026-27',true).size).toBe(0);
+    expect(matchCourseSubjects([course,{...course,id:8}],timetable,'Winter Semester 2026-27',true).size).toBe(0);
+    expect(matchCourses([course],timetable,true).size).toBe(0);
   });
   it('does not guess between equivalent Moodle shells or timetable sections', () => {
     expect(matchCourses([

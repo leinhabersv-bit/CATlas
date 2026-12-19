@@ -58,6 +58,7 @@ export interface TimetableRegistration {
 
 export interface VerifiedTimetable {
   semesterId: string;
+  semesterLabel?: string;
   registrations: TimetableRegistration[];
 }
 
@@ -83,7 +84,7 @@ export interface PortalCourseMapping {
   title: string;
   instructors: string[];
   candidateCodes: string[];
-  state: 'matched' | 'no_registration' | 'instructor_missing' | 'instructor_mismatch_or_ambiguous';
+  state: 'matched' | 'course_only' | 'no_registration' | 'instructor_missing' | 'instructor_mismatch_or_ambiguous';
 }
 export interface SourceStatusReport {
   /** Evidence from this student's authenticated course list, tied to courseCheckSemester. */

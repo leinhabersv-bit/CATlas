@@ -3,7 +3,7 @@ import {EventNormalizer,RawAssignmentItem,RawQuizItem} from '../../adapters/norm
 import type {ISourceConnector,SourceAuthSession,SourceStatusReport,SyncOptions,SourceConnectorResult,ConnectorErrorCode,MatchedPortalCourse} from '../types.js';
 import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession,CalendarCoverage} from './moodleClient.js';
 import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
-import {courseCandidates,matchCourses,sameFacultyLabel} from './matchCourses.js';
+import {courseCandidates,matchCourses,sameFacultyLabel,matchCourseSubjects,stripStaffIdentifier} from './matchCourses.js';
 import {officialActivityUrl} from './assessmentHtml.js';
 
 export function parsePersonalCalendar(events:unknown[],source:'lms'|'vitol',host?:string) {
@@ -235,12 +235,13 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
       }
       const matched=matchCourses(relevant,registrations,true);
+      const subjectMatches=matchCourseSubjects(enrolled??[],registrations,timetable?.semesterLabel,this.id==='vitol');
       if(enrolled) this.courseMapping=enrolled.slice(0,50).map(course=>{
         const candidates=courseCandidates(course,registrations);
-        const instructors=(course.teachers||'').split('\n').map(name=>name.replace(/^Teacher:\s*/i,'').trim()).filter(Boolean).slice(0,10);
+        const instructors=(course.teachers||'').split('\n').map(name=>stripStaffIdentifier(name.replace(/^Teacher:\s*/i,'').trim())).filter(Boolean).slice(0,10);
         return {title:course.fullname.slice(0,180),instructors,
           candidateCodes:[...new Set(candidates.map(row=>row.courseCode))],
-          state:matched.has(course.id)?'matched':!candidates.length?'no_registration':!instructors.length?'instructor_missing':'instructor_mismatch_or_ambiguous'};
+          state:matched.has(course.id)?'matched':subjectMatches.has(course.id)?'course_only':!candidates.length?'no_registration':!instructors.length?'instructor_missing':'instructor_mismatch_or_ambiguous'};
       });
       const sharedCourses = new Set(relevant.filter(course => new Set((course.teachers || '').split('\n').map(t=>t.trim()).filter(Boolean)).size > 1).map(course=>course.id));
       const ambiguousModules = new Set<string>();
@@ -248,7 +249,10 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       const block = (id?:string) => { if(id){this.blockedAssignmentIds.add(id);this.verifiedAssignmentIds.delete(id);} };
       const activityVerified = new Set<string>();
       if (enrolled) this.courseAvailability = matched.size ? 'matched' : enrolled.length ? 'unmatched' : 'empty';
-      if (relevant.some(course=>!matched.has(course.id))) markPartial('some enrolled courses could not be matched to VTOP registrations');
+      // Course mapping is distinct from calendar coverage. If the authenticated
+      // calendar returned no assessments with complete coverage, the deadline
+      // sync is verified even while its course review identifies unmapped faculty.
+      if ((fallback || items.length>0) && relevant.some(course=>!matched.has(course.id) && !subjectMatches.has(course.id))) markPartial('some enrolled courses could not be matched to VTOP registrations');
       // Inspect individual activity pages to obtain official published times and completion.
       // A failed detail request does not erase a valid calendar record.
       const candidates:Array<RawAssignmentItem & RawQuizItem>= fallback
@@ -281,6 +285,14 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           else item.calendarDate=undefined;
           enriched.push(item);
           const enrolledCourse = relevant.find(course=>course.id===details.courseId);
+          if(this.id==='vitol' && enrolledCourse && subjectMatches.has(details.courseId)){
+            const facultyLabel=/\bFaculty\s+Name\s*:\s*(.{1,180})$/i.exec(details.title)?.[1];
+            const facultyNames=facultyLabel?.split(/\s*[/;]\s*/).filter(Boolean);
+            if(facultyNames?.length){
+              const registration=matchCourses([{...enrolledCourse,teachers:facultyNames.join('\n')}],registrations,true).get(details.courseId);
+              if(registration)moduleMatches.set(item.sourceEventId,registration);
+            }
+          }
           if (enrolledCourse && (!matched.has(details.courseId) || sharedCourses.has(details.courseId))) {
             const teachers = await client.activityTeacher(session,details.courseId,moduleId,timeout()).catch(error=>{
               if (error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code)) throw error;

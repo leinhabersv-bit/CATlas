@@ -69,7 +69,7 @@ function alertPayload(repo:AcademicEventRepository,owner:string,notification:Not
     return {title:'Reconnect '+source.toUpperCase(),body:'University sign-in expired. Open CATlas to reconnect; saved reminders still work.',url:'/sources',tag};
   }
   if(!notification.eventId)return;
-  const event=repo.getById(notification.eventId);
+  const event=repo.getAllEvents(owner).find(item=>item.id===notification.eventId);
   if(!event||event.ownerUserId!==owner||!repo.academicPushEligible(owner,event.id)||event.currentVersion!==notification.eventVersion)return;
   if(event.status==='completed'||(event.status==='cancelled'&&notification.notificationType!=='event_cancelled'))return;
   const url=event.origin==='lms'?'/assignments':event.origin==='vitol'?'/quizzes':'/calendar';
@@ -158,7 +158,7 @@ export async function runExamPush(store:SharedStorage,raw:unknown,now=Date.now()
     if(!notification||!payload)return;
     const isReconnect=notification.notificationType==='source_health_alert';
     const isNew=notification.notificationType==='new_event'||notification.notificationType==='quiz_published';
-    const event=notification.eventId?repo.getById(notification.eventId):undefined;
+    const event=notification.eventId?repo.getAllEvents(owner).find(item=>item.id===notification.eventId):undefined;
     const eligible=(device:Device)=>typeof device.academicSince==='number'&&device.academicSince<=Date.parse(notification.createdAt)&&(!deviceId||device.id===deviceId)&&(isReconnect?device.preferences.reconnect:!!event&&device.preferences[eventCategory(event.origin)]&&(isNew||device.preferences.changes));
     const deferred=new Set<string>();
     for(const device of await store.examPushSubscriptions(owner)){

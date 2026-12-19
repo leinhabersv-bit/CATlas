@@ -521,22 +521,15 @@ export async function authenticateVtop(
 
     const pageHtml = visitedHtml.join('\n');
     const failure = vtopLoginFailure(pageHtml);
-    if (failure) {
-      if (failure.error === 'INVALID_CAPTCHA') {
-        try {
-          const newSession = await initVtopSession();
-          const { solveCaptcha } = await import('./vtopCaptchaSolver.js');
-          const solvedCaptcha = await solveCaptcha(newSession.captchaImage);
-          return authenticateVtop(newSession.sessionId, username, password, solvedCaptcha, takeAttempt);
-        } catch (e) {
-          return { 
-            success: false, 
-            error: 'CAPTCHA_RETRY_FAILED', 
-            message: 'VTOP captcha auto-retry failed. Please enter the new captcha manually.' 
-          };
-        }
-      }
-      return failure;
+    if (failure) return failure;
+    if (visitedLoginAgain || destPage.statusCode === 401 || destPage.statusCode === 403) {
+      return { success:false,error:'AUTH_FAILED',message:'VTOP did not complete this sign-in. Use the new CAPTCHA and try again.' };
+    }
+    if (destPage.statusCode === 429 || destPage.statusCode >= 500) {
+      return { success:false,error:'UPSTREAM_ERROR',message:'VTOP could not process sign-in right now. Try again later.' };
+    }
+    if (destPage.statusCode >= 300) {
+      return { success:false,error:'AUTH_RESPONSE_UNRECOGNIZED',message:'VTOP returned an unexpected sign-in response. Try again.' };
     }
 
     // The authenticated landing page already contains the session fields in the

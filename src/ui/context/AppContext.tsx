@@ -88,6 +88,7 @@ interface AppContextType {
   events: CanonicalEvent[];
   academicCalendar: AcademicCalendarEntry[];
   academicCalendarGroups: AcademicCalendarGroup[];
+  academicCalendarGroupId: string;
   academicCalendarByGroup: Record<string, AcademicCalendarEntry[]>;
   loadingAcademicGroup: string | null;
   selectAcademicCalendarGroup: (groupId: string) => Promise<boolean>;
@@ -148,6 +149,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [events, setEvents] = useState<CanonicalEvent[]>([]);
   const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarEntry[]>([]);
   const [academicCalendarGroups, setAcademicCalendarGroups] = useState<AcademicCalendarGroup[]>(DEFAULT_CALENDAR_GROUPS);
+  const [academicCalendarGroupId, setAcademicCalendarGroupId] = useState('ALL');
   const [academicCalendarByGroup, setAcademicCalendarByGroup] = useState<Record<string, AcademicCalendarEntry[]>>({});
   const [loadingAcademicGroup, setLoadingAcademicGroup] = useState<string | null>(null);
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
@@ -235,7 +237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setWorkspaceExpiry(undefined);
     setOfflineSavedAt(null);
     setCurrentUser(null); setIsAuthenticated(false);
-    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
+    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); setAcademicCalendarGroupId('ALL'); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
     syncLock.current=false; setSyncInProgress(false);
@@ -280,6 +282,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setEvents(data.events);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : undefined));
+      setAcademicCalendarGroupId(typeof data.academicCalendarGroupId === 'string' ? data.academicCalendarGroupId : 'ALL');
       setAcademicCalendarByGroup(data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : {});
       setChanges(data.changes);
       setNotifications(data.notifications);
@@ -312,6 +315,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setEvents(saved.events);
       setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(saved.academicCalendarGroups) ? saved.academicCalendarGroups : undefined));
+      setAcademicCalendarGroupId(typeof saved.academicCalendarGroupId === 'string' ? saved.academicCalendarGroupId : 'ALL');
       setAcademicCalendarByGroup(saved.academicCalendarByGroup && typeof saved.academicCalendarByGroup === 'object' ? saved.academicCalendarByGroup : {});
       if (Array.isArray(saved.rooms)) setRooms(saved.rooms);
       if (Array.isArray(saved.personalEvents)) setPersonalEvents(saved.personalEvents);
@@ -500,16 +504,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const clean = groupId.trim();
     if (!clean) return false;
     if (isOffline || loadingAcademicGroup) return false;
-    if (clean === '__ALL_LOADED__') return true;
-    const cached = academicCalendarByGroup[clean];
-    if (Array.isArray(cached) && cached.length > 0) {
-      setAcademicCalendar(cached);
-      return true;
-    }
+    if (clean === '__ALL_LOADED__') { setAcademicCalendarGroupId(clean); return true; }
     if (clean !== '__ALL_GROUPS__') {
       const cached = academicCalendarByGroup[clean];
       if (Array.isArray(cached) && cached.length > 0) {
         setAcademicCalendar(cached);
+        setAcademicCalendarGroupId(clean);
         return true;
       }
     }
@@ -535,6 +535,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAcademicCalendarByGroup(current => ({ ...current, ...data.byGroup }));
       }
       if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
+      setAcademicCalendarGroupId(data.groupId || data.classGroupId || clean);
       return true;
     } catch {
       if (epoch !== authEpoch.current) return false;
@@ -794,11 +795,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setEvents(verifiedCopy.events);
           setAcademicCalendar(Array.isArray(verifiedCopy.academicCalendar) ? verifiedCopy.academicCalendar : []);
           setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(verifiedCopy.academicCalendarGroups) ? verifiedCopy.academicCalendarGroups : undefined));
+          setAcademicCalendarGroupId(typeof verifiedCopy.academicCalendarGroupId === 'string' ? verifiedCopy.academicCalendarGroupId : 'ALL');
           setAcademicCalendarByGroup(verifiedCopy.academicCalendarByGroup && typeof verifiedCopy.academicCalendarByGroup === 'object' ? verifiedCopy.academicCalendarByGroup : {});
         } else if (!sameAccount) {
           setEvents([]);
           setAcademicCalendar([]);
           setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS);
+          setAcademicCalendarGroupId('ALL');
           setAcademicCalendarByGroup({});
         }
         if (!sameAccount) {setChanges([]);setNotifications([]);setPlannerAlertsEnabled(false);}
@@ -814,6 +817,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             events: data.events ?? verifiedCopy?.events ?? (sameAccount ? events : []),
             academicCalendar: Array.isArray(data.academicCalendar) ? data.academicCalendar : verifiedCopy?.academicCalendar ?? (sameAccount ? academicCalendar : []),
             academicCalendarGroups: Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : verifiedCopy?.academicCalendarGroups ?? (sameAccount ? academicCalendarGroups : []),
+            academicCalendarGroupId: typeof data.academicCalendarGroupId === 'string' ? data.academicCalendarGroupId : verifiedCopy?.academicCalendarGroupId ?? (sameAccount ? academicCalendarGroupId : 'ALL'),
             academicCalendarByGroup: data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : verifiedCopy?.academicCalendarByGroup ?? (sameAccount ? academicCalendarByGroup : {}),
             health: nextHealth,
             statusReports: nextReports,
@@ -1017,6 +1021,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         events,
         academicCalendar,
         academicCalendarGroups,
+        academicCalendarGroupId,
         academicCalendarByGroup,
         loadingAcademicGroup,
         selectAcademicCalendarGroup,

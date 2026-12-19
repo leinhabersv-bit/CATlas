@@ -532,8 +532,11 @@ export async function authenticateVtop(
       if (failure.error === 'INVALID_CAPTCHA' && retryCaptcha && destPage.statusCode < 400) {
         try {
           const retry = await retryCaptcha();
-          return await authenticateVtop(retry.sessionId, username, password, retry.captcha);
+          const result = await authenticateVtop(retry.sessionId, username, password, retry.captcha);
+          if(process.env.VERCEL==='1')console.info(JSON.stringify({event:'vtop_captcha_retry',outcome:result.success?'verified':'rejected',reason:result.success?undefined:result.error}));
+          return result;
         } catch (error) {
+          if(process.env.VERCEL==='1')console.info(JSON.stringify({event:'vtop_captcha_retry',outcome:'manual_required',reason:error instanceof VtopLoginRateLimit?'rate_limited':'challenge_not_recognized_or_unavailable'}));
           if (error instanceof VtopLoginRateLimit) return {success:false,error:'VTOP_RATE_LIMITED',message:'VTOP is limiting sign-in requests. Try again later.'};
           return failure;
         }

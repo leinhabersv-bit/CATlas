@@ -227,7 +227,7 @@ function personalSourceStatus(session: AppSession, data = repository, events = v
 }
 
 function moodleStatus(report: ReturnType<LmsConnector['getStatusReport']>, semesterId?: string) {
-  const checked=report.courseCheckSemester===semesterId ? report : {...report,courseAvailability:undefined,enrolledCourseCount:undefined,courseCheckSemester:undefined};
+  const checked=report.courseCheckSemester===semesterId ? report : {...report,courseMapping:undefined,courseAvailability:undefined,enrolledCourseCount:undefined,courseCheckSemester:undefined};
   if (!semesterId || !report.semesterId || report.semesterId === semesterId) return checked;
   return {...checked, status: checked.lastErrorMessage ? checked.status : report.isConfigured ? 'connected' : 'unconfigured', matchedCourses: undefined, itemsDetected: 0};
 }

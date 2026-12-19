@@ -153,6 +153,7 @@ describe('Moodle attended protocol with fictional data',()=>{
     const options={studentId:'SYNTHETIC',timetable:{semesterId:'CH202600001',registrations:[{courseCode:'TEST1001',classId:'CH01',faculty:'Iris Example'}]}};
     expect(await connector.sync(options)).toMatchObject({success:true,isPartial:false,normalizedEvents:[]});
     expect(connector.getStatusReport()).toMatchObject({courseAvailability:'empty',enrolledCourseCount:0,status:'live_synced'});
+    expect(connector.getStatusReport()).toMatchObject({calendarVerifiedAt:expect.any(String),calendarAssessmentCount:0,courseMapping:[]});
     enrolled.mockResolvedValue([{id:7,fullname:'OTHER2000',shortname:'OTHER2000'}]);
     calendar.mockResolvedValue([{...event,course:{id:7,shortname:'OTHER2000'}}]);
     expect(await connector.sync(options)).toMatchObject({success:true,isPartial:true,normalizedEvents:[{semesterVerification:'unverified'}]});
@@ -331,6 +332,12 @@ describe('Moodle attended protocol with fictional data',()=>{
     expect((await new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','password')).userId).toBe(42);
   });
 
+  it('reads explicit teacher contacts in newer Moodle markup and ignores manager or participant names',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
+    upstream([{body:'<div data-region="course-contacts"><p>Instructor: Dr. Iris Example</p><p>Manager: Other Person</p></div><div class="participants">Student: Ignore Person</div>'}]);
+    expect(await client.courseTeachers(session,7)).toBe('Teacher: Iris Example');
+  });
   it('strips honorifics from courseTeachers, filters empty cookies, resets stale PARSER_ERROR, and refuses to invent a fallback deadline time',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');
     const session={host:'lms.vit.ac.in',cookies:['MoodleSession=s'],sesskey:'syntheticKey',userId:42};

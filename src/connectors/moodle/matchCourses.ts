@@ -3,7 +3,13 @@ import type {MoodleCourse} from './moodleClient.js';
 
 const normalize = (value: string) => value.toUpperCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const contains = (text: string, value: string) => !!value && ` ${text} `.includes(` ${value} `);
-const normalizeFaculty = (value: string) => normalize(value).replace(/^(?:(?:DR|PROF|PROFESSOR|MR|MRS|MS)\s+)+/, '').trim();
+// VIT timetable names carry school codes; Moodle can display the same code
+// parenthesized or after a dash. Strip only explicit known school suffixes.
+const normalizeFaculty = (value: string) => normalize(value
+  .replace(/\s*(?:[-–]\s*|\(\s*)(?:SCOPE|SENSE|SAS|SCE|SSL|SCHOOL OF ADVANCED SCIENCES)\s*\)?\s*$/i,''))
+  .replace(/^(?:(?:DR|PROF|PROFESSOR|MR|MRS|MS)\s+)+/, '').trim();
+const academicTitle = (title:string) => normalize(title.replace(/\s*\(\s*(?:embedded\s+(?:theory|lab)|(?:theory|lab)\s+only|online\s+course|project\s+only|practical\s+only)\s*\)\s*$/i,''));
+
 // Section headings are not necessarily faculty names. Compare only known names exactly.
 export function sameFacultyLabel(a:string,b:string) {
   const label=(value:string)=>normalizeFaculty(value.replace(/^[^:]*:\s*/, '')).split(' ').filter(Boolean).sort().join(' ');
@@ -25,7 +31,7 @@ function facultyName(details = '') {
 export function courseCandidates(course: MoodleCourse, registrations: TimetableRegistration[]) {
   const title = normalize([course.fullname, course.shortname, course.idnumber].filter(Boolean).join(' '));
   return registrations.filter(registration => {
-    const courseTitle = normalize(registration.courseTitle || '');
+    const courseTitle = academicTitle(registration.courseTitle || '');
     return contains(title, normalize(registration.classId)) || hasCode(title, registration.courseCode) ||
       (courseTitle.length >= 8 && contains(title, courseTitle));
   });

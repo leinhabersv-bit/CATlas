@@ -79,7 +79,17 @@ export interface SourceConnectorResult<T> {
   metadata?: Record<string, unknown>;
 }
 
+export interface PortalCourseMapping {
+  title: string;
+  instructors: string[];
+  candidateCodes: string[];
+  state: 'matched' | 'no_registration' | 'instructor_missing' | 'instructor_mismatch_or_ambiguous';
+}
 export interface SourceStatusReport {
+  /** Evidence from this student's authenticated course list, tied to courseCheckSemester. */
+  courseMapping?: PortalCourseMapping[];
+  calendarVerifiedAt?: string;
+  calendarAssessmentCount?: number;
   courseAvailability?: 'empty' | 'unmatched' | 'matched';
   enrolledCourseCount?: number;
   courseCheckSemester?: string;

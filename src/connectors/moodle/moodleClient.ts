@@ -1,6 +1,6 @@
 import {retryAfterAt} from '../retryAfter.js';
 import https from 'node:https';
-import { assessmentDetails, calendarLinkDates, moduleSectionTeacher } from './assessmentHtml.js';
+import { assessmentDetails, calendarLinkDates, moduleSectionTeacher, courseInstructorNames } from './assessmentHtml.js';
 import type {IncomingHttpHeaders} from 'node:http';
 import {vtopHttpsAgent,isTransientHttpStatus,isTransientNetError,mergeCookies,inputValue} from '../vtop/vtopAuth.js';
 
@@ -193,9 +193,7 @@ export class MoodleClient {
     if(session.host!==this.host)fail('AUTH_EXPIRED','University session belongs to another portal. Reconnect this source.');
     const page = await this.request(`/course/info.php?id=${courseId}`, session.cookies, undefined, undefined, timeout);
     if (/name=["']password["']/i.test(page)) fail('AUTH_EXPIRED','University session expired. Sign in again.');
-    const teachers = /<ul\b[^>]*class=["'][^"']*\bteachers\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i.exec(page)?.[1];
-    return teachers?.replace(/\s+/g, ' ').replace(/<\/li\s*>/gi, '\n')
-      .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/\b(?:Dr|Prof|Mr|Mrs|Ms)(?:\.\s*|\s+)/gi, '');
+    return courseInstructorNames(page);
   }
 
   private readonly coursePages = new Map<number, string>();

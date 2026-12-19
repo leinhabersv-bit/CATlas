@@ -11,7 +11,7 @@ import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
 import { PasswordInput } from '../components/PasswordInput.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
-import { formatIstTime } from '../format.js';
+import { formatIstTime, formatIstDateTime } from '../format.js';
 import '../components/ui.css';
 
 function retryHint(report?: import('../types.js').SourceStatusReport) {
@@ -42,6 +42,24 @@ function sourceLabel(report?: import('../types.js').SourceStatusReport) {
   if (report?.status === 'live_synced') return 'Verified';
   if (report?.status === 'connected') return 'Signed in';
   return 'Not connected';
+}
+
+function PortalVerification({report}: {report?: import('../types.js').SourceStatusReport}) {
+  if (!report) return null;
+  const labels = {matched:'Matched to VTOP',no_registration:'No matching current registration',instructor_missing:'Instructor not published',instructor_mismatch_or_ambiguous:'Instructor or section not uniquely matched'};
+  return <>
+    {report.calendarVerifiedAt && report.calendarAssessmentCount !== undefined && <p className="workspace-note">Personal calendar checked: {report.calendarAssessmentCount === 0 ? 'no assessment records returned' : `${report.calendarAssessmentCount} assessment records returned`} on {formatIstDateTime(report.calendarVerifiedAt)}. Course verification is separate.</p>}
+    {!!report.courseMapping?.length && <details className="workspace-panel">
+      <summary className="workspace-disclosure">Course verification · {report.courseMapping.filter(course=>course.state==='matched').length}/{report.courseMapping.length} matched</summary>
+      <ul className="space-y-3 mt-3">
+        {report.courseMapping.map((course,i)=><li key={i} className="text-xs border-b border-[var(--line)] pb-2">
+          <strong>{course.title}</strong>
+          <p>{labels[course.state]}{course.candidateCodes.length ? ` · ${course.candidateCodes.join(', ')}` : ''}</p>
+          {!!course.instructors.length && <p>Instructor: {course.instructors.join(' / ')}</p>}
+        </li>)}
+      </ul>
+    </details>}
+  </>;
 }
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
@@ -310,6 +328,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         {renderPortalNote('LMS', sourceReports.lms)}
+        <PortalVerification report={sourceReports.lms}/>
         {retryHint(sourceReports.lms) && <p role="status" className="workspace-note">{retryHint(sourceReports.lms)}</p>}
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -365,6 +384,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         {renderPortalNote('VITOL', sourceReports.vitol)}
+        <PortalVerification report={sourceReports.vitol}/>
         {retryHint(sourceReports.vitol) && <p role="status" className="workspace-note">{retryHint(sourceReports.vitol)}</p>}
 
         <div className="flex flex-wrap items-center gap-2 pt-2">

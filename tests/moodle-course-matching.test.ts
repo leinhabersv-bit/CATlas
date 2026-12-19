@@ -17,6 +17,12 @@ describe('Moodle courses matched to a personal VTOP timetable', () => {
     ], timetable);
     expect([...matches].map(([id,row])=>[id,row.classId])).toEqual([[1,'CH001'],[2,'CH002']]);
   });
+  it('matches Moodle base titles to VTOP embedded subjects without fuzzy faculty matching',()=>{
+    const registration={...timetable[0]!,courseTitle:'Synthetic Programming ( Embedded Theory )',faculty:'IRIS EXAMPLE - SCOPE'};
+    const course={id:9,fullname:'Synthetic Programming',shortname:'Section A',teachers:'Teacher: Dr. Iris Example (SCOPE)'};
+    expect(matchCourses([course],[registration],true).get(9)?.classId).toBe(registration.classId);
+    expect(matchCourses([{...course,teachers:'Teacher: Iris Example Smith'}],[registration],true).size).toBe(0);
+  });
   it('does not guess between equivalent Moodle shells or timetable sections', () => {
     expect(matchCourses([
       {id:1, fullname:'TEST2000', shortname:'A'},

@@ -52,6 +52,9 @@ export interface UserPreferences {
 }
 
 export interface SourceStatusReport {
+  courseMapping?: import('../connectors/types.js').PortalCourseMapping[];
+  calendarVerifiedAt?: string;
+  calendarAssessmentCount?: number;
   courseAvailability?: 'empty' | 'unmatched' | 'matched';
   enrolledCourseCount?: number;
   courseCheckSemester?: string;

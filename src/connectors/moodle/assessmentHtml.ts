@@ -6,6 +6,33 @@ function documentOf(html: string) {
   const window = new Window({settings:{disableJavaScriptEvaluation:true,disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableIframePageLoading:true,disableComputedStyleRendering:true}});
   return {window,doc:new window.DOMParser().parseFromString(html, 'text/html')};
 }
+/**
+ * Moodle versions render teacher lists differently. Only read an explicit
+ * teacher/course-contact container, never the general participant list.
+ */
+export function courseInstructorNames(html:string):string|undefined {
+  const {window,doc}=documentOf(html);
+  try {
+    if(doc.querySelector('input[name="password"]'))throw new MoodleError('AUTH_EXPIRED','University session expired. Sign in again.');
+    const names=new Set<string>();
+    for(const container of doc.querySelectorAll('.teachers, [data-region="course-contacts"], .coursecontacts, .course-contacts')){
+      const rows=[...container.querySelectorAll('li, [data-region="course-contact"], .course-contact')];
+      // A single explicit teacher container can use a paragraph rather than a list.
+      for(const row of rows.length?rows:[...container.querySelectorAll('p')].length?[...container.querySelectorAll('p')]:[container]){
+        const value=row.textContent.replace(/\s+/g,' ').trim();
+        if(!value || value.length>180)continue;
+        const role=/^([^:]{1,45}):\s*(.+)$/.exec(value);
+        // A contact can also be a manager or administrator; those are not teachers.
+        if(role && !/^(?:teacher|course teacher|editing teacher|non-editing teacher|instructor|faculty(?: name)?|lecturer|professor)$/i.test(role[1]!.trim()))continue;
+        if(!role && !container.classList.contains('teachers'))continue;
+        const name=(role?role[2]!:value).replace(/^(?:(?:Dr|Prof|Professor|Mr|Mrs|Ms)(?:\.\s*|\s+))+/i,'').trim();
+        if(name && /\p{L}/u.test(name) && !/[<>@]/.test(name))names.add('Teacher: '+name);
+      }
+    }
+    return names.size?[...names].join('\n'):undefined;
+  }finally{void window.happyDOM.close();}
+}
+
 export function officialActivityUrl(raw: unknown, host: string, activity: 'assign'|'quiz') {
   if(typeof raw !== 'string') return undefined;
   try {

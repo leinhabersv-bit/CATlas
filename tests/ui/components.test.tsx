@@ -311,7 +311,7 @@ describe('UI Components Unit Tests', () => {
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(fetchVtopCaptcha).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('checkbox',{name:/automatically retry/i})).toBeNull();
-      expect(screen.getByText(/CATlas automatically retries once/)).toBeDefined();
+      expect(screen.getByText(/CATlas loads a fresh CAPTCHA/)).toBeDefined();
 
       fireEvent.change(screen.getByLabelText('VTOP username'), { target: { value: '21BCE1000' } });
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret-pass' } });

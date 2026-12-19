@@ -662,7 +662,7 @@ app.get(['/api/sources/vtop/captcha','/api/v1/login/challenge'], handleAsync(asy
 
 // 5.2 Real VTOP Login & Ingest
 app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Request, res: Response) => {
-  const { sessionId, username, password, captchaStr, syncAll = false, deferSync = false, autoCaptchaRetry = true } = req.body || {};
+  const { sessionId, username, password, captchaStr, syncAll = false, deferSync = false, autoCaptchaRetry = false } = req.body || {};
   if (![sessionId, username, password, captchaStr].every((v) => typeof v === 'string' && v.length > 0)) {
     return res.status(400).json({ success: false, error: 'MISSING_FIELDS' });
   }
@@ -678,19 +678,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   delete req.body.password;
   const priorSession = await loadSession(req);
   const authRes = await authenticateVtop(sessionId, username, password, captchaStr,
-    store ? id => store.takeCaptcha<VtopSessionState>(id) : undefined,
-    async () => {
-      const {solveCaptcha} = await import('./connectors/vtop/vtopCaptchaSolver.js');
-      const retry = await initVtopSession();
-      try {
-        const captcha = await solveCaptcha(retry.captchaImage);
-        if (!/^[A-Z2-9]{6}$/.test(captcha)) throw new Error('CAPTCHA_NOT_RECOGNIZED');
-        return {sessionId:retry.sessionId,captcha};
-      } catch (error) {
-        sessionMap.delete(retry.sessionId);
-        throw error;
-      }
-    });
+    store ? id => store.takeCaptcha<VtopSessionState>(id) : undefined);
   if (!authRes.success || !authRes.cookies || !authRes.authorizedID || !authRes.studentId || !authRes.csrf) {
     const error=authRes.error || 'AUTH_RESPONSE_UNRECOGNIZED';
     if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'vtop_sign_in_failed',stage:'verification',reason:error}));

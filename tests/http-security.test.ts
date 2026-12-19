@@ -208,12 +208,12 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     const data=await response.json();expect(data.statusReports.lms.isConfigured).toBe(false);expect(data.statusReports.vitol.isConfigured).toBe(false);
     expect(JSON.stringify(data)).not.toMatch(/privateVtop|privateAuthorized|exact VTOP password/);expect(JSON.stringify([...appSessions.values()])).not.toContain(' exact VTOP password ');
   });
-  it('always provides bounded CAPTCHA retry for attended sign-in, including older callers',async()=>{
+  it('requires user-entered CAPTCHA even when older callers request automatic retry',async()=>{
     const authenticate=vi.spyOn(vtopAuth,'authenticateVtop').mockResolvedValue({success:false,error:'INVALID_CAPTCHA'});
-    for(const legacy of [{},{autoCaptchaRetry:false}]) {
+    for(const legacy of [{},{autoCaptchaRetry:false},{autoCaptchaRetry:true}]) {
       const response=await request('/api/sources/vtop/login',undefined,{method:'POST',headers:{Cookie:'catalyst_login=browser-attempt','Content-Type':'application/json'},body:JSON.stringify({sessionId:'browser-attempt',username:'SYNTHETIC',password:'fixture',captchaStr:'MANUAL',...legacy})});
       expect(response.status).toBe(401);
-      expect(authenticate.mock.calls.at(-1)?.[5]).toBeTypeOf('function');
+      expect(authenticate.mock.calls.at(-1)?.[5]).toBeUndefined();
     }
   });
   it('does not send credentials to Moodle when VTOP rejects login and rejects separate cookie registration',async()=>{

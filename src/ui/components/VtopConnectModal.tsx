@@ -314,7 +314,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               )}
             </div>
 
-            <p className="text-xs text-[var(--text-muted)]">If VTOP rejects the CAPTCHA, CATlas automatically retries once with a fresh challenge. You can still enter a new CAPTCHA manually if needed.</p>
+            <p className="text-xs text-[var(--text-muted)]">If verification fails, CATlas loads a fresh CAPTCHA while keeping your sign-in details. Enter the new characters to continue.</p>
             {errorMessage && <p role="alert" className="text-sm text-[var(--bad)]">{errorMessage}</p>}
 
             <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">

@@ -45,6 +45,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const signInForm = useRef<HTMLFormElement>(null);
   const captchaInputRef = useRef<HTMLInputElement>(null);
   const [captchaStr, setCaptchaStr] = useState('');
+  const [autoCaptchaRetry, setAutoCaptchaRetry] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isPreparingSignIn, setIsPreparingSignIn] = useState(false);
   const [captchaImage, setCaptchaImage] = useState<string | null>(null);
@@ -93,6 +94,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     if (isOpen) {
       const initialUsername = studentIdRef.current || '';
       setIsSyncing(false);
+      setAutoCaptchaRetry(false);
       setIsChoosingPassword(false);
       setPasswordManagerMessage('');
       setErrorMessage(null);
@@ -193,6 +195,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       username: submittedUsername,
       password: submittedPassword,
       captchaStr: captchaStr.trim(),
+      ...(autoCaptchaRetry ? {autoCaptchaRetry:true} : {}),
       ...(syncAll ? {syncAll:true} : {}),
     }).finally(() => { loginInProgress.current = false; });
 
@@ -215,6 +218,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }
 
     setErrorMessage(res.message || 'VTOP authentication failed.');
+    if (res.error === 'VTOP_RATE_LIMITED') { setSessionId(null); setCaptchaImage(null); setCaptchaStr(''); return; }
     await prepareSignIn(false);
   };
 
@@ -313,6 +317,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               )}
             </div>
 
+            <label className="flex items-start gap-2 text-xs text-[var(--text-muted)]">
+              <input type="checkbox" checked={autoCaptchaRetry} onChange={event=>setAutoCaptchaRetry(event.target.checked)} disabled={isSyncing} />
+              Automatically retry once if VTOP rejects the CAPTCHA (optional).
+            </label>
             {errorMessage && <p role="alert" className="text-sm text-[var(--bad)]">{errorMessage}</p>}
 
             <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">

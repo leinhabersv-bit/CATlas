@@ -211,3 +211,11 @@ export interface SourceHealth {
   itemsChanged: number;
   itemsUnaltered: number;
 }
+
+export interface RawUpstreamPayload {
+  source: EventOrigin;
+  items: Array<Record<string, unknown>>;
+  isPartial?: boolean;
+  error?: string;
+  fetchedAt?: string;
+}

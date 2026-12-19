@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "outDir": "./dist",
+    "noEmit": true
+  },
+  "include": ["./src/**/*.ts", "../src/**/*.ts"],
+  "exclude": ["../src/ui/**/*", "./src/routes/login/**/*", "../src/connectors/vtop/bitmpas.ts"]
+}

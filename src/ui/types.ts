@@ -38,6 +38,19 @@ export type ScreenId =
 
 export type { ClassRoom, RoomDeadline } from '../domain/classrooms.js';
 
+/** Legacy UI preference contract retained for consumers of the compatibility types. */
+export interface UserPreferences {
+  theme: 'dark' | 'light' | 'system';
+  quietHoursEnabled: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  urgentShiftBypass: boolean;
+  lockScreenMasking: boolean;
+  inboxAlerts: boolean;
+  webPushAlerts: boolean;
+  emailDigest: boolean;
+}
+
 export interface SourceStatusReport {
   courseAvailability?: 'empty' | 'unmatched' | 'matched';
   enrolledCourseCount?: number;

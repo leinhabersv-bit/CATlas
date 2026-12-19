@@ -92,6 +92,65 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(result.csrf).toBe('rotated-csrf');
   });
 
+  it('verifies the second official page when the first is only an application shell',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([
+      {body:'<main>Loading student workspace</main>'},
+      {headers:{'set-cookie':['JSESSIONID=rotated; Path=/vtop']},body:'<main>Loading student workspace</main>'},
+      {body:protectedPage},
+    ]);
+    const result=await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL');
+    expect(result).toMatchObject({success:true,authorizedID:'server-issued-id',csrf:'rotated-csrf'});
+    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/login','/vtop/open/page','/vtop/content']);
+    expect(requests[2]!.options.headers.Cookie).toBe('JSESSIONID=rotated');
+    expect(requests.filter(r=>r.options.method==='POST')).toHaveLength(1);
+  });
+
+  it('does not try the alternate official page when access is denied',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([
+      {body:'<main>Loading student workspace</main>'},
+      {body:'<main>Access denied</main>'},
+    ]);
+    expect((await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).success).toBe(false);
+    expect(requests.map(r=>r.options.path)).toEqual(['/vtop/login','/vtop/open/page']);
+  });
+
+  it('uses a fresh attempt for one opted-in CAPTCHA retry and never loops',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([{body:'<p>Invalid Captcha</p>'},{body:'<p>Invalid Captcha</p>'}]);
+    const retry=vi.fn(async()=>{
+      sessionMap.set('fresh',{cookies:['JSESSIONID=fresh'],csrf:'new-csrf',createdAt:Date.now()});
+      return {sessionId:'fresh',captcha:'ABC234'};
+    });
+    const result=await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL',undefined,retry);
+    expect(result).toMatchObject({success:false,error:'INVALID_CAPTCHA'});
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(requests.filter(r=>r.options.method==='POST')).toHaveLength(2);
+    expect(sessionMap.has('fresh')).toBe(false);
+  });
+
+  it('can complete sign-in after a single explicitly accepted CAPTCHA retry',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
+    const requests=upstream([{body:'<p>Invalid Captcha</p>'},{body:protectedPage}]);
+    const retry=vi.fn(async()=>{
+      sessionMap.set('fresh',{cookies:['JSESSIONID=fresh'],csrf:'new-csrf',createdAt:Date.now()});
+      return {sessionId:'fresh',captcha:'ABC234'};
+    });
+    expect(await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL',undefined,retry)).toMatchObject({success:true,authorizedID:'server-issued-id'});
+    expect(requests.filter(r=>r.options.method==='POST')).toHaveLength(2);
+  });
+
+  it('does not retry a rejected password or rate limit',async()=>{
+    for(const reply of [{body:'<p>Invalid Password</p>'},{status:429,body:'<p>Invalid Captcha</p>'}]){
+      sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
+      upstream([reply]);
+      const retry=vi.fn();
+      expect((await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL',undefined,retry)).success).toBe(false);
+      expect(retry).not.toHaveBeenCalled();
+    }
+  });
+
   it('rejects wrong credentials even when the upstream returns HTTP 200',async()=>{
     sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
     upstream([{body:'<p>Invalid Login ID / Password</p>'}]);

@@ -526,7 +526,7 @@ export async function authenticateVtop(
     const pageHtml = visitedHtml.join('\n');
     const failure = vtopLoginFailure(pageHtml);
     if (failure) {
-      // Only one explicitly requested retry; never retry credentials, denial,
+      // Only one automatic retry after attended sign-in; never retry credentials, denial,
       // rate limits or extra security challenges. The replacement is consumed
       // in this request and never exposed as a second browser login token.
       if (failure.error === 'INVALID_CAPTCHA' && retryCaptcha && destPage.statusCode < 400) {

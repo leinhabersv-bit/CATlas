@@ -57,7 +57,7 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 
 ## Data accuracy and operational limits
 
-- The app session and university portal sessions have separate lifetimes. An expired upstream session may require attended CAPTCHA or reconnection. During an explicitly requested sign-in, an optional single CAPTCHA retry uses a fresh challenge; denied credentials, rate limits and extra security checks still require user action.
+- The app session and university portal sessions have separate lifetimes. An expired upstream session may require attended CAPTCHA or reconnection. During an explicitly requested sign-in, a single automatic CAPTCHA retry uses a fresh challenge; denied credentials, rate limits and extra security checks still require user action.
 - Source synchronization is on demand or opt-in background synchronization when enabled and supported by the deployment. It is not real-time publication monitoring. Assessments absent from the personal Moodle calendar can be missed.
 - Temporary outages retain previously verified data. Explicit activity permission denials and shared-faculty conflicts suppress affected activities. An assessment missing from a time-bounded calendar is not proof of cancellation.
 - Exact deadlines are taken from published timestamps. If fallback calendar HTML supplies only a date and the assessment page has no exact time, a successfully read assessment retains its published calendar day without an invented time. The sync is marked incomplete.

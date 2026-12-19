@@ -45,7 +45,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const signInForm = useRef<HTMLFormElement>(null);
   const captchaInputRef = useRef<HTMLInputElement>(null);
   const [captchaStr, setCaptchaStr] = useState('');
-  const [autoCaptchaRetry, setAutoCaptchaRetry] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isPreparingSignIn, setIsPreparingSignIn] = useState(false);
   const [captchaImage, setCaptchaImage] = useState<string | null>(null);
@@ -94,7 +93,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     if (isOpen) {
       const initialUsername = studentIdRef.current || '';
       setIsSyncing(false);
-      setAutoCaptchaRetry(false);
       setIsChoosingPassword(false);
       setPasswordManagerMessage('');
       setErrorMessage(null);
@@ -195,7 +193,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       username: submittedUsername,
       password: submittedPassword,
       captchaStr: captchaStr.trim(),
-      ...(autoCaptchaRetry ? {autoCaptchaRetry:true} : {}),
       ...(syncAll ? {syncAll:true} : {}),
     }).finally(() => { loginInProgress.current = false; });
 
@@ -317,10 +314,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               )}
             </div>
 
-            <label className="flex items-start gap-2 text-xs text-[var(--text-muted)]">
-              <input type="checkbox" checked={autoCaptchaRetry} onChange={event=>setAutoCaptchaRetry(event.target.checked)} disabled={isSyncing} />
-              Automatically retry once if VTOP rejects the CAPTCHA (optional).
-            </label>
+            <p className="text-xs text-[var(--text-muted)]">If VTOP rejects the CAPTCHA, CATlas automatically retries once with a fresh challenge. You can still enter a new CAPTCHA manually if needed.</p>
             {errorMessage && <p role="alert" className="text-sm text-[var(--bad)]">{errorMessage}</p>}
 
             <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">

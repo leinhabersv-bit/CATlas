@@ -22,7 +22,7 @@ import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../do
 type SyncJobView = {id:string; source:string; status:string; message?:string; automatic?:boolean; results?:import('../../connectors/syncResult.js').SourceSyncResults};
 type DailySyncPreference = {available:boolean; enabled:boolean};
 type VtopChallengeResult = {success:boolean;sessionId?:string;captchaImage?:string;error?:string;interactiveChallenge?:boolean};
-type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean; autoCaptchaRetry?:boolean};
+type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean};
 
 const VERBOSE_SYNC_MESSAGE_RE = /empty schedule|^(?:(?:VTOP|LMS|VITOL)\s+(?:updated|verified an empty schedule|updated partially|session could not be verified|requires sign-in|temporarily unavailable|access denied|is rate limited|needs semester verification|response could not be read|is not connected|sync queued|is syncing)|Verified source sync completed for\b|All sources synced\.|VTOP authentication verified(?:;|,))/i;
 

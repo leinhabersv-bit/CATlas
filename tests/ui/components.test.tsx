@@ -310,6 +310,8 @@ describe('UI Components Unit Tests', () => {
       const view = render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={onClose} />);
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(fetchVtopCaptcha).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('checkbox',{name:/automatically retry/i})).toBeNull();
+      expect(screen.getByText(/CATlas automatically retries once/)).toBeDefined();
 
       fireEvent.change(screen.getByLabelText('VTOP username'), { target: { value: '21BCE1000' } });
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret-pass' } });

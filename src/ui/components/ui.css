@@ -123,4 +123,5 @@
 .vx-diff__time { font-size: 0.75rem; color: var(--vx-muted); }
 .vx-diff__empty { padding: 20px; color: var(--vx-muted); font-family: var(--vx-font); }
 
+@media (max-width: 800px) { .vx-btn { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .vx-btn { transition: none; } }

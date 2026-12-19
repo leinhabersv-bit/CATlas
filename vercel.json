@@ -68,6 +68,12 @@
       "timezone": "Asia/Kolkata",
       "path": "/api/internal/daily-sync",
       "requestMethod": "GET"
+    },
+    "academic-freshness-check": {
+      "schedule": "*/30 * * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/internal/academic-freshness",
+      "requestMethod": "GET"
     }
   }
 }

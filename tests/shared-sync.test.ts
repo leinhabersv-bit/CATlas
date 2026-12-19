@@ -16,7 +16,9 @@ import {EventNormalizer} from '../src/adapters/normalizer.js';
 import vercelBackend from '../api/backend.js';
 import * as queue from '@vercel/queue';
 import * as webPush from 'web-push';
-import {examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
+import {academicReminderTimes,reminderCandidates,examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
+
+import {defaultPushPreferences,quietUntil,validPushPreferences} from '../src/domain/pushPreferences.js';
 
 vi.mock('@vercel/queue',{spy:true});
 vi.mock('web-push',{spy:true});
@@ -297,6 +299,87 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await storage.mutateRepository(owner,repo=>repo.saveEvent({...exam,status:'cancelled'}));
     await runExamPush(storage,message,dueAt);
     expect(deliver).toHaveBeenCalledOnce();
+  });
+
+  it('delivers opted-in academic reminders from persisted verified data without a portal session, suppresses revoked work, and deduplicates reconnect alerts',async()=>{
+    vi.stubEnv('CATALYST_PUSH_PUBLIC_KEY','fixture-public-key');
+    vi.stubEnv('CATALYST_PUSH_PRIVATE_KEY','fixture-private-key');
+    vi.stubEnv('VERCEL','1');
+    const enqueue=vi.spyOn(queue,'send').mockResolvedValue({messageId:'fixture'});
+    const deliver=vi.spyOn(webPush,'sendNotification').mockResolvedValue({statusCode:201,headers:{},body:''});
+    // The module-level spy is shared with the preceding legacy reminder test.
+    enqueue.mockClear();deliver.mockClear();
+    const owner='ACADEMIC_PUSH_OWNER';
+    const now=Date.now();
+    const event={...EventNormalizer.normalizeAssignment({sourceEventId:'da-1',courseCode:'TEST1001',deadline:new Date(now+3*3600000).toISOString()},owner),personalCalendarVerified:true};
+    const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/academic',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}};
+    await storage.saveExamPush(owner,subscription,now-1000);
+    await storage.mutateRepository(owner,repo=>{repo.saveEvent(event);repo.setAcademicPushVisibility(owner,[event]);repo.setPortalReconnect(owner,'vtop',true);repo.setPortalReconnect(owner,'vtop',true);});
+    const persisted=await secondInstance.getRepository(owner);
+    expect(persisted.getAllNotifications(owner)).toHaveLength(1);
+    expect(persisted.academicPushEligible(owner,event.id)).toBe(true);
+    await scheduleExamPush(storage,owner,now);
+    const reminder=academicReminderTimes(event).find(item=>item.leadMinutes===120)!;
+    const message={owner,eventId:event.id,dueAt:reminder.dueAt,leadMinutes:120};
+    expect(enqueue).toHaveBeenCalledWith('catalyst-exam-push',message,expect.any(Object));
+    await runExamPush(secondInstance,message,reminder.dueAt);
+    await runExamPush(secondInstance,message,reminder.dueAt);
+    expect(deliver).toHaveBeenCalledOnce();
+    const notice=persisted.getAllNotifications(owner)[0]!;
+    await runExamPush(storage,{owner,notificationId:notice.id},now+1000);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    await storage.mutateRepository(owner,repo=>{repo.setAcademicPushVisibility(owner,[]);repo.setPortalReconnect(owner,'vtop',false);});
+    await runExamPush(storage,{...message,dueAt:reminder.dueAt},reminder.dueAt);
+    await runExamPush(storage,{owner,notificationId:notice.id},now+2000);
+    expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it('catches up a short-notice quiz without scheduling two overdue reminders, and handles overnight quiet hours in IST',()=>{
+    const now=Date.parse('2026-12-14T23:15:00+05:30');
+    const quiz=EventNormalizer.normalizeQuiz({sourceEventId:'short',courseCode:'TEST1001',dueDate:new Date(now+10*60000).toISOString()},'OWNER');
+    expect(reminderCandidates(quiz,now).map(item=>item.leadMinutes)).toEqual([30]);
+    expect(reminderCandidates({...quiz,status:'completed'},now)).toEqual([]);
+    const preferences={...defaultPushPreferences,quietEnabled:true};
+    expect(quietUntil(preferences,now)).toBe(Date.parse('2026-12-15T07:00:00+05:30'));
+    expect(quietUntil(preferences,Date.parse('2026-12-15T10:00:00+05:30'))).toBeUndefined();
+    expect(validPushPreferences({...preferences,quietEnd:23})).toBe(false);
+  });
+  it('stores device preferences independently and rejects another owner',async()=>{
+    const sub={endpoint:'https://fcm.googleapis.com/fcm/send/prefs',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}};
+    await storage.saveExamPush('OWNER',sub,Date.now());
+    const id=sessionKey(sub.endpoint);
+    const prefs={...defaultPushPreferences,quizzes:false};
+    expect(await storage.updatePushPreferences('OTHER',id,prefs)).toBe(false);
+    expect(await storage.updatePushPreferences('OWNER',id,prefs)).toBe(true);
+    expect((await secondInstance.examPushSubscriptions('OWNER'))[0]?.preferences.quizzes).toBe(false);
+  });
+
+  it('throttles automatic checks across devices and rejects opt-out, invalid and foreign sessions',async()=>{
+    await storage.createSession('auto-session','AUTO_OWNER',{owner:'AUTO_OWNER'},future());
+    await storage.setDaily('AUTO_OWNER',false); // Existing account defaults enable scheduled sync; test explicit opt-out.
+    expect(await storage.reserveAutomaticJob('AUTO_OWNER','auto-session')).toBeUndefined();
+    await storage.setDaily('AUTO_OWNER',true);
+    expect(await storage.reserveAutomaticJob('AUTO_OWNER','unknown')).toBeUndefined();
+    expect(await storage.reserveAutomaticJob('OTHER','auto-session')).toBeUndefined();
+    const results=await Promise.all([storage.reserveAutomaticJob('AUTO_OWNER','auto-session'),secondInstance.reserveAutomaticJob('AUTO_OWNER','auto-session')]);
+    const job=results.find(Boolean)!;
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(job.automatic).toBe(true);
+    await storage.failUndispatchedJob(job.id);
+    expect(await secondInstance.reserveAutomaticJob('AUTO_OWNER','auto-session')).toBeUndefined();
+  });
+
+  it('selects only academic-notification subscribers for bounded background checks',async()=>{
+    const sub=(id:string)=>({endpoint:'https://fcm.googleapis.com/fcm/send/'+id,keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}});
+    for(const owner of ['ACTIVE','LEGACY','OPT_OUT','EXPIRED']){
+      await storage.createSession(owner,owner,{owner},owner==='EXPIRED'?Date.now()-1000:future());
+      await storage.saveExamPush(owner,sub(owner),owner==='LEGACY'?undefined:Date.now());
+    }
+    await storage.setDaily('OPT_OUT',false);
+    expect(await storage.academicFreshnessBatch(8)).toEqual([{owner:'ACTIVE',id:'ACTIVE'}]);
+    const job=await storage.reserveAutomaticJob('ACTIVE','ACTIVE');
+    expect(job?.automatic).toBe(true);
+    expect(await storage.academicFreshnessBatch(8)).toEqual([]);
   });
 
   it('returns source-specific outcomes and still queues Sync All after VTOP disconnect',async()=>{

@@ -1,5 +1,4 @@
 import React,{useState} from 'react';
-import {createPortal} from 'react-dom';
 import {ArrowRight, BookOpen, CalendarDays, ChevronDown, GraduationCap, Loader2, RefreshCw} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import type {SourceStatusReport} from '../types.js';
@@ -91,7 +90,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
         {syncJob && !isOffline && <span className="workspace-sync-short-label" aria-hidden="true">Sync…</span>}
       </span>
     </Button>
-    {open && createPortal(<Modal isOpen={open} onClose={()=>{if(!busy)setOpen(false);}} title="What would you like to sync?" maxWidth="sm" className="sync-picker">
+    {open && <Modal isOpen={open} onClose={()=>{if(!busy)setOpen(false);}} title="What would you like to sync?" maxWidth="lg" className="sync-picker">
       <div className="sync-options" aria-busy={busy !== null}>
         <p className="sync-intro">{isOffline
           ? 'Reconnect to sync. Your saved schedule is still available.'
@@ -147,6 +146,6 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
           ))}
         </ul>
       </details>
-    </Modal>, document.body)}
+    </Modal>}
   </>;
 }

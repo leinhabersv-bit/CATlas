@@ -2,6 +2,8 @@ const cacheName = 'catalyst-shell-' + __CATALYST_BUILD__;
 const appFiles = new Set(__CATALYST_FILES__);
 const release = __CATALYST_RELEASE__;
 const shellPrefix = 'catalyst-shell-';
+const pushDestinations = new Set(['/settings','/calendar','/assignments','/quizzes','/sources','/updates']);
+const safePushDestination = value => typeof value === 'string' && pushDestinations.has(value) ? value : '/calendar';
 
 self.addEventListener('push', event => {
   let message;
@@ -9,13 +11,13 @@ self.addEventListener('push', event => {
   if (typeof message?.title !== 'string' || typeof message.body !== 'string') return;
   event.waitUntil(self.registration.showNotification(message.title,{
     body:message.body, tag:message.tag, icon:'/icons/catlas-atlas-192.png',
-    data:{url:message.url === '/settings' ? '/settings' : '/calendar'},
+    data:{url:safePushDestination(message.url)},
   }));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const url = new URL(event.notification.data?.url === '/settings' ? '/settings' : '/calendar',self.location.origin).href;
+  const url = new URL(safePushDestination(event.notification.data?.url),self.location.origin).href;
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async windows=>{
     const open = windows.find(client=>client.url === url);
     return open ? open.focus() : self.clients.openWindow(url);

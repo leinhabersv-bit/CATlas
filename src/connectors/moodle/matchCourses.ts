@@ -3,6 +3,12 @@ import type {MoodleCourse} from './moodleClient.js';
 
 const normalize = (value: string) => value.toUpperCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const contains = (text: string, value: string) => !!value && ` ${text} `.includes(` ${value} `);
+const normalizeFaculty = (value: string) => normalize(value).replace(/^(?:(?:DR|PROF|PROFESSOR|MR|MRS|MS)\s+)+/, '').trim();
+// Section headings are not necessarily faculty names. Compare only known names exactly.
+export function sameFacultyLabel(a:string,b:string) {
+  const label=(value:string)=>normalizeFaculty(value.replace(/^[^:]*:\s*/, '')).split(' ').filter(Boolean).sort().join(' ');
+  return !!label(a) && label(a)===label(b);
+}
 // Accept separators between the alphabetic prefix and numeric part, not fuzzy subject names.
 function hasCode(title:string,raw:string){
   const code=normalize(raw);const parts=/^([A-Z]+)(\d+[A-Z]?)$/.exec(code);
@@ -10,7 +16,7 @@ function hasCode(title:string,raw:string){
 }
 
 function facultyName(details = '') {
-  const fields = details.split(/\s+[-–]\s+/).map(normalize);
+  const fields = details.split(/\s+[-–]\s+/).map(normalizeFaculty);
   return fields.find(field => /\p{L}/u.test(field) && field.split(' ').length >= 2)
     || fields.find(field => /\p{L}/u.test(field) && !/\d/.test(field))
     || '';
@@ -34,7 +40,7 @@ export function matchCourses(courses: MoodleCourse[], registrations: TimetableRe
     const title = normalize([course.fullname, course.shortname, course.idnumber].filter(Boolean).join(' '));
     const description = normalize(typeof course.summary === 'string' ? course.summary.replace(/<[^>]*>/g, ' ') : '');
     const teacherNames = (course.teachers || '').split('\n')
-      .map(teacher => normalize(teacher.replace(/^[^:]*:\s*/, '')));
+      .map(teacher => normalizeFaculty(teacher.replace(/^[^:]*:\s*/, '')));
     const scored = courseCandidates(course, uniqueRegistrations).flatMap(registration => {
       const exactClass = contains(title, normalize(registration.classId));
       const code = hasCode(title, registration.courseCode);

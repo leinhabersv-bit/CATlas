@@ -36,6 +36,12 @@ describe('Moodle courses matched to a personal VTOP timetable', () => {
   it('recognizes a course code separated by punctuation without weakening faculty matching',()=>{
     expect(matchCourses([{id:11,fullname:'TEST-1001',shortname:'A',teachers:'Teacher: Iris Example'}],[timetable[0]!],true).get(11)?.classId).toBe('CH001');
   });
+  it('matches honorifics consistently while keeping exact faculty identity',()=>{
+    const registration={...timetable[0]!,faculty:'9001 - Dr. Prof. Iris Example - School'};
+    const course={id:7,fullname:'TEST1001',shortname:'TEST1001',teachers:'Teacher: Professor Iris Example'};
+    expect(matchCourses([course],[registration],true).get(7)?.classId).toBe(registration.classId);
+    expect(matchCourses([{...course,teachers:'Teacher: Iris Example Smith'}],[registration],true).size).toBe(0);
+  });
   it('accepts a reordered exact faculty name without fuzzy matching',()=>{
     const matches=matchCourses([{id:7,fullname:'TEST1001',shortname:'A',teachers:'Teacher: Example Iris'}],[timetable[0]!],true);
     expect(matches.get(7)?.classId).toBe(timetable[0]!.classId);

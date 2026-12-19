@@ -19,7 +19,7 @@ import {
 
 import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../domain/classrooms.js';
 
-type SyncJobView = {id:string; source:string; status:string; message?:string; results?:import('../../connectors/syncResult.js').SourceSyncResults};
+type SyncJobView = {id:string; source:string; status:string; message?:string; automatic?:boolean; results?:import('../../connectors/syncResult.js').SourceSyncResults};
 type DailySyncPreference = {available:boolean; enabled:boolean};
 type VtopChallengeResult = {success:boolean;sessionId?:string;captchaImage?:string;error?:string;interactiveChallenge?:boolean};
 type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean};
@@ -368,6 +368,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         finishedJob.current = watchedJob;
         setSyncJob(null);
+        if(job.automatic){void refreshData();return;}
         const results = Object.values(job.results ?? {});
         const allOk = job.status === 'succeeded' && !results.some(result => result.state !== 'synchronized' && result.state !== 'verified_empty');
         const anySynced = hasSyncedSource(job.results);
@@ -505,6 +506,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAcademicCalendar(cached);
       return true;
     }
+    if (clean !== '__ALL_GROUPS__') {
+      const cached = academicCalendarByGroup[clean];
+      if (Array.isArray(cached) && cached.length > 0) {
+        setAcademicCalendar(cached);
+        return true;
+      }
+    }
     const epoch = authEpoch.current;
     setLoadingAcademicGroup(clean);
     try {
@@ -523,7 +531,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
       if (Array.isArray(data.groups) && data.groups.length > 0) setAcademicCalendarGroups(mergeCalendarGroups(data.groups));
-      if (data.byGroup && typeof data.byGroup === 'object') setAcademicCalendarByGroup(data.byGroup);
+      if (data.byGroup && typeof data.byGroup === 'object') {
+        setAcademicCalendarByGroup(current => ({ ...current, ...data.byGroup }));
+      }
       if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
       return true;
     } catch {
@@ -592,6 +602,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange',onVisibilityChange);
     };
   }, [forgetWorkspace,refreshData]);
+
+  // Opt-in foreground checks. The server enforces a per-owner 30-minute cooldown
+  // and queues only authorized portal sessions, even with multiple browser tabs.
+  useEffect(()=>{
+    if(!isAuthenticated||isOffline||!dailySync.available||!dailySync.enabled)return;
+    const epoch=authEpoch.current;
+    let lastCheck=0,busy=false,stopped=false;
+    const check=async()=>{
+      if(stopped||document.hidden||!navigator.onLine||busy||syncLock.current||syncJobRef.current||Date.now()-lastCheck<30*60000)return;
+      lastCheck=Date.now();busy=true;
+      try{
+        const response=await fetch('/api/sources/refresh-if-stale',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(15000)});
+        if(response.status===202){const data=await response.json();if(!stopped&&epoch===authEpoch.current&&data.job?.automatic)setSyncJob(data.job);}
+      }catch{/* Saved data and manual sync remain available. */}finally{busy=false;}
+    };
+    void check();
+    const timer=window.setInterval(()=>void check(),60000);
+    const resume=()=>{void check();};
+    window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
+    return()=>{stopped=true;window.clearInterval(timer);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
+  },[isAuthenticated,isOffline,dailySync.available,dailySync.enabled,currentUser?.studentId]);
 
   const vtopConfigured = sourceReports.vtop?.isConfigured === true;
   const vtopStatus = sourceReports.vtop?.status;

@@ -8,6 +8,7 @@ import {UpdatesScreen} from '../../src/ui/screens/UpdatesScreen.js';
 import {PortalWork} from '../../src/ui/screens/PortalWork.js';
 import {RoomsScreen} from '../../src/ui/screens/RoomsScreen.js';
 import {SourcesScreen} from '../../src/ui/screens/SourcesScreen.js';
+import {SettingsScreen} from '../../src/ui/screens/SettingsScreen.js';
 import {ExamTicketCard} from '../../src/ui/components/ExamTicketCard.js';
 import {VtopConnectModal} from '../../src/ui/components/VtopConnectModal.js';
 import {PasswordInput} from '../../src/ui/components/PasswordInput.js';
@@ -148,7 +149,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(lms.querySelector('a')?.href).toBe('https://lms.vit.ac.in/course/view.php?id=7');
     expect(lms.textContent).toContain('Iris Example');
     expect(lms.textContent).toContain('There are no assignments yet.');
-    expect(vitol.textContent).toContain('There are no quizzes yet.');
+    expect(vitol.textContent).toContain('Sync this source to check for assessments.');
   });
 
   it('shows clean empty-state copy when LMS and VITOL report empty course availability',()=>{
@@ -180,6 +181,15 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     await waitFor(()=>expect(state.mockApp.navigateTo).toHaveBeenCalledWith('room-detail',{roomId:'fake-room'}));
   });
 
+  it('keeps a quiz title and completion status separate from course mapping information',()=>{
+    render(<ExamTicketCard density="dashboard" event={{...exam('quiz-layout'),origin:'vitol',kind:'quiz',title:'Engineering Mathematics Quiz 1',status:'completed',semesterVerification:'unverified',personalCalendarVerified:true,startsAt:'10:00',dueAt:'2026-12-12T06:00:00Z'}}/>);
+    expect(screen.getByRole('heading',{name:'Engineering Mathematics Quiz 1'})).toBeDefined();
+    expect(screen.getByText('Completed',{exact:true})).toBeDefined();
+    expect(screen.getByText('From your portal · Course mapping pending')).toBeDefined();
+    expect(screen.getByText('Opens',{exact:true})).toBeDefined();
+    expect(screen.getByText('Closes',{exact:true})).toBeDefined();
+    expect(screen.queryByText('Personal calendar · faculty/semester unverified')).toBeNull();
+  });
   it('shows the assignment deadline and course without exam seating fields', () => {
     render(<ExamTicketCard event={{...exam('da'), origin:'lms', kind:'da', venue:'Sample venue', seatNo:'B12',
       startsAt:undefined, dueAt:'2026-12-12T20:00:00Z', title:'Sample assignment'}}/>);
@@ -845,7 +855,7 @@ describe('React authentication state',()=>{
     expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to refresh.')).toBeDefined();
   });
 
-  it('hides diagnostic lastErrorMessage strings in PortalWork and falls back to clean empty copy', () => {
+  it('hides diagnostic lastErrorMessage strings in PortalWork and distinguishes incomplete syncs', () => {
     state.mockApp.events = [];
     state.mockApp.sourceReports = {
       vtop: { status: 'live_synced' },
@@ -854,10 +864,10 @@ describe('React authentication state',()=>{
     };
     const view = render(<PortalWork source="lms" />);
     expect(screen.queryByText(/Some course or calendar details/)).toBeNull();
-    expect(screen.getByText('There are no assignments yet.')).toBeDefined();
+    expect(screen.getByText(/Some course details are pending verification/)).toBeDefined();
     view.rerender(<PortalWork source="vitol" />);
     expect(screen.queryByText(/VTOP account discovery is required/)).toBeNull();
-    expect(screen.getByText('There are no quizzes yet.')).toBeDefined();
+    expect(screen.getByText(/Some course details are pending verification/)).toBeDefined();
   });
 
   it('shows concise sync toast on async syncJob completion with verified_empty and partial results', async () => {
@@ -963,7 +973,7 @@ describe('React authentication state',()=>{
     expect(screen.getByTestId('events').textContent).toBe('0');
   });
 
-  it('renders combined academic calendar entries without any track switcher dropdown', async () => {
+  it('defaults to General Semester, lists only General-category tracks, and switches to General Flexible', async () => {
     state.mockApp = null;
     window.history.replaceState(null, '', '/calendar?skipIntro=true');
     try {
@@ -998,11 +1008,24 @@ describe('React authentication state',()=>{
         });
       }));
       render(<AppProvider><App /></AppProvider>);
-      await screen.findByText('Academic calendar synced · 2 entries');
-      expect(screen.queryByRole('combobox', { name: 'Select academic calendar group' })).toBeNull();
+      await screen.findByText('Academic calendar synced · 1 entries');
+
+      const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Select academic calendar group' });
+      expect(select.value).toBe('ALL');
+      const optionLabels = [...select.options].map(option => option.textContent);
+      expect(optionLabels).toEqual(['General Semester', 'General Flexible', 'General Freshers', 'General LAW']);
+      expect(optionLabels).not.toContain('Flexible Freshers');
+      expect(optionLabels).not.toContain('Cohort LAW');
+      expect(optionLabels).not.toContain('Flexible Research');
+      expect(optionLabels).not.toContain('Weekend Intra Semester');
+
       fireEvent.click(screen.getByRole('button', { name: 'Agenda', exact: true }));
       expect(screen.getByText('First Instructional Day')).toBeDefined();
-      expect(screen.getByText('Flexible Track Workshop')).toBeDefined();
+      expect(screen.queryByText('Flexible Track Workshop')).toBeNull();
+
+      fireEvent.change(select, { target: { value: 'ALL02' } });
+      await screen.findByText('Flexible Track Workshop');
+      expect(screen.queryByText('First Instructional Day')).toBeNull();
     } finally {
       window.history.replaceState(null, '', '/');
     }
@@ -1160,5 +1183,146 @@ describe('React authentication state',()=>{
     expect(screen.getByText('No upcoming exams in your saved schedule.')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Enter CAPTCHA' })).toBeDefined();
     expect(screen.getByText('No upcoming deadlines in your synced data.')).toBeDefined();
+  });
+
+  it('auto-loads ALL when empty and switches between General-category tracks via dropdown', async () => {
+    const selectAcademicCalendarGroup = vi.fn().mockResolvedValue(undefined);
+    const entryGeneral = {
+      id: 'acal-all-1',
+      date: '2026-11-24',
+      title: 'Regular Classes Begin',
+      type: 'instructional',
+      category: 'General',
+      semesterId: 'CH20262705',
+      classGroupId: 'ALL',
+    };
+    const entryFlexible = {
+      id: 'acal-all02-1',
+      date: '2026-11-24',
+      title: 'Flexible Course Review',
+      type: 'other',
+      category: 'General',
+      semesterId: 'CH20262705',
+      classGroupId: 'ALL02',
+    };
+    state.mockApp.academicCalendar = [];
+    state.mockApp.academicCalendarGroups = DEFAULT_CALENDAR_GROUPS;
+    state.mockApp.academicCalendarGroupId = 'ALL';
+    state.mockApp.academicCalendarByGroup = {};
+    state.mockApp.selectAcademicCalendarGroup = selectAcademicCalendarGroup;
+    state.mockApp.loadingAcademicGroup = null;
+
+    const view = render(<CalendarScreen onReconnectVtop={vi.fn()} />);
+    await waitFor(() => expect(selectAcademicCalendarGroup).toHaveBeenCalledWith('ALL'));
+    expect(selectAcademicCalendarGroup).not.toHaveBeenCalledWith('__ALL_GROUPS__');
+
+    const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Select academic calendar group' });
+    expect(select.value).toBe('ALL');
+    expect([...select.options].map(option => option.textContent)).toEqual([
+      'General Semester',
+      'General Flexible',
+      'General Freshers',
+      'General LAW',
+    ]);
+
+    state.mockApp.loadingAcademicGroup = 'ALL';
+    view.rerender(<CalendarScreen onReconnectVtop={vi.fn()} />);
+    expect(screen.getByText('Loading General Semester…')).toBeDefined();
+
+    state.mockApp.loadingAcademicGroup = null;
+    state.mockApp.academicCalendar = [entryGeneral];
+    state.mockApp.academicCalendarByGroup = {
+      ALL: [entryGeneral],
+      ALL02: [entryFlexible],
+    };
+    view.rerender(<CalendarScreen onReconnectVtop={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Inspect 2026-11-24/ }));
+    const details = screen.getByRole('region', { name: 'Selected date' });
+    expect(within(details).getByText('Regular Classes Begin')).toBeDefined();
+    expect(within(details).queryByText('Flexible Course Review')).toBeNull();
+    expect(within(details).getByText(/General Semester/)).toBeDefined();
+
+    fireEvent.change(select, { target: { value: 'ALL02' } });
+    expect(selectAcademicCalendarGroup).toHaveBeenCalledWith('ALL02');
+
+    state.mockApp.academicCalendarGroupId = 'ALL02';
+    view.rerender(<CalendarScreen onReconnectVtop={vi.fn()} />);
+    expect(within(details).getByText('Flexible Course Review')).toBeDefined();
+    expect(within(details).queryByText('Regular Classes Begin')).toBeNull();
+    expect(within(details).getByText(/General Flexible/)).toBeDefined();
+  });
+
+  it('orders Agenda upcoming dates before Earlier past dates and avoids academic detail/category duplication', () => {
+    state.mockApp.events = [
+      exam('past-old', '2026-08-11'),
+      exam('past-recent', '2026-10-15'),
+      exam('future-one', '2026-12-18'),
+    ];
+    state.mockApp.academicCalendar = [
+      {
+        id: 'acal-pongal',
+        date: '2026-12-19',
+        title: 'Pongal (Holiday)',
+        detail: '(Holiday)',
+        type: 'holiday',
+        category: 'Holiday',
+      },
+      {
+        id: 'acal-order',
+        date: '2026-12-20',
+        title: 'Instructional Day',
+        detail: '(Mon Day Order)',
+        type: 'instructional',
+        category: 'General',
+      },
+    ];
+    render(<CalendarScreen onReconnectVtop={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Agenda', exact: true }));
+
+    const agenda = document.querySelector('.calendar-agenda') as HTMLElement;
+    const allDates = [...agenda.querySelectorAll('time[datetime]')].map(el => el.getAttribute('datetime'));
+    expect(allDates).toEqual(['2026-12-18', '2026-12-19', '2026-12-20', '2026-10-15', '2026-08-11']);
+
+    const earlier = within(agenda).getByRole('region', { name: 'Earlier' });
+    expect(within(earlier).getByText('15 October 2026')).toBeDefined();
+    expect(within(earlier).getByText('11 August 2026')).toBeDefined();
+
+    const pongalRow = agenda.querySelector('[data-event-id="acal-pongal"]') as HTMLElement;
+    expect(pongalRow.querySelector('.catlas-acal-event-detail')).toBeNull();
+    expect(pongalRow.querySelector('.catlas-event-title-row')?.textContent).toBe('Pongal (Holiday) Holiday');
+    expect(pongalRow.querySelector('.calendar-event-meta')?.textContent).toBe('VTOP Academic Calendar · Holiday');
+
+    const orderRow = agenda.querySelector('[data-event-id="acal-order"]') as HTMLElement;
+    expect(orderRow.querySelector('.catlas-event-title-row')?.textContent).toBe('Instructional Day (Mon Day Order) Instructional Day');
+  });
+
+  it('renders uppercase exam kind pills, nowrap class IDs, sans-serif Updates filters, and accessible checkbox/select controls', () => {
+    state.mockApp.notifications = [];
+    state.mockApp.changes = [];
+    state.mockApp.dailySync = { available: true, enabled: false };
+    state.mockApp.sourceReports.vtop = {
+      status: 'connected',
+      isConfigured: true,
+      semesters: [{ id: 'CH20262701', label: 'Fall Semester 2026-27' }],
+      semesterId: 'CH20262701',
+    };
+    render(
+      <>
+        <ExamTicketCard event={{ ...exam('fat-1', '2026-12-12'), kind: 'fat', classId: 'CH2026270103038' }} />
+        <UpdatesScreen />
+        <SourcesScreen onOpenVtop={vi.fn()} />
+        <SettingsScreen />
+      </>
+    );
+    expect(screen.getByText('FAT')).toBeDefined();
+    expect(document.querySelector('.catlas-class-id')?.textContent).toBe('CH2026270103038');
+    const subtitle = screen.getByText('Academic changes and calendar alerts');
+    expect(subtitle.classList.contains('font-mono')).toBe(false);
+    expect(screen.getByRole('button', { name: 'All types' }).classList.contains('font-mono')).toBe(false);
+    expect(screen.getByRole('button', { name: 'All types' }).classList.contains('catlas-filter-pill')).toBe(true);
+    expect(screen.getByLabelText('Sync automatically').closest('label')?.classList.contains('catlas-checkbox-label')).toBe(true);
+    expect(screen.getByLabelText('Calendar alerts in Updates').closest('label')?.classList.contains('catlas-checkbox-label')).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'Academic semester' }).classList.contains('workspace-semester-select')).toBe(true);
   });
 });

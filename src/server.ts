@@ -22,6 +22,7 @@ import type { VtopSessionState } from './connectors/vtop/vtopAuth.js';
 import type { CanonicalEvent } from './domain/types.js';
 import { send } from '@vercel/queue';
 import { pushKeys, queueExamPushSweep, queueExamPushTest, scheduleExamPush, validExamSubscription, validPushEndpoint } from './engine/examPush.js';
+import {validPushPreferences} from './domain/pushPreferences.js';
 import type {ConnectorErrorCode} from './connectors/types.js';
 import {failedSource, sourceResult, summarizeSources} from './connectors/syncResult.js';
 import type {AcademicSource, SourceSyncResults} from './connectors/syncResult.js';
@@ -239,9 +240,16 @@ function visibleEvents(session: AppSession, data = repository) {
     // Preserve last verified records during outages. Explicitly linked older semesters stay filtered.
     if(event.origin==='vtop') return true;
     if(event.origin==='lms'||event.origin==='vitol'){
-      if (event.semesterVerification === 'unverified' && !event.semesterId) return true;
       const source=connectors[event.origin];
       const report=source.getStatusReport();
+      if (source.isAssessmentBlocked(event.sourceEventId)) return false;
+      // A personal portal record may be genuine even if the VTOP mapping is unknown.
+      // Never promote arbitrary old saved rows or a known previous-semester account.
+      if (event.semesterVerification === 'unverified' && !event.semesterId) {
+        if (semester && report.semesterId && report.semesterId!==semester) return false;
+        if (event.origin==='vitol' && semester && session.vitolSessionSemester && session.vitolSessionSemester!==semester) return false;
+        return event.personalCalendarVerified===true || (!semester && !report.semesterId && !connectors.vtop.getVerifiedTimetable());
+      }
       if (!semester && !report.lastSuccessfulSyncAt) return true;
       const verifiedSemester=semester || report.semesterId;
       if(!verifiedSemester || event.semesterId!==verifiedSemester) return false;
@@ -340,7 +348,7 @@ app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Resp
     return res.status(409).json({ success: false, error: 'VTOP_NOT_CONNECTED', message: 'Reconnect VTOP to load this academic calendar.' });
   }
   try {
-    const result = await vtop.syncAcademicCalendar(vtopSession, 15_000, rawGroup, true);
+    const result = await vtop.syncAcademicCalendar(vtopSession, rawGroup === '__ALL_GROUPS__' ? 25_000 : 15_000, rawGroup, true);
     if (vtop.getStatusReport().status === 'auth_required') {
       if (store && !await store.activeJob(session.user.studentId)) {
         await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
@@ -395,7 +403,11 @@ app.post('/api/v1/vtop-keepalive', handleAsync(async (req: Request, res: Respons
   const changed = !after || after.cookies !== before.cookies || after.csrfToken !== before.csrfToken ||
     afterStatus.retryAfterAt !== beforeStatus.retryAfterAt || afterStatus.status !== beforeStatus.status;
   if (store && changed && !await store.activeJob(session.user.studentId)) {
-    await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
+    const saved=await store.updateSession(sessionKey(session.token), session.revision!, saveSession(session)).catch(() => false);
+    if(saved&&afterStatus.status==='auth_required'){
+      await store.mutateRepository(session.user.studentId,data=>data.setPortalReconnect(session.user.studentId,'vtop',true)).catch(()=>{});
+      await scheduleExamPush(store,session.user.studentId).catch(()=>{});
+    }
   }
   return res.json({ success: true, alive: result, status: afterStatus.status });
 }));
@@ -763,7 +775,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   if (syncResult.errorClassification !== 'AUTH_EXPIRED') {
     const vtopSession = connector.getSession();
     if (vtopSession) {
-      await connector.syncAcademicCalendar(vtopSession, 12_000).catch(() => {});
+      await connector.syncAcademicCalendar(vtopSession, 20_000).catch(() => {});
     }
   }
   if (syncResult.success) {
@@ -798,8 +810,9 @@ const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const dailyAllowed = () => process.env.CATALYST_ALLOW_DAILY_SYNC === 'true';
 const academicSources = ['vtop','lms','vitol'] as const;
 const requestedSources = (source:SyncSource): readonly AcademicSource[] => source === 'all' ? academicSources : [source];
-const publicJob = (job: Pick<SyncJob,'id'|'source'|'status'|'message'|'results'>) => ({
+const publicJob = (job: Pick<SyncJob,'id'|'source'|'status'|'message'|'results'|'automatic'> & {daily_day?:string|null}) => ({
   id:job.id,source:job.source,status:job.status,message:job.message,
+  ...((job.automatic||job.daily_day)?{automatic:true}:{}),
   results: job.status === 'queued' || job.status === 'running'
     ? Object.fromEntries(requestedSources(job.source).map(source => [source,{state:job.status}]))
     : job.results,
@@ -834,7 +847,7 @@ function scheduleLocalJob(id: string) {
 
 async function performSync(session:AppSession, source:SyncSource, semesterId:string|undefined,
   stillAuthorized:()=>boolean|Promise<boolean>, accept:(source:Exclude<SyncSource,'all'>, events:CanonicalEvent[], partial:boolean)=>void,
-  existingSessionsOnly = false) {
+  existingSessionsOnly = false, frequent = false) {
   const connectors = getConnectors(session);
   const deadlineAt = Date.now() + 245_000;
   const credentialCache: {page?: Promise<string>; deadlineAt: number} = {deadlineAt};
@@ -852,7 +865,16 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       };
       timeout();
       const current = connectors[key].getSession();
-      if (existingSessionsOnly && !current) {
+      const report=connectors[key].getStatusReport();
+      // Frequent checks prioritize LMS/VITOL. A recent VTOP sync avoids repeating
+      // full exam, registration and academic-calendar requests every half hour.
+      if(frequent&&key==='vtop'&&current&&report.status==='live_synced'&&report.lastSuccessfulSyncAt&&Date.now()-Date.parse(report.lastSuccessfulSyncAt)<4*3600000)continue;
+      const vtopReport=connectors.vtop.getStatusReport();
+      const canRecover=key!=='vtop' && !!connectors.vtop.getSession() && vtopReport.status!=='auth_required' && !(vtopReport.retryAfterAt && vtopReport.retryAfterAt>Date.now()) && !(report.retryAfterAt && report.retryAfterAt>Date.now()) && (report.credentialsVerified||!!report.lastSuccessfulSyncAt) && (current||report.status==='auth_required');
+      if(existingSessionsOnly&&report.retryAfterAt&&report.retryAfterAt>Date.now()){
+        results[key]=failedSource('RATE_LIMITED',new Date().toISOString());failures[key]='RATE_LIMITED';continue;
+      }
+      if (existingSessionsOnly && !current && !canRecover) {
         results[key] = {state:'not_connected'};
         failures[key]='AUTH_EXPIRED';
         continue;
@@ -860,6 +882,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       const connectFromVtop = async (portal:'lms'|'vitol') => {
         dependency = 'vtop';
         const account = await connectors.vtop.fetchPortalAccount(portal, undefined, credentialCache);
+        if(existingSessionsOnly && portal==='vitol' && report.host && account.host!==report.host)throw new PortalCredentialError('AUTH_EXPIRED','VITOL account has changed. Confirm the published account in Sources.');
         if (!await stillAuthorized()) throw new PortalCredentialError('AUTH_EXPIRED','Application session expired.');
         dependency = undefined;
         await connectors[portal].authenticatePublished(account,timeout());
@@ -874,7 +897,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       let result = key === 'vtop'
         ? await connectors.vtop.sync({...options,deadlineAt:Math.min(deadlineAt,Date.now()+65_000)})
         : await connectors[key].sync(options);
-      if (!existingSessionsOnly && key !== 'vtop' && current && !result.success && result.errorClassification === 'AUTH_EXPIRED') {
+      if ((!existingSessionsOnly||canRecover) && key !== 'vtop' && current && !result.success && result.errorClassification === 'AUTH_EXPIRED') {
         await connectFromVtop(key);
         const renewedTimetable = key === 'vitol' ? connectors.vtop.getVerifiedTimetable() : timetable;
         result = await connectors[key].sync({...options,timetable:renewedTimetable});
@@ -884,7 +907,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       if (key === 'vtop' && result.errorClassification !== 'AUTH_EXPIRED') {
         const vtopSession = connectors.vtop.getSession();
         if (vtopSession && Date.now() < deadlineAt - 2000) {
-          await connectors.vtop.syncAcademicCalendar(vtopSession, Math.min(16_000, Math.max(2000, deadlineAt - Date.now()))).catch(() => {});
+          await connectors.vtop.syncAcademicCalendar(vtopSession, Math.min(24_000, Math.max(2000, deadlineAt - Date.now()))).catch(() => {});
         }
       }
       if (!result.success) {
@@ -935,19 +958,20 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     await store.finishJob(job,'auth_required','Sign in again to sync.');
     return;
   }
-  if (job.daily_day && (!dailyAllowed() || !await store.dailyEnabled(job.owner))) {
+  if ((job.daily_day||job.automatic) && (!dailyAllowed() || !await store.dailyEnabled(job.owner))) {
     await store.finishJob(job,'failed','Daily sync is turned off.');
     return;
   }
   const session = restoreSession('',saved.state,saved.revision);
+  const priorReports=personalSourceStatus(session);
   const accepted: Array<{source:Exclude<SyncSource,'all'>; events:CanonicalEvent[]; partial:boolean}> = [];
   const syncStarted = performance.now();
   const result = await performSync(session,job.source,job.semester ?? undefined,
     ()=>store.isSessionCurrent(job.session_id,saved.revision),
-    (source,events,partial)=>accepted.push({source,events,partial}),!!job.daily_day);
+    (source,events,partial)=>accepted.push({source,events,partial}),!!(job.daily_day||job.automatic),!!job.automatic);
   if (process.env.VERCEL === '1') {
     console.info(JSON.stringify({
-      event:'sync_attempt', source:job.source, daily:!!job.daily_day, queueWaitMs:job.queueWaitMs,
+      event:'sync_attempt', source:job.source, daily:!!job.daily_day, automatic:!!job.automatic, queueWaitMs:job.queueWaitMs,
       durationMs:Math.round(performance.now()-syncStarted),
       failures:result?.failures ?? {}, sessionChanged:!result,
     }));
@@ -957,7 +981,11 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     return;
   }
   const codes = Object.values(result.failures);
-  const authRequired = codes.length > 0 && codes.every(code=>code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED');
+  // A frequent job can intentionally skip a recently synced VTOP session.
+  // Missing Moodle sessions must not mark the whole account auth-required if
+  // another usable portal session remains; that would stop background discovery.
+  const anyUsablePortal=academicSources.some(source=>{const connector=getConnectors(session)[source];return !!connector.getSession()&&connector.getStatusReport().status!=='auth_required';});
+  const authRequired = codes.length > 0 && codes.every(code=>code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED') && (!job.automatic||!anyUsablePortal);
   const retry = !result.successes && codes.length > 0 && job.attempts < 3 &&
     codes.every(code=>['NETWORK_TIMEOUT','UPSTREAM_5XX'].includes(code));
   const status = retry ? 'queued' : result.successes ? 'succeeded' : authRequired ? 'auth_required' : 'failed';
@@ -969,11 +997,16 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     edit:data=>{
       const changeDetector = new ChangeDetector(data,new NotificationGenerator(data));
       for (const item of accepted) changeDetector.processBatch(item.source,item.events,item.partial,false);
+      data.setAcademicPushVisibility(job.owner,visibleEvents(session,data));
+      for(const source of requestedSources(job.source)){
+        const report=getConnectors(session)[source].getStatusReport();
+        const code=result.failures[source];
+        if(accepted.some(item=>item.source===source))data.setPortalReconnect(job.owner,source,false);
+        else if((code==='AUTH_EXPIRED'||code==='CAPTCHA_REQUIRED') && (priorReports[source].isConfigured||priorReports[source].lastSuccessfulSyncAt||report.status==='auth_required'))data.setPortalReconnect(job.owner,source,true);
+      }
     },
   });
-  if (accepted.some(item=>item.source==='vtop')) {
-    await scheduleExamPush(store,job.owner).catch(()=>console.warn('Exam reminders will retry scheduling in the daily sweep.'));
-  }
+  await scheduleExamPush(store,job.owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));
   return finished;
 }
 
@@ -1027,6 +1060,24 @@ app.get(['/api/sources/sync/:id','/api/v1/sync/:id'], handleAsync(async (req,res
   return res.json({success:true,job:publicJob(status.job)});
 }));
 
+app.post('/api/sources/refresh-if-stale',handleAsync(async(req,res)=>{
+  const session=await requireSession(req,res);
+  if(!session)return;
+  const store=sharedStorage();
+  if(!store||!dailyAllowed())return res.status(200).json({scheduled:false});
+  const connectors=getConnectors(session);
+  const ready=academicSources.some(source=>{
+    const report=connectors[source].getStatusReport();
+    return !!connectors[source].getSession()&&report.status!=='auth_required'&&!(report.retryAfterAt&&report.retryAfterAt>Date.now());
+  });
+  if(!ready)return res.json({scheduled:false});
+  const job=await store.reserveAutomaticJob(session.user.studentId,sessionKey(session.token));
+  if(!job)return res.json({scheduled:false});
+  const result=await enqueue(job);
+  if(!result.queued){if(result.sendFailed)await store.failUndispatchedJob(job.id).catch(()=>{});return res.status(503).json({scheduled:false});}
+  return res.status(202).json({scheduled:true,job:publicJob(job)});
+}));
+
 app.get('/api/sources/daily-sync', handleAsync(async (req,res) => {
   const session = await requireSession(req,res);
   if (!session) return;
@@ -1066,6 +1117,40 @@ app.get('/api/internal/daily-sync', handleAsync(async (req,res) => {
   return res.status(counts.failed ? 503 : 200).json(counts);
 }));
 
+// Bounded, oldest-first scheduled dispatch. The same database lease and
+// cooldown are shared with foreground checks, so multiple triggers cannot
+// continuously poll one student or bypass portal rate limits.
+async function scheduleAcademicFreshness() {
+  const store=sharedStorage();
+  if(!store||!dailyAllowed())return {queued:0,failed:0};
+  const configured=Number(process.env.CATALYST_FRESHNESS_BATCH_SIZE??'8');
+  const limit=Number.isFinite(configured)?Math.min(40,Math.max(1,Math.trunc(configured))):8;
+  const targets=await store.academicFreshnessBatch(limit);
+  let queued=0,failed=0;
+  for(const target of targets){
+    const job=await store.reserveAutomaticJob(target.owner,target.id);
+    if(!job)continue;
+    const result=await enqueue(job);
+    if(result.queued)queued++;
+    else{failed++;if(result.sendFailed)await store.failUndispatchedJob(job.id).catch(()=>{});}
+  }
+  return {queued,failed};
+}
+
+app.get('/api/internal/academic-freshness',handleAsync(async(req,res)=>{
+  const secret=process.env.CRON_SECRET;
+  const header=req.get('authorization')||'';
+  if(!secret||!crypto.timingSafeEqual(Buffer.from(sessionKey(header)),Buffer.from(sessionKey('Bearer '+secret))))return res.status(401).end();
+  if(!dailyAllowed()||process.env.CATALYST_DISABLE_FREQUENT_SYNC==='true')return res.json({scheduled:false});
+  const slot=Math.floor(Date.now()/1800000);
+  if(process.env.VERCEL==='1'){
+    await send(queueTopic,{freshness:slot},{idempotencyKey:'academic-freshness-'+slot,retentionSeconds:1800});
+    return res.status(202).json({scheduled:true});
+  }
+  const result=await scheduleAcademicFreshness();
+  return res.status(result.failed?503:200).json(result);
+}));
+
 async function scheduleDailyBatches(day:string) {
   const store = sharedStorage()!;
   let queued = 0;
@@ -1097,6 +1182,15 @@ async function scheduleDailyBatches(day:string) {
 }
 
 export async function runSyncMessage(payload:unknown) {
+  const freshness=(payload as {freshness?:unknown}|null)?.freshness;
+  if(freshness!==undefined){
+    if(typeof freshness==='number'&&Number.isInteger(freshness)&&freshness<=Math.floor(Date.now()/1800000)&&freshness>=Math.floor(Date.now()/1800000)-1&&dailyAllowed()&&process.env.CATALYST_DISABLE_FREQUENT_SYNC!=='true'){
+      const result=await scheduleAcademicFreshness();
+      console.info(JSON.stringify({event:'academic_freshness_dispatch',...result}));
+      if(result.failed)throw new Error('Some academic freshness jobs could not be queued.');
+    }
+    return;
+  }
   const value = (payload as {daily?:unknown} | null)?.daily;
   if (value === undefined) return runQueuedSync(payload);
   if (dailyAllowed() && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -1118,9 +1212,12 @@ app.post('/api/exam-push',handleAsync(async(req,res)=>{
   if (!store || !pushKeys()) return res.status(503).json({error:'PUSH_UNAVAILABLE'});
   if (!validExamSubscription(req.body)) return res.status(400).json({error:'INVALID_SUBSCRIPTION'});
   const owner=session.user.studentId;
-  await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}});
-  await scheduleExamPush(store,owner).catch(()=>console.warn('Exam reminders will retry scheduling in the daily sweep.'));
-  res.status(201).json({enabled:true});
+  const existing=(await store.examPushSubscriptions(owner)).find(device=>device.id===sessionKey(req.body.endpoint));
+  const academicSince=(req.body as {academic?:unknown}).academic===true ? existing?.academicSince??Date.now() : existing?.academicSince;
+  await store.saveExamPush(owner,{endpoint:req.body.endpoint,keys:{p256dh:req.body.keys.p256dh,auth:req.body.keys.auth}},academicSince,existing?.preferences);
+  if(academicSince)await store.mutateRepository(owner,data=>data.setAcademicPushVisibility(owner,visibleEvents(session,data)));
+  await scheduleExamPush(store,owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));
+  res.status(201).json({enabled:true,academic:!!academicSince});
 }));
 
 app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
@@ -1128,7 +1225,7 @@ app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
   if (!session) return;
   const store=sharedStorage();
   if (!store || !pushKeys()) return res.status(503).json({error:'PUSH_UNAVAILABLE'});
-  if (!validPushEndpoint(req.body?.endpoint) || !['status','disable','test'].includes(req.body?.action)) {
+  if (!validPushEndpoint(req.body?.endpoint) || !['status','disable','test','preferences'].includes(req.body?.action)) {
     return res.status(400).json({error:'INVALID_DEVICE'});
   }
   const owner=session.user.studentId;
@@ -1137,7 +1234,16 @@ app.post('/api/exam-push/device',handleAsync(async(req,res)=>{
     await store.deleteExamPush(owner,id);
     return res.json({enabled:false});
   }
-  if (req.body.action==='status') return res.json({enabled:await store.hasExamPush(owner,id)});
+  if(req.body.action==='status'){
+    const device=(await store.examPushSubscriptions(owner)).find(item=>item.id===id);
+    return res.json({enabled:!!device,academic:!!device?.academicSince,preferences:device?.preferences});
+  }
+  if(req.body.action==='preferences'){
+    if(!validPushPreferences(req.body.preferences))return res.status(400).json({error:'INVALID_PREFERENCES'});
+    if(!await store.updatePushPreferences(owner,id,req.body.preferences))return res.status(410).json({error:'DEVICE_NOT_REGISTERED'});
+    await scheduleExamPush(store,owner).catch(()=>{});
+    return res.json({enabled:true,academic:true,preferences:req.body.preferences});
+  }
   if (!await store.hasExamPush(owner,id)) return res.status(410).json({error:'DEVICE_NOT_REGISTERED'});
   const minute=Math.floor(Date.now()/60000);
   const claimId=sessionKey('test:'+id+':'+minute);
@@ -1321,6 +1427,10 @@ app.post('/api/sources/disconnect',handleAsync(async (req,res)=>{
   if (store && (await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))) {
     return res.status(409).json({success:false,error:'SESSION_CHANGED'});
   }
+  if(store)await store.mutateRepository(session.user.studentId,data=>{
+    data.setPortalReconnect(session.user.studentId,source as 'vtop'|'lms'|'vitol',false);
+    data.setAcademicPushVisibility(session.user.studentId,visibleEvents(session,data).filter(event=>event.origin!==source));
+  });
   return res.json({success:true});
 }));
 

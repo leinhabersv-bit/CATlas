@@ -17,6 +17,7 @@ export interface PersistedRepositoryState {
   sourceHealth: Record<EventOrigin, SourceHealth>;
   savedAt: string;
   plannerAlerts?: Array<[string, {enabled:boolean; read:Array<[string, number]>}]>;
+  academicPush?: Array<[string,{eventIds:string[];reconnect:string[]}]>;
 }
 
 /**
@@ -31,6 +32,7 @@ export class AcademicEventRepository {
   private notifications: NotificationRecord[] = [];
   private plannerAlerts = new Map<string, {enabled:boolean; read:Array<[string, number]>}>();
   private sourceHealthMap: Map<EventOrigin, SourceHealth> = new Map();
+  private academicPush = new Map<string,{eventIds:string[];reconnect:string[]}>();
 
   constructor(private persistenceFilePath?: string | null, snapshot?: PersistedRepositoryState) {
     if (snapshot) {
@@ -46,7 +48,7 @@ export class AcademicEventRepository {
     return {
       events: [...this.events.values()], versions: this.versions, fieldChanges: this.fieldChanges,
       notifications: this.notifications, sourceHealth: this.getAllSourceHealth(),
-      plannerAlerts: [...this.plannerAlerts],
+      plannerAlerts: [...this.plannerAlerts], academicPush:[...this.academicPush],
       savedAt: new Date().toISOString(),
     };
   }
@@ -61,6 +63,7 @@ export class AcademicEventRepository {
     this.fieldChanges = Array.isArray(data.fieldChanges) ? data.fieldChanges : [];
     this.notifications = Array.isArray(data.notifications) ? data.notifications : [];
     this.plannerAlerts = new Map(data.plannerAlerts ?? []);
+    this.academicPush = new Map(data.academicPush ?? []);
     if (data.sourceHealth) {
       this.sourceHealthMap = new Map(Object.entries(data.sourceHealth) as [EventOrigin, SourceHealth][]);
     }
@@ -133,11 +136,36 @@ export class AcademicEventRepository {
     this.versions = [];
     this.fieldChanges = [];
     this.notifications = [];
-    this.plannerAlerts.clear();
+    this.plannerAlerts.clear();this.academicPush.clear();
     this.resetHealth();
     this.saveToFile();
   }
 
+  // Push eligibility is persisted with the same transaction as the verified event snapshot.
+  // A worker must not send an alert for an event hidden by the student's portal filters.
+  public setAcademicPushVisibility(owner:string,events:CanonicalEvent[]) {
+    const context=this.academicPush.get(owner) ?? {eventIds:[],reconnect:[]};
+    context.eventIds=events.filter(event=>event.ownerUserId===owner && event.provenance==='official' && (event.origin==='vtop' || ((event.origin==='lms'||event.origin==='vitol') && (event.semesterVerification==='verified'||event.personalCalendarVerified===true)))).map(event=>event.id);
+    this.academicPush.set(owner,context);this.saveToFile();
+  }
+  public academicPushEligible(owner:string,eventId:string) {
+    return this.academicPush.get(owner)?.eventIds.includes(eventId)===true;
+  }
+  public portalReconnectPending(owner:string,source:string) {
+    return this.academicPush.get(owner)?.reconnect.includes(source)===true;
+  }
+  public setPortalReconnect(owner:string,source:'vtop'|'lms'|'vitol',required:boolean) {
+    const context=this.academicPush.get(owner) ?? {eventIds:[],reconnect:[]};
+    const previous=context.reconnect.includes(source);
+    if(previous===required)return;
+    context.reconnect=required?[...context.reconnect,source]:context.reconnect.filter(item=>item!==source);
+    this.academicPush.set(owner,context);
+    if(required){
+      const now=new Date().toISOString();
+      this.saveNotification({id:crypto.randomUUID(),userId:owner,notificationType:'source_health_alert',channel:'in_app',title:'Reconnect '+source.toUpperCase(),body:'Your university session expired. Reconnect to receive fresh updates. Saved reminders remain available.',payload:{source},idempotencyKey:owner+':reconnect:'+source+':'+now,isRead:false,createdAt:now});
+    }
+    this.saveToFile();
+  }
   // --- Events ---
   public getBySourceEventId(sourceEventId: string, ownerUserId?: string): CanonicalEvent | undefined {
     if (ownerUserId) {

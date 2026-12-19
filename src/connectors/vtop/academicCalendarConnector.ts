@@ -318,36 +318,56 @@ export class VtopAcademicCalendarConnector {
     const perReqTimeout = options.timeoutMs ?? 8000;
     let succeededMonths = 0;
     let lastError: unknown;
+    const batchSize = 3;
+    let stopFetching = false;
 
-    for (const calDate of months) {
+    for (let i = 0; i < months.length; i += batchSize) {
+      if (stopFetching) break;
       if (options.deadlineAt !== undefined && Date.now() >= options.deadlineAt - 1500) {
         break;
       }
-      const remaining = options.deadlineAt !== undefined
-        ? Math.max(1000, Math.min(perReqTimeout, options.deadlineAt - Date.now() - 500))
-        : perReqTimeout;
-      const body = new URLSearchParams({
-        authorizedID: options.authorizedId,
-        semSubId: options.semesterId,
-        calDate,
-        classGroupId,
-        _csrf: options.csrfToken,
-        x: Date.now().toString(),
-      }).toString();
+      const batch = months.slice(i, i + batchSize);
+      const results = await Promise.all(
+        batch.map(async (calDate) => {
+          if (options.deadlineAt !== undefined && Date.now() >= options.deadlineAt - 1500) {
+            return null;
+          }
+          const remaining = options.deadlineAt !== undefined
+            ? Math.max(1000, Math.min(perReqTimeout, options.deadlineAt - Date.now() - 500))
+            : perReqTimeout;
+          const body = new URLSearchParams({
+            authorizedID: options.authorizedId,
+            semSubId: options.semesterId,
+            calDate,
+            classGroupId,
+            _csrf: options.csrfToken,
+            x: Date.now().toString(),
+          }).toString();
 
-      try {
-        const html = await post('/vtop/processViewCalendar', body, remaining);
+          try {
+            const html = await post('/vtop/processViewCalendar', body, remaining);
+            return { calDate, html, error: undefined };
+          } catch (err) {
+            return { calDate, html: undefined, error: err };
+          }
+        })
+      );
+
+      for (const res of results) {
+        if (!res) continue;
+        if (res.error !== undefined) {
+          lastError = res.error;
+          const code = (res.error as { code?: string } | null)?.code;
+          if (code === 'AUTH_EXPIRED' || code === 'RATE_LIMITED' || code === 'ACCESS_DENIED') {
+            stopFetching = true;
+          }
+          // One missing/unpublished month must not erase other verified months or fail exam sync.
+          continue;
+        }
         succeededMonths++;
-        for (const entry of parseAcademicCalendarHtml(html, options.semesterId, calDate, classGroupId)) {
+        for (const entry of parseAcademicCalendarHtml(res.html!, options.semesterId, res.calDate, classGroupId)) {
           all.set(entry.id, entry);
         }
-      } catch (err) {
-        lastError = err;
-        const code = (err as { code?: string } | null)?.code;
-        if (code === 'AUTH_EXPIRED' || code === 'RATE_LIMITED' || code === 'ACCESS_DENIED') {
-          break;
-        }
-        // One missing/unpublished month must not erase other verified months or fail exam sync.
       }
     }
 

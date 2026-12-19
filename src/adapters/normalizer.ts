@@ -32,6 +32,7 @@ export interface RawAssignmentItem {
   courseName?: string;
   assignmentName?: string;
   deadline?: string; // e.g. "2026-11-28 23:59:00"
+  calendarDate?: string;
   isCompleted?: boolean;
   classId?: string;
 }
@@ -47,6 +48,7 @@ export interface RawQuizItem {
   quizTitle?: string;
   openDate?: string;
   dueDate?: string;
+  calendarDate?: string;
   classId?: string;
 }
 
@@ -167,8 +169,9 @@ export class EventNormalizer {
     const dueAt = toIsoSafe(raw.deadline);
     const status: EventStatus = raw.isCompleted ? 'completed' : 'scheduled';
 
+    const calendarDate = dueAt ? undefined : raw.calendarDate;
     const materialHash = computeMaterialHash({
-      dueAt,
+      dueAt, calendarDate,
       status,
     });
 
@@ -183,7 +186,7 @@ export class EventNormalizer {
       courseTitle: raw.courseName,
       submissionUrl: raw.submissionUrl,
       classId,
-      dueAt,
+      dueAt, calendarDate,
       status,
       completionVerified: typeof raw.isCompleted === 'boolean',
       provenance: 'official',
@@ -220,10 +223,11 @@ export class EventNormalizer {
     const dueAt = toIsoSafe(raw.dueDate);
     const status: EventStatus = raw.isCompleted ? 'completed' : 'scheduled';
 
+    const calendarDate = dueAt || startsOn ? undefined : raw.calendarDate;
     const materialHash = computeMaterialHash({
       startsOn,
       startsAt,
-      dueAt,
+      dueAt, calendarDate,
       status,
     });
 
@@ -240,7 +244,7 @@ export class EventNormalizer {
       classId,
       startsOn,
       startsAt,
-      dueAt,
+      dueAt, calendarDate,
       status,
       completionVerified: typeof raw.isCompleted === 'boolean',
       provenance: 'official',

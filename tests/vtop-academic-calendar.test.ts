@@ -383,4 +383,97 @@ describe('VTOP Academic Calendar Connector', () => {
     await expect(vtop.syncAcademicCalendar(vtop.getSession()!, 8000, 'ALL')).rejects.toThrow('Calendar outage');
     expect(vtop.getAcademicCalendarByGroup().ALL).toHaveLength(1);
   });
+
+  it('syncs all calendar tracks into byGroup for default sync and __ALL_GROUPS__ while reusing cached primary', async () => {
+    const requestedGroups: string[] = [];
+    vi.spyOn(https, 'request').mockImplementation(((options: any, callback: any) => {
+      const request = new EventEmitter() as any;
+      let body = '';
+      request.write = (chunk: string) => { body += chunk; };
+      request.destroy = vi.fn();
+      request.end = () => {
+        const path = String(options?.path || '');
+        const params = new URLSearchParams(body);
+        let replyBody = '';
+        if (path === '/vtop/academics/common/CalendarPreview') {
+          replyBody = `
+            <select name="semesterSubId">
+              <option value="CH20262705" selected>Winter Semester 2026-27</option>
+            </select>
+            <select name="classGroupId">
+              <option value="ALL">General Semester</option>
+              <option value="ALL02">General Flexible</option>
+              <option value="WEI">Weekend Intra Semester</option>
+            </select>
+          `;
+        } else if (path === '/vtop/processViewCalendar') {
+          const calDate = params.get('calDate');
+          const classGroupId = params.get('classGroupId') || 'ALL';
+          requestedGroups.push(classGroupId);
+          if (calDate === '01-DEC-2026') {
+            replyBody = `
+              <h4>DECEMBER 2026</h4>
+              <table class="calendar-table">
+                <tr><td><span>2</span><span>${classGroupId} Instructional Day</span></td></tr>
+              </table>
+            `;
+          } else {
+            replyBody = `<h4>${calDate}</h4><table class="calendar-table"></table>`;
+          }
+        }
+        const response = new EventEmitter() as any;
+        response.statusCode = 200;
+        response.headers = {};
+        callback(response);
+        if (replyBody) response.emit('data', Buffer.from(replyBody));
+        response.emit('end');
+      };
+      return request;
+    }) as any);
+
+    const vtop = new VtopConnector();
+    vtop.setSession({
+      source: 'vtop',
+      cookies: 'JSESSIONID=test-session',
+      authorizedId: '24BCE1234',
+      csrfToken: 'csrf-123',
+      createdAt: new Date().toISOString(),
+    }, false, true);
+
+    const defaultResult = await vtop.syncAcademicCalendar(vtop.getSession()!, 15000, undefined, true);
+    expect(defaultResult.groupId).toBe('ALL');
+    expect(Object.keys(defaultResult.byGroup)).toEqual(
+      expect.arrayContaining(['ALL', 'ALL02', 'ALL03', 'ALL05', 'ALL06', 'ALL08', 'ALL11', 'WEI'])
+    );
+    expect(defaultResult.byGroup.ALL?.[0]?.title).toBe('ALL Instructional Day');
+    expect(defaultResult.byGroup.ALL02?.[0]?.title).toBe('ALL02 Instructional Day');
+    expect(defaultResult.byGroup.WEI?.[0]?.title).toBe('WEI Instructional Day');
+
+    // Now test __ALL_GROUPS__ reusing cached primary group (ALL) when only ALL is populated
+    const cachedAll = defaultResult.byGroup.ALL!;
+    const vtopPartial = new VtopConnector();
+    vtopPartial.setSession({
+      source: 'vtop',
+      cookies: 'JSESSIONID=test-session',
+      authorizedId: '24BCE1234',
+      csrfToken: 'csrf-123',
+      createdAt: new Date().toISOString(),
+    }, false, true);
+    const seed = vtopPartial.exportState();
+    vtopPartial.restoreState({
+      ...seed,
+      academicCalendar: cachedAll,
+      academicCalendarGroups: DEFAULT_CALENDAR_GROUPS,
+      academicCalendarByGroup: { ALL: cachedAll },
+      report: { ...seed.report, semesterId: 'CH20262705' },
+    });
+    requestedGroups.length = 0;
+    const allGroupsResult = await vtopPartial.syncAcademicCalendar(vtopPartial.getSession()!, 15000, '__ALL_GROUPS__');
+    expect(requestedGroups).not.toContain('ALL');
+    expect(requestedGroups).toContain('ALL02');
+    expect(requestedGroups).toContain('WEI');
+    expect(allGroupsResult.byGroup.ALL).toHaveLength(1);
+    expect(allGroupsResult.byGroup.ALL02?.[0]?.title).toBe('ALL02 Instructional Day');
+    expect(allGroupsResult.byGroup.WEI?.[0]?.title).toBe('WEI Instructional Day');
+  });
 });

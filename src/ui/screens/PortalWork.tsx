@@ -17,12 +17,14 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
       ? 'We do this for your safety — just enter the CAPTCHA to refresh.'
       : report?.lastErrorCode === 'RATE_LIMITED'
         ? 'Please wait a moment and try syncing again.'
-        : undefined;
+        : report?.status === 'degraded'
+          ? 'Some course details are pending verification. Showing available assessments. Sync again to refresh.'
+          : undefined;
   const courses=report?.matchedCourses;
   const assessments=events.filter(event=>event.origin===source)
     .sort((a,b)=>{
-      const aDate=a.dueAt || a.startsOn;
-      const bDate=b.dueAt || b.startsOn;
+      const aDate=a.dueAt || a.startsOn || a.calendarDate;
+      const bDate=b.dueAt || b.startsOn || b.calendarDate;
       if (!aDate && !bDate) return 0;
       if (!aDate) return 1;
       if (!bDate) return -1;
@@ -53,7 +55,7 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
     {visible.length ? <div className="space-y-3">
       {compact ? visible.map(event=><ExamTicketCard key={event.id} event={event} density="dashboard"/>) :
         ([['Upcoming / pending',upcoming],['Overdue / past',overdue],['Completed / cancelled',finished]] as const).map(([label,items])=>items.length>0&&<section key={label} className="workspace-panel space-y-3"><h2 className="font-semibold">{label} · {items.length}</h2>{items.map(event=><ExamTicketCard key={event.id} event={event}/>)}</section>)}
-    </div> : !statusMessage && <p className="workspace-note">{isLms ? 'There are no assignments yet.' : 'There are no quizzes yet.'}</p>}
+    </div> : !statusMessage && <p className="workspace-note">{report?.status === 'live_synced' ? (isLms ? 'There are no assignments yet.' : 'There are no quizzes yet.') : 'Sync this source to check for assessments.'}</p>}
 
     {!!courses?.length && <details className="workspace-panel">
       <summary className="workspace-disclosure">Connected courses · {courses.length}</summary>

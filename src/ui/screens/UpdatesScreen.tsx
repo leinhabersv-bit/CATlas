@@ -57,7 +57,7 @@ export const UpdatesScreen: React.FC = () => {
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-[var(--ink-3)] font-mono tabular-nums mt-0.5">
+          <p className="text-xs sm:text-sm text-[var(--ink-3)] mt-0.5">
             Academic changes and calendar alerts
           </p>
         </div>
@@ -93,7 +93,7 @@ export const UpdatesScreen: React.FC = () => {
           type="button"
           aria-pressed={activeFilter === 'all'}
           onClick={() => setActiveFilter('all')}
-          className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
+          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'all'
               ? 'bg-[var(--ink)] text-[var(--surface)] border-[var(--ink)]'
               : 'bg-[var(--surface)] text-[var(--ink-2)] border-[var(--line)] hover:border-[var(--brand)]'
@@ -105,7 +105,7 @@ export const UpdatesScreen: React.FC = () => {
           type="button"
           aria-pressed={activeFilter === 'rescheduled'}
           onClick={() => setActiveFilter('rescheduled')}
-          className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
+          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'rescheduled'
               ? 'bg-[var(--warn)] text-[var(--surface)] border-[var(--warn)]'
               : 'bg-[var(--surface)] text-[var(--warn)] border-[var(--line)] hover:border-[var(--warn)]'
@@ -117,7 +117,7 @@ export const UpdatesScreen: React.FC = () => {
           type="button"
           aria-pressed={activeFilter === 'seating'}
           onClick={() => setActiveFilter('seating')}
-          className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
+          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'seating'
               ? 'bg-[var(--brand)] text-[var(--surface)] border-[var(--brand)]'
               : 'bg-[var(--surface)] text-[var(--brand)] border-[var(--line)] hover:border-[var(--brand)]'
@@ -129,7 +129,7 @@ export const UpdatesScreen: React.FC = () => {
           type="button"
           aria-pressed={activeFilter === 'deadline'}
           onClick={() => setActiveFilter('deadline')}
-          className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
+          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'deadline'
               ? 'bg-[var(--ok)] text-[var(--surface)] border-[var(--ok)]'
               : 'bg-[var(--surface)] text-[var(--ok)] border-[var(--line)] hover:border-[var(--ok)]'
@@ -141,7 +141,7 @@ export const UpdatesScreen: React.FC = () => {
           type="button"
           aria-pressed={activeFilter === 'system'}
           onClick={() => setActiveFilter('system')}
-          className={`px-3 py-1 rounded-full font-mono font-semibold border transition-colors cursor-pointer ${
+          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
             activeFilter === 'system'
               ? 'bg-[var(--bad)] text-[var(--surface)] border-[var(--bad)]'
               : 'bg-[var(--surface)] text-[var(--bad)] border-[var(--line)] hover:border-[var(--bad)]'

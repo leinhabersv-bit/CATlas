@@ -207,7 +207,7 @@ export function App() {
         }}
       >
         <div style={{ display: 'grid', justifyItems: 'center', gap: '14px', width: 'min(220px, 100%)' }}>
-          <img src="/icons/catlas-atlas-192.png" width="44" height="44" alt="" style={{ borderRadius: '12px' }} />
+          <img src="/icons/catlas-atlas-192.png" width="44" height="44" alt="" style={{ borderRadius: '12px', objectFit: 'cover' }} />
           <div className="catlas-skeleton" style={{ width: '100%', height: '8px', borderRadius: '999px' }} aria-hidden="true" />
         </div>
       </div>
@@ -291,6 +291,7 @@ export function App() {
         </div>
         {((page==='settings' && isAuthenticated) || (!isLanding && installButton)) && <footer className="workspace-footer">
           {(page==='settings' && isAuthenticated) && <span>Created by <strong>RITHIK SV</strong></span>}
+          {(page==='settings' && isAuthenticated) && !isLanding && installButton && <span aria-hidden="true"> · </span>}
           {!isLanding && installButton}
         </footer>}
       </main>

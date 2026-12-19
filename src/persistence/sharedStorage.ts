@@ -6,6 +6,7 @@ import {AcademicEventRepository} from './repository.js';
 import type {PersistedRepositoryState} from './repository.js';
 import {ClassroomStorage} from './classroomStorage.js';
 import type {PushSubscription} from 'web-push';
+import {readPushPreferences,type AcademicPushPreferences} from '../domain/pushPreferences.js';
 
 export type SyncSource = 'all' | 'vtop' | 'lms' | 'vitol';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'auth_required';
@@ -15,8 +16,9 @@ export interface SyncJob {
   results?: SourceSyncResults | null;
   message: string | null; dispatched_at: Date | null;
   queueWaitMs?: number;
+  automatic?: boolean;
 }
-type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message' | 'results'>;
+type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message' | 'results' | 'automatic'>;
 
 export interface StoredSession<T> {state: T; revision: number; expiresAt: number;}
 const activeStates = "('queued','running')";
@@ -37,6 +39,12 @@ const schema = [
   'CREATE TABLE IF NOT EXISTS catalyst_schema_v2 (created_at timestamptz DEFAULT now())',
   'ALTER TABLE catalyst_jobs ADD COLUMN IF NOT EXISTS results jsonb',
   'CREATE TABLE IF NOT EXISTS catalyst_schema_v3 (created_at timestamptz DEFAULT now())',
+  'ALTER TABLE catalyst_jobs ADD COLUMN IF NOT EXISTS automatic boolean NOT NULL DEFAULT false',
+  'CREATE INDEX IF NOT EXISTS catalyst_jobs_owner_recent ON catalyst_jobs(owner,updated_at DESC)',
+  'CREATE TABLE IF NOT EXISTS catalyst_schema_v4 (created_at timestamptz DEFAULT now())',
+  'ALTER TABLE catalyst_exam_push ADD COLUMN IF NOT EXISTS academic_enabled boolean NOT NULL DEFAULT false',
+  'CREATE INDEX IF NOT EXISTS catalyst_push_academic_owner ON catalyst_exam_push(owner) WHERE academic_enabled',
+  'CREATE TABLE IF NOT EXISTS catalyst_schema_v5 (created_at timestamptz DEFAULT now())',
 ];
 
 export const sessionKey = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -71,7 +79,7 @@ export class SharedStorage {
   }
 
   private async ensureSchema() {
-    const check = "SELECT to_regclass('catalyst_schema_v3') IS NOT NULL AS ready";
+    const check = "SELECT to_regclass('catalyst_schema_v5') IS NOT NULL AS ready";
     if ((await this.pool.query<{ready:boolean}>(check)).rows[0]?.ready) return;
     await this.transaction(async client => {
       // Only the first instance performs DDL. Later cold starts do a read.
@@ -209,7 +217,7 @@ export class SharedStorage {
       daily_enabled:boolean | null; job:SyncJobSummary | null;
     }>(`SELECT s.payload, s.revision, s.expires_at, u.snapshot, u.daily_enabled,
           CASE WHEN j.id IS NOT NULL THEN
-            jsonb_build_object('id',j.id,'source',j.source,'status',j.status,'message',j.message)
+            jsonb_build_object('id',j.id,'source',j.source,'status',j.status,'message',j.message,'automatic',(j.automatic OR j.daily_day IS NOT NULL))
           END AS job
         FROM catalyst_sessions s
         LEFT JOIN catalyst_students u ON u.owner=s.owner
@@ -232,8 +240,8 @@ export class SharedStorage {
     if(!owner.rows[0])return undefined;
     await this.recoverAbandonedJobs(owner.rows[0].owner);
     const {rows} = await this.pool.query<{
-      id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null; results:SourceSyncResults | null;
-    }>(`SELECT j.id, j.source, j.status, j.message, j.results
+      id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null; results:SourceSyncResults | null; automatic?:boolean;
+    }>(`SELECT j.id, j.source, j.status, j.message, j.results, (j.automatic OR j.daily_day IS NOT NULL) AS automatic
         FROM catalyst_sessions s
         LEFT JOIN catalyst_jobs j ON j.id=$2 AND j.owner=s.owner
         WHERE s.id=$1 AND s.expires_at>now()`, [sessionId, jobId]);
@@ -289,12 +297,12 @@ export class SharedStorage {
     return this.transaction(client => this.mutateStudent(client, owner, edit));
   }
 
-  async saveExamPush(owner:string, subscription:PushSubscription) {
+  async saveExamPush(owner:string, subscription:PushSubscription, academicSince?:number, preferences?:AcademicPushPreferences) {
     await this.ready();
     const id = sessionKey(subscription.endpoint);
-    await this.pool.query(`INSERT INTO catalyst_exam_push (id,owner,payload) VALUES ($1,$2,$3)
-      ON CONFLICT (id) DO UPDATE SET owner=EXCLUDED.owner,payload=EXCLUDED.payload`,
-      [id,owner,this.seal(subscription,'exam-push:'+id)]);
+    await this.pool.query(`INSERT INTO catalyst_exam_push (id,owner,payload,academic_enabled) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (id) DO UPDATE SET owner=EXCLUDED.owner,payload=EXCLUDED.payload,academic_enabled=EXCLUDED.academic_enabled`,
+      [id,owner,this.seal({...subscription,...(academicSince ? {academicSince,preferences:readPushPreferences(preferences)} : {})},'exam-push:'+id),!!academicSince]);
   }
 
   async deleteExamPush(owner:string,id:string) {
@@ -311,7 +319,22 @@ export class SharedStorage {
   async examPushSubscriptions(owner:string) {
     await this.ready();
     const {rows}=await this.pool.query<{id:string;payload:string}>('SELECT id,payload FROM catalyst_exam_push WHERE owner=$1',[owner]);
-    return rows.map(({id,payload})=>({id,subscription:this.open<PushSubscription>(payload,'exam-push:'+id)}));
+    return rows.map(({id,payload})=>{
+      const {academicSince,preferences,...subscription}=this.open<PushSubscription & {academicSince?:number;preferences?:AcademicPushPreferences}>(payload,'exam-push:'+id);
+      return {id,subscription,academicSince,preferences:readPushPreferences(preferences)};
+    });
+  }
+
+  async updatePushPreferences(owner:string,id:string,preferences:AcademicPushPreferences) {
+    await this.ready();
+    return this.transaction(async client=>{
+      const {rows}=await client.query<{payload:string}>('SELECT payload FROM catalyst_exam_push WHERE owner=$1 AND id=$2 FOR UPDATE',[owner,id]);
+      if(!rows[0])return false;
+      const stored=this.open<PushSubscription & {academicSince?:number}>(rows[0].payload,'exam-push:'+id);
+      if(!stored.academicSince)return false;
+      await client.query('UPDATE catalyst_exam_push SET payload=$3 WHERE owner=$1 AND id=$2',[owner,id,this.seal({...stored,preferences:readPushPreferences(preferences)},'exam-push:'+id)]);
+      return true;
+    });
   }
 
   async examPushOwners(after:string) {
@@ -373,6 +396,21 @@ export class SharedStorage {
         'SELECT * FROM catalyst_jobs WHERE owner=$1 AND (status IN ' + activeStates + ' OR daily_day=$2) ORDER BY updated_at DESC LIMIT 1',
         [owner, dailyDay ?? null]);
       return existing.rows[0];
+    });
+  }
+
+  async reserveAutomaticJob(owner:string,sessionId:string) {
+    await this.ready();
+    await this.recoverAbandonedJobs(owner);
+    return this.transaction(async client=>{
+      const {rows}=await client.query<{daily_enabled:boolean}>('SELECT daily_enabled FROM catalyst_students WHERE owner=$1 FOR UPDATE',[owner]);
+      if(!rows[0]?.daily_enabled)return undefined;
+      const result=await client.query<SyncJob>(`INSERT INTO catalyst_jobs (id,owner,session_id,source,status,automatic)
+        SELECT $1,$2,$3,'all','queued',true
+        WHERE EXISTS (SELECT 1 FROM catalyst_sessions WHERE id=$3 AND owner=$2 AND expires_at>now())
+          AND NOT EXISTS (SELECT 1 FROM catalyst_jobs WHERE owner=$2 AND (status IN ('queued','running') OR updated_at>now()-interval '30 minutes'))
+        ON CONFLICT DO NOTHING RETURNING *`,[randomUUID(),owner,sessionId]);
+      return result.rows[0];
     });
   }
 
@@ -458,6 +496,20 @@ export class SharedStorage {
         [job.id, status, message, update?.results ? JSON.stringify(update.results) : null]);
       return status === 'queued';
     });
+  }
+
+  async academicFreshnessBatch(limit:number) {
+    await this.ready();
+    const {rows}=await this.pool.query<{owner:string;id:string}>(`WITH latest_session AS (
+      SELECT DISTINCT ON (owner) owner,id FROM catalyst_sessions WHERE expires_at>now() ORDER BY owner,expires_at DESC
+    ) SELECT s.owner,s.id FROM latest_session s JOIN catalyst_students u ON u.owner=s.owner
+      LEFT JOIN LATERAL (SELECT status,updated_at FROM catalyst_jobs WHERE owner=s.owner ORDER BY updated_at DESC LIMIT 1) j ON true
+      WHERE u.daily_enabled AND EXISTS (SELECT 1 FROM catalyst_exam_push p WHERE p.owner=s.owner AND p.academic_enabled)
+        AND (j.updated_at IS NULL OR j.updated_at<=now()-interval '30 minutes')
+        AND (j.status IS NULL OR j.status<>'auth_required')
+        AND NOT EXISTS (SELECT 1 FROM catalyst_jobs active WHERE active.owner=s.owner AND active.status IN ('queued','running'))
+      ORDER BY j.updated_at NULLS FIRST,s.owner LIMIT $1`,[Math.min(40,Math.max(1,Math.trunc(limit)))]);
+    return rows;
   }
 
   async dailyBatch(day: string) {

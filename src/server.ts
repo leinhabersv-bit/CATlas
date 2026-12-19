@@ -75,6 +75,7 @@ export interface AppSession {
   token: string;
   user: AppUser;
   createdAt: number;
+  expiresAt?: number;
   revision?: number;
   vitolSessionSemester?: string;
   connectors?: {
@@ -86,8 +87,8 @@ export interface AppSession {
 
 export const appSessions = new Map<string, AppSession>();
 
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const SESSION_RENEW_WINDOW_MS = 25 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+const SESSION_RENEW_WINDOW_MS = SESSION_TTL_MS - 12 * 60 * 60 * 1000;
 setInterval(() => {
   for (const [token, session] of appSessions) {
     if (Date.now() - session.createdAt >= SESSION_TTL_MS) {
@@ -130,12 +131,35 @@ async function loadSession(req: Request) {
   const token = parseCookie(req.headers.cookie).catalyst_session;
   if (!token) return undefined;
   const saved = await store.readSession<SessionSnapshot>(sessionKey(token));
-  return saved ? restoreSession(token, saved.state, saved.revision) : undefined;
+  return saved ? restoreSession(token, saved.state, saved.revision, saved.expiresAt) : undefined;
+}
+
+async function maybeRenewSession(res: Response, session: AppSession, knownExpiresAt?: number): Promise<number | null> {
+  const store = sharedStorage();
+  let expiresAt = knownExpiresAt ?? session.expiresAt ?? session.createdAt + SESSION_TTL_MS;
+  if (expiresAt - Date.now() < SESSION_RENEW_WINDOW_MS) {
+    const target = Date.now() + SESSION_TTL_MS;
+    const renewed = store
+      ? await store.renewSession(sessionKey(session.token), target)
+      : (session.createdAt = Date.now()) + SESSION_TTL_MS;
+    if (!renewed) return null;
+    expiresAt = renewed;
+    session.expiresAt = expiresAt;
+    const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1' ? '; Secure' : '';
+    const maxAge = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+    res.append('Set-Cookie', `catalyst_session=${session.token}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${maxAge}`);
+  }
+  return expiresAt;
 }
 
 async function requireSession(req: Request, res: Response): Promise<AppSession | null> {
   const session = await loadSession(req);
   if (!session) {
+    res.status(401).json({ success: false, error: 'AUTH_REQUIRED', message: 'Sign in to CATlas first.' });
+    return null;
+  }
+  const renewed = await maybeRenewSession(res, session);
+  if (!renewed) {
     res.status(401).json({ success: false, error: 'AUTH_REQUIRED', message: 'Sign in to CATlas first.' });
     return null;
   }
@@ -160,9 +184,9 @@ function saveSession(session: AppSession) {
 }
 
 type SessionSnapshot = ReturnType<typeof saveSession>;
-function restoreSession(token:string, snapshot:SessionSnapshot, revision:number): AppSession {
+function restoreSession(token:string, snapshot:SessionSnapshot, revision:number, expiresAt?:number): AppSession {
   const session: AppSession = {token, user:snapshot.user, createdAt:snapshot.createdAt,
-    vitolSessionSemester:snapshot.vitolSessionSemester, revision};
+    expiresAt, vitolSessionSemester:snapshot.vitolSessionSemester, revision};
   const connectors = getConnectors(session);
   connectors.vtop.restoreState(snapshot.vtop);
   connectors.lms.restoreState(snapshot.lms);
@@ -293,13 +317,15 @@ app.post('/api/auth/login', (_req: Request, res: Response) => {
 app.get(['/api/auth/session','/api/v1/session'], handleAsync(async (req: Request, res: Response) => {
   const session = await loadSession(req);
   if (!session) return res.json({ authenticated: false, user: null });
+  const expiresAt = await maybeRenewSession(res, session);
+  if (!expiresAt) return res.json({ authenticated: false, user: null });
   session.user.vtopConnected = !!getConnectors(session).vtop.getSession();
-  return res.json({ authenticated: true, user: session.user });
+  return res.json({ authenticated: true, user: session.user, expiresAt });
 }));
 
 app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Response) => {
-  const session = await loadSession(req);
-  if (!session) return res.status(401).json({ success: false, error: 'AUTH_REQUIRED' });
+  const session = await requireSession(req, res);
+  if (!session) return;
   const rawGroup = typeof req.body?.classGroupId === 'string' ? req.body.classGroupId.trim() : '';
   if (!rawGroup || !/^[A-Z0-9_-]{1,24}$/i.test(rawGroup)) {
     return res.status(400).json({ success: false, error: 'INVALID_GROUP', message: 'Select a valid academic calendar option.' });
@@ -348,8 +374,8 @@ app.post('/api/v1/academic-calendar', handleAsync(async (req: Request, res: Resp
 }));
 
 app.post('/api/v1/vtop-keepalive', handleAsync(async (req: Request, res: Response) => {
-  const session = await loadSession(req);
-  if (!session) return res.status(401).json({ success: false, error: 'AUTH_REQUIRED' });
+  const session = await requireSession(req, res);
+  if (!session) return;
   const store = sharedStorage();
   if (store && await store.activeJob(session.user.studentId)) {
     return res.json({ success: true, alive: true, busy: true });
@@ -422,21 +448,12 @@ app.get(['/api/workspace','/api/v1/workspace'], handleAsync(async (req: Request,
   const token = parseCookie(req.headers.cookie).catalyst_session;
   const saved = store && token ? await store.readWorkspace<SessionSnapshot>(sessionKey(token)) : undefined;
   const session = store
-    ? saved && restoreSession(token,saved.state,saved.revision)
+    ? saved && restoreSession(token,saved.state,saved.revision,saved.expiresAt)
     : getSession(req);
   if (!session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
 
-  let expiresAt=saved?.expiresAt ?? session.createdAt+SESSION_TTL_MS;
-  // Refresh active CATlas sessions on a rolling 30-day window (renew when <25 days remain).
-  if(expiresAt-Date.now()<SESSION_RENEW_WINDOW_MS){
-    const renewed=store && token
-      ? await store.renewSession(sessionKey(token),Date.now()+SESSION_TTL_MS)
-      : (session.createdAt=Date.now())+SESSION_TTL_MS;
-    if(!renewed)return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
-    expiresAt=renewed;
-    const secure=process.env.NODE_ENV==='production'||process.env.VERCEL==='1'?'; Secure':'';
-    res.append('Set-Cookie',`catalyst_session=${session.token}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${Math.floor((expiresAt-Date.now())/1000)}`);
-  }
+  const expiresAt = await maybeRenewSession(res, session, saved?.expiresAt);
+  if (!expiresAt) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   const data = saved?.repository ?? repository;
   const events = visibleEvents(session,data);
   const visibleIds = new Set(events.map(event=>event.id));
@@ -699,10 +716,12 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   ]);
   };
 
+  const sessionExpiresAt = session.createdAt + SESSION_TTL_MS;
+  session.expiresAt = sessionExpiresAt;
   if (store) {
     const oldToken = parseCookie(req.headers.cookie).catalyst_session;
     const key = sessionKey(token);
-    const installed = await store.createSession(key, studentId, saveSession(session), session.createdAt + SESSION_TTL_MS,
+    const installed = await store.createSession(key, studentId, saveSession(session), sessionExpiresAt,
       oldToken ? sessionKey(oldToken) : undefined, !!priorSession);
     if (!installed) return res.status(409).json({success:false,error:'SESSION_CHANGED',message:'Your CATlas session changed. Start sign-in again.'});
     issueSessionCookie();
@@ -715,7 +734,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
     if (job && enq?.sendFailed && !job.dispatched_at) {
       await store.failUndispatchedJob(job.id).catch(() => {});
     }
-    return res.json({success:true, protectedResourceVerified:true, user, studentName:authRes.studentName,
+    return res.json({success:true, protectedResourceVerified:true, user, expiresAt:sessionExpiresAt, studentName:authRes.studentName,
       report:connector.getStatusReport(),
       syncJob:job && queued ? publicJob(job) : undefined,
       message:queued ? (syncAll ? 'Signed in to VTOP. Syncing all sources next.' : 'VTOP sign-in verified. Exam sync is queued.')
@@ -724,7 +743,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
 
   issueSessionCookie();
   // Browser sign-in returns immediately; initial retrieval uses the regular sync API.
-  if (deferSync) return res.json({success:true,protectedResourceVerified:true,user,studentName:authRes.studentName,
+  if (deferSync) return res.json({success:true,protectedResourceVerified:true,user,expiresAt:sessionExpiresAt,studentName:authRes.studentName,
     report:connector.getStatusReport(),syncDeferred:true,message:'Signed in. Loading your academic data…'});
   if (syncAll) {
     const result = await performSync(session,'all',undefined,()=>appSessions.get(token)===session,
@@ -733,7 +752,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
     const events = visibleEvents(session);
     const statusReports = personalSourceStatus(session,repository,events);
     const syncSuccess = Object.keys(result.failures).length===0;
-    return res.json({success:true,protectedResourceVerified:true,user,studentName:authRes.studentName,
+    return res.json({success:true,protectedResourceVerified:true,user,expiresAt:sessionExpiresAt,studentName:authRes.studentName,
       syncSuccess, events, report:statusReports.vtop, statusReports, health:personalHealth(session,repository,statusReports),
       message:syncSuccess ? 'All sources synced.' : summarizeSources(result.results)});
   }
@@ -760,6 +779,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
       ? 'VTOP authentication verified; exam schedule synchronized.'
       : `VTOP authentication verified, but exam schedule retrieval failed: ${syncResult.errorMessage || 'Unknown upstream response'}`,
     user,
+    expiresAt: sessionExpiresAt,
     studentName: authRes.studentName,
     events,
     academicCalendar: connector.getAcademicCalendar(),

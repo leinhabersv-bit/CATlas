@@ -155,13 +155,6 @@ export class AcademicEventRepository {
     return undefined;
   }
 
-  public getById(id: string): CanonicalEvent | undefined {
-    for (const ev of this.events.values()) {
-      if (ev.id === id) return ev;
-    }
-    return undefined;
-  }
-
   public getAllEvents(ownerUserId?: string): CanonicalEvent[] {
     const list = Array.from(this.events.values());
     const filtered = ownerUserId ? list.filter((e) => e.ownerUserId === ownerUserId) : list;

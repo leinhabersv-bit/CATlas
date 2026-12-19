@@ -133,7 +133,13 @@ export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
   const dateLabel=new Intl.DateTimeFormat('en-IN',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Kolkata'}).format(new Date());
   const pending=events.filter(e=>(e.origin==='lms'||e.origin==='vitol')&&e.status!=='completed'&&e.status!=='cancelled');
   const now=Date.now();
-  const deadline=(e:CanonicalEvent)=>e.dueAt?Date.parse(e.dueAt):e.startsOn?Date.parse(`${e.startsOn}T${e.startsAt || '23:59'}:00+05:30`):NaN;
+  const deadline=(e:CanonicalEvent)=>{
+    if(e.dueAt)return Date.parse(e.dueAt);
+    if(!e.startsOn)return NaN;
+    const rawTime=e.startsAt || '23:59';
+    const time=/^\d{2}:\d{2}$/.test(rawTime)?`${rawTime}:00`:rawTime;
+    return Date.parse(`${e.startsOn}T${time}+05:30`);
+  };
   const nextWork=pending.filter(e=>Number.isFinite(deadline(e))&&deadline(e)>=now).sort((a,b)=>deadline(a)-deadline(b)).slice(0,4);
   return <div className="workspace-dashboard catlas-home">
     <div className="catlas-page-heading"><div><p className="catlas-date">{dateLabel}</p><h1>Your academic dashboard</h1><p>{currentUser?.studentId || 'VIT Chennai'}{semester?.label ? ` · ${semester.label}` : ''}</p></div><button type="button" className="catlas-outline" onClick={()=>navigateTo('calendar')}><CalendarDays size={17} aria-hidden="true"/> Calendar <ArrowRight size={15} aria-hidden="true"/></button></div>

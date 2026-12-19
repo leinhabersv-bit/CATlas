@@ -338,7 +338,7 @@
 .workspace-banner-copy > .workspace-kicker {color:#c8c4ff;}
 .workspace-banner h1,.workspace-landing-hero h1 {font-family:Georgia,'Times New Roman',serif; font-weight:700; letter-spacing:-.055em; line-height:1.03;}
 .workspace-banner h1 {font-size:clamp(2.6rem,5vw,4.25rem); margin:7px 0 9px;}
-.workspace-banner-visual {display:flex; align-items:flex-end; padding:16px; min-width:0; background:linear-gradient(180deg,transparent,#0c1c14a0),url('./assets/study-desk.jpg') center 54%/cover;}
+.workspace-banner-visual {display:flex; align-items:flex-end; padding:16px; min-width:0; background:linear-gradient(180deg,transparent,#0c1c14a0);}
 .workspace-next-exam {width:100%; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; padding:9px; border-radius:13px; border:1px solid #e3f0d960; background:#14251ce8; text-align:left; color:#f7f7ff; cursor:pointer;}
 .workspace-next-exam:hover {background:#233b2d;}
 .workspace-next-exam .workspace-kicker {display:block; color:#c8c4ff;}
@@ -384,7 +384,7 @@
 .workspace-landing-hero {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.06fr); min-height:clamp(410px,54vh,470px); overflow:hidden; border:1px solid var(--line); border-radius:27px; background:var(--surface); box-shadow:var(--shadow);}
 .workspace-landing-intro {align-self:center; padding:clamp(24px,4vw,48px);}
 .workspace-landing-intro > .workspace-kicker {color:var(--brand);}
-.workspace-landing-photo {min-width:0; background:#292353 url('./assets/study-desk.jpg') 62% center/cover;}
+.workspace-landing-photo {min-width:0; background:#292353;}
 .workspace-landing-actions,.workspace-footer {display:flex; align-items:center; flex-wrap:wrap; gap:10px;}
 .workspace-landing-actions > button {min-height:46px;}
 .workspace-footer {justify-content:center; margin-top:24px; padding:16px 0 4px; border-top:1px solid var(--line); color:var(--ink-2); font-size:.85rem; text-align:center;}
@@ -571,7 +571,7 @@
   .classroom-entry-actions {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));}
   .classroom-entry-actions button {padding-inline:7px;}
   .workspace-dashboard {gap:12px;}
-  .workspace-banner {min-height:0; border-radius:18px; background:linear-gradient(100deg,#292353 30%,#292353dd),url('./assets/study-desk.jpg') right 55%/cover;}
+  .workspace-banner {min-height:0; border-radius:18px; background:linear-gradient(100deg,#292353 30%,#292353dd);}
   .workspace-banner-copy {padding:15px 15px 6px;}
   .workspace-banner-copy .workspace-kicker {font-size:.65rem; overflow-wrap:anywhere;}
   .workspace-banner h1 {font-size:clamp(2rem,8.6vw,2.9rem); margin:5px 0 1px;}

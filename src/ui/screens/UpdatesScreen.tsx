@@ -32,7 +32,7 @@ export const UpdatesScreen: React.FC = () => {
   const filteredNotifications = notifications.filter((notif) => {
     if (notif.isRead !== showHistory) return false;
     if (activeFilter === 'all') return true;
-    if (activeFilter === 'rescheduled') return notif.notificationType === 'schedule_changed';
+    if (activeFilter === 'rescheduled') return notif.notificationType === 'schedule_changed' || notif.notificationType === 'event_cancelled';
     if (activeFilter === 'seating') return notif.notificationType === 'seating_allotted';
     if (activeFilter === 'deadline') return ['deadline_moved','new_event','planner_due','planner_rescheduled'].includes(notif.notificationType);
     if (activeFilter === 'system') return notif.notificationType === 'source_health_alert';

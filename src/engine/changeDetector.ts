@@ -2,7 +2,6 @@ import {
   CanonicalEvent,
   EventFieldChange,
   EventVersion,
-  EventStatus,
 } from '../domain/types.js';
 import { AcademicEventRepository } from '../persistence/repository.js';
 import { NotificationGenerator } from './notificationGenerator.js';

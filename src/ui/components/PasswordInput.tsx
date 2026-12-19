@@ -3,7 +3,7 @@ import {Eye,EyeOff} from 'lucide-react';
 
 export function PasswordInput(props:React.InputHTMLAttributes<HTMLInputElement>) {
   const [visible,setVisible]=useState(false);
-  useEffect(()=>{if(!props.value)setVisible(false);},[props.value]);
+  useEffect(()=>{if(props.value==='')setVisible(false);},[props.value]);
   return <div className="relative">
     <input {...props} type={visible?'text':'password'} className={`${props.className || ''} pr-12`}/>
     <button type="button" aria-label={visible?'Hide password':'Show password'} aria-pressed={visible}

@@ -182,19 +182,29 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   ];
   const calendarGroups = mergeCalendarGroups(academicCalendarGroups);
   const autoLoadedAll = useRef(false);
+  const autoLoadingAll = useRef(false);
   useEffect(() => {
+    const vtopReady = examSync?.status === 'live_synced' || examSync?.status === 'connected';
+    if (!vtopReady) {
+      autoLoadedAll.current = false;
+      return;
+    }
     if (
       !isOffline &&
       !syncJob &&
       !syncInProgress &&
       !loadingAcademicGroup &&
       displayedAcademicEntries.length === 0 &&
-      (examSync?.status === 'live_synced' || examSync?.status === 'connected') &&
       typeof selectAcademicCalendarGroup === 'function' &&
-      !autoLoadedAll.current
+      !autoLoadedAll.current &&
+      !autoLoadingAll.current
     ) {
-      autoLoadedAll.current = true;
-      void selectAcademicCalendarGroup('ALL');
+      autoLoadingAll.current = true;
+      void selectAcademicCalendarGroup('ALL').then((ok) => {
+        if (ok) autoLoadedAll.current = true;
+      }).finally(() => {
+        autoLoadingAll.current = false;
+      });
     }
   }, [
     isOffline,

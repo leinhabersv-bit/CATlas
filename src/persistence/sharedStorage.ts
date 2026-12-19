@@ -18,7 +18,7 @@ export interface SyncJob {
 }
 type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message' | 'results'>;
 
-export interface StoredSession<T> {state: T; revision: number;}
+export interface StoredSession<T> {state: T; revision: number; expiresAt: number;}
 const activeStates = "('queued','running')";
 const schema = [
   'CREATE TABLE IF NOT EXISTS catalyst_captcha (id text PRIMARY KEY, payload text NOT NULL, expires_at timestamptz NOT NULL)',
@@ -181,9 +181,13 @@ export class SharedStorage {
 
   async readSession<T>(id: string): Promise<StoredSession<T> | undefined> {
     await this.ready();
-    const {rows} = await this.pool.query<{payload:string; revision:number}>(
-      'SELECT payload, revision FROM catalyst_sessions WHERE id=$1 AND expires_at > now()', [id]);
-    return rows[0] && {state:this.open<T>(rows[0].payload, 'session:' + id), revision:rows[0].revision};
+    const {rows} = await this.pool.query<{payload:string; revision:number; expires_at:Date}>(
+      'SELECT payload, revision, expires_at FROM catalyst_sessions WHERE id=$1 AND expires_at > now()', [id]);
+    return rows[0] && {
+      state:this.open<T>(rows[0].payload, 'session:' + id),
+      revision:rows[0].revision,
+      expiresAt:new Date(rows[0].expires_at).getTime(),
+    };
   }
 
   /** Renew only an existing, unexpired session; do not change its state revision. */

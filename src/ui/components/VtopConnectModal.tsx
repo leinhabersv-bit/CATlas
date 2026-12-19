@@ -316,7 +316,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
             {errorMessage && <p role="alert" className="text-sm text-[var(--bad)]">{errorMessage}</p>}
 
             <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">
-              <Button type="button" variant="outline" onClick={onClose}>
+              <Button type="button" variant="outline" disabled={isSyncing} onClick={onClose}>
                 Cancel
               </Button>
               <Button type="submit" variant="primary" isLoading={isSyncing} disabled={!sessionId || isPreparingSignIn || isSyncing || isChoosingPassword}>

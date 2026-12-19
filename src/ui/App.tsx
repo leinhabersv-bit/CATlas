@@ -22,6 +22,7 @@ import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
 import {SyncButton} from './components/SyncButton.js';
 import {UpdateNotice} from './components/UpdateNotice.js';
 import {officialVtopUrl} from './vtop.js';
+import {formatRelativeAge} from './format.js';
 import type {ScreenId} from './types.js';
 
 const academic=[
@@ -55,13 +56,12 @@ export function App() {
     setBlockedLoginTarget(null);
     setLoginTarget(syncAll?'all':'vtop');
   },[]);
-  const openLogin=()=>openSyncLogin(true);
-  const connectAccount=()=>openSyncLogin(true);
+  const openLogin=useCallback(()=>openSyncLogin(true),[openSyncLogin]);
   const closeIntro=useCallback(()=>setShowIntro(false),[]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const toast=useRef<HTMLDivElement>(null);
   const toastTimer=useRef<number|undefined>(undefined);
-  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
+  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
   const lastCaptchaPrompt=useRef(captchaPromptCount);
   useEffect(()=>{
     if (captchaPromptCount>lastCaptchaPrompt.current) {
@@ -150,7 +150,7 @@ export function App() {
     if (page==='calendar' && !isAuthenticated) return <section className="workspace-panel">
       {isLoading && !showLogin ? <p role="status">Checking your sign-in…</p> : <>
         <h1>Sign in to view your calendar</h1>
-        <Button className="justify-self-start" onClick={connectAccount}>Sign in with VTOP</Button>
+        <Button className="justify-self-start" onClick={openLogin}>Sign in with VTOP</Button>
       </>}
     </section>;
     if (isLanding && isLoading && !showLogin) return (
@@ -160,7 +160,7 @@ export function App() {
         <div className="catlas-skeleton h-24 w-full rounded-xl" aria-hidden="true" />
       </section>
     );
-    if (isLanding) return <LandingScreen onOpenLogin={connectAccount} installButton={installButton}/>;
+    if (isLanding) return <LandingScreen onOpenLogin={openLogin} installButton={installButton}/>;
     switch (page) {
       case 'exams': return <ExamsScreen onOpenVtop={openLogin}/>;
       case 'calendar': return <CalendarScreen onReconnectVtop={openLogin}/>;
@@ -279,11 +279,11 @@ export function App() {
         </aside>}
         {isAuthenticated && !isOffline && vtopNeedsSignIn && !blockedLoginTarget && <aside className="workspace-reconnect" role="status">
           <div><strong>Quick safety check</strong><p>We do this for your safety — just enter the CAPTCHA to continue. Your saved exams and coursework are still available.</p></div>
-          <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={connectAccount}>Enter CAPTCHA</Button>
+          <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={openLogin}>Enter CAPTCHA</Button>
         </aside>}
         {isAuthenticated && isOffline && <div className="workspace-offline">
           <WifiOff size={20} aria-hidden="true"/>
-          <p role="status"><strong>Viewing saved data</strong><span>Connect to the internet, then use Sync to get the latest from VIT.</span></p>
+          <p role="status"><strong>Viewing saved data</strong><span>{offlineSavedAt ? `Saved ${formatRelativeAge(offlineSavedAt)} · ` : ''}Connect to the internet, then use Sync to get the latest from VIT.</span></p>
           <button type="button" className="workspace-text-link" onClick={()=>void refreshData()}>Check connection</button>
         </div>}
         <div key={`${page}:${selectedRoomId ?? ''}`} className="catlas-screen-enter">

@@ -226,14 +226,14 @@ describe('Shared PostgreSQL and queued sync',()=>{
     const initial = await signIn('first-attempt').finally(() => clock.mockRestore());
     expect(initial.status).toBe(200);
     const sessionCookie = initial.headers.getSetCookie()[0]!;
-    expect(sessionCookie).toContain('Max-Age=2592000');
+    expect(sessionCookie).toContain('Max-Age=15552000');
     const session = sessionCookie.split(';')[0]!;
     const key = sessionKey(session.split('=')[1]!);
     const saved = await secondInstance.readSession(key);
     expect(saved).toBeDefined();
     expect(JSON.stringify(saved)).not.toContain(credentials.password);
     const {rows} = await db.query<{expires_at:Date}>('SELECT expires_at FROM catalyst_sessions WHERE id=$1',[key]);
-    expect(new Date(rows[0]!.expires_at).getTime()).toBe(signedInAt + 30 * dayMs);
+    expect(new Date(rows[0]!.expires_at).getTime()).toBe(signedInAt + 180 * dayMs);
     const earlierExpiry = future();
     await db.query('UPDATE catalyst_sessions SET expires_at=$2 WHERE id=$1',[key,new Date(earlierExpiry)]);
     const workspace = await request('/api/workspace',session);

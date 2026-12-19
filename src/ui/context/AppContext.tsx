@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {readPageRoute} from '../../pageRoute.js';
-import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, saveOfflineSchedule} from '../offlineSchedule.js';
+import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, saveOfflineClassrooms, saveOfflineSchedule} from '../offlineSchedule.js';
 import {currentExamSubscription} from '../components/ExamPushSettings.js';
 import { 
   AcademicCalendarEntry,
@@ -14,7 +14,6 @@ import {
   SourceStatusReport,
   ScreenId, 
   ClassRoom, 
-  UserPreferences,
   AppUser
 } from '../types.js';
 
@@ -78,6 +77,7 @@ interface AppContextType {
   currentUser: AppUser | null;
   isAuthenticated: boolean;
   isOffline: boolean;
+  offlineSavedAt: number | null;
   logout: () => Promise<void>;
 
   // Real VTOP Auth Flow
@@ -88,10 +88,9 @@ interface AppContextType {
   events: CanonicalEvent[];
   academicCalendar: AcademicCalendarEntry[];
   academicCalendarGroups: AcademicCalendarGroup[];
-  academicCalendarGroupId: string;
   academicCalendarByGroup: Record<string, AcademicCalendarEntry[]>;
   loadingAcademicGroup: string | null;
-  selectAcademicCalendarGroup: (groupId: string) => Promise<void>;
+  selectAcademicCalendarGroup: (groupId: string) => Promise<boolean>;
   health: Record<string, SourceHealth>;
   sourceReports: Record<string, SourceStatusReport>;
   changes: EventFieldChange[];
@@ -137,7 +136,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
+  const [offlineSavedAt, setOfflineSavedAt] = useState<number | null>(null);
   const [workspaceExpiry, setWorkspaceExpiry] = useState<number>();
+  const retryTimer = useRef<number | undefined>(undefined);
+  const retryAttempt = useRef(0);
 
   const [activeScreen, setActiveScreen] = useState<ScreenId>(() => readPageRoute(window.location.pathname).screen);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -146,7 +148,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [events, setEvents] = useState<CanonicalEvent[]>([]);
   const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarEntry[]>([]);
   const [academicCalendarGroups, setAcademicCalendarGroups] = useState<AcademicCalendarGroup[]>(DEFAULT_CALENDAR_GROUPS);
-  const [academicCalendarGroupId, setAcademicCalendarGroupId] = useState<string>('ALL');
   const [academicCalendarByGroup, setAcademicCalendarByGroup] = useState<Record<string, AcademicCalendarEntry[]>>({});
   const [loadingAcademicGroup, setLoadingAcademicGroup] = useState<string | null>(null);
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
@@ -215,7 +216,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedEventId(params?.eventId ?? null);
     setSelectedRoomId(params?.roomId ?? null);
     setActiveScreen(screen);
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (typeof window.scrollTo === 'function') window.scrollTo({ top: 0, behavior: 'instant' });
 
     // Update browser history URL
     let path = `/${screen}`;
@@ -223,15 +224,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (screen === 'room-detail' && params?.roomId) path = `/rooms/${encodeURIComponent(params.roomId)}`;
     if ((screen === 'new-deadline' || screen === 'invite') && params?.roomId) path += `/${encodeURIComponent(params.roomId)}`;
     if (screen === 'landing') path = '/';
-    window.history.pushState(null, '', path);
+    if (window.location.pathname !== path) window.history.pushState(null, '', path);
   }, []);
 
   const forgetWorkspace = useCallback(() => {
     authEpoch.current++;
+    window.clearTimeout(retryTimer.current);
+    retryAttempt.current = 0;
     clearOfflineSchedule();
     setWorkspaceExpiry(undefined);
+    setOfflineSavedAt(null);
     setCurrentUser(null); setIsAuthenticated(false);
-    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); setAcademicCalendarGroupId('ALL'); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
+    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
     syncLock.current=false; setSyncInProgress(false);
@@ -265,15 +269,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           !Array.isArray(data.notifications) || !data.health || !data.statusReports || !data.dailySync) {
         throw new Error('Workspace response incomplete');
       }
+      window.clearTimeout(retryTimer.current);
+      retryAttempt.current = 0;
       setCurrentUser(data.user);
       setIsAuthenticated(true);
       setIsOffline(false);
+      setOfflineSavedAt(null);
       setWorkspaceExpiry(Number.isFinite(data.expiresAt) ? data.expiresAt : undefined);
       saveOfflineSchedule(data);
       setEvents(data.events);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : undefined));
-      setAcademicCalendarGroupId(typeof data.academicCalendarGroupId === 'string' ? data.academicCalendarGroupId : 'ALL');
       setAcademicCalendarByGroup(data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : {});
       setChanges(data.changes);
       setNotifications(data.notifications);
@@ -285,17 +291,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       if (!isCurrent()) return;
       setIsOffline(true);
-      if (navigator.onLine) setFeedbackMessage({text:'CATlas is temporarily unavailable. Your last verified data is kept.',type:'warning'});
+      if (navigator.onLine) {
+        setFeedbackMessage({text:'CATlas is temporarily unavailable. Your last verified data is kept.',type:'warning'});
+        const delays = [3000, 10000, 25000];
+        const delay = delays[retryAttempt.current];
+        if (delay !== undefined) {
+          retryAttempt.current += 1;
+          window.clearTimeout(retryTimer.current);
+          retryTimer.current = window.setTimeout(() => {
+            if (navigator.onLine && epoch === authEpoch.current) void refreshData();
+          }, delay);
+        }
+      }
       const saved = readOfflineSchedule();
       if (!saved) return;
       setWorkspaceExpiry(saved.expiresAt);
+      setOfflineSavedAt(saved.savedAt ?? null);
       setCurrentUser(saved.user);
       setIsAuthenticated(true);
       setEvents(saved.events);
       setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(saved.academicCalendarGroups) ? saved.academicCalendarGroups : undefined));
-      setAcademicCalendarGroupId(typeof saved.academicCalendarGroupId === 'string' ? saved.academicCalendarGroupId : 'ALL');
       setAcademicCalendarByGroup(saved.academicCalendarByGroup && typeof saved.academicCalendarByGroup === 'object' ? saved.academicCalendarByGroup : {});
+      if (Array.isArray(saved.rooms)) setRooms(saved.rooms);
+      if (Array.isArray(saved.personalEvents)) setPersonalEvents(saved.personalEvents);
       setHealth(saved.health);
       setSourceReports(saved.statusReports);
     } finally {
@@ -476,17 +495,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const selectAcademicCalendarGroup = useCallback(async (groupId: string) => {
+  const selectAcademicCalendarGroup = useCallback(async (groupId: string): Promise<boolean> => {
     const clean = groupId.trim();
-    if (!clean) return;
-    if (isOffline || loadingAcademicGroup) return;
-    const prev = academicCalendarGroupId;
-    setAcademicCalendarGroupId(clean);
-    if (clean === '__ALL_LOADED__') return;
+    if (!clean) return false;
+    if (isOffline || loadingAcademicGroup) return false;
+    if (clean === '__ALL_LOADED__') return true;
     const cached = academicCalendarByGroup[clean];
     if (Array.isArray(cached) && cached.length > 0) {
       setAcademicCalendar(cached);
-      return;
+      return true;
     }
     const epoch = authEpoch.current;
     setLoadingAcademicGroup(clean);
@@ -497,26 +514,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         body: JSON.stringify({ classGroupId: clean }),
       });
       const data = await res.json().catch(() => null);
-      if (epoch !== authEpoch.current) return;
+      if (epoch !== authEpoch.current) return false;
       if (!res.ok || !data?.success) {
-        setAcademicCalendarGroupId(prev);
         if (data?.error === 'VTOP_AUTH_EXPIRED') {
           void refreshData();
         }
         setFeedbackMessage({ text: data?.message || 'Could not load that VTOP academic calendar option.', type: 'warning' });
-        return;
+        return false;
       }
       if (Array.isArray(data.groups) && data.groups.length > 0) setAcademicCalendarGroups(mergeCalendarGroups(data.groups));
       if (data.byGroup && typeof data.byGroup === 'object') setAcademicCalendarByGroup(data.byGroup);
       if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
+      return true;
     } catch {
-      if (epoch !== authEpoch.current) return;
-      setAcademicCalendarGroupId(prev);
+      if (epoch !== authEpoch.current) return false;
       setFeedbackMessage({ text: 'Could not reach VTOP to load that academic calendar.', type: 'warning' });
+      return false;
     } finally {
       if (epoch === authEpoch.current) setLoadingAcademicGroup(null);
     }
-  }, [academicCalendarByGroup, academicCalendarGroupId, isOffline, loadingAcademicGroup, refreshData]);
+  }, [academicCalendarByGroup, isOffline, loadingAcademicGroup, refreshData]);
 
   const disconnectSource=async(source:'vtop'|'lms'|'vitol')=>{
     const epoch=authEpoch.current;
@@ -538,11 +555,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     let lastRefreshAt = Date.now();
     const onConnectionChange = () => {
+      retryAttempt.current = 0;
       lastRefreshAt = Date.now();
       void refreshData();
     };
     const onVisibilityChange = () => {
       if (!document.hidden && navigator.onLine && Date.now() - lastRefreshAt >= 5 * 60 * 1000) {
+        lastRefreshAt = Date.now();
+        void refreshData();
+      }
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && navigator.onLine) {
         lastRefreshAt = Date.now();
         void refreshData();
       }
@@ -556,11 +580,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void refreshData();
     window.addEventListener('online',onConnectionChange);
     window.addEventListener('offline',onConnectionChange);
+    window.addEventListener('pageshow',onPageShow);
     window.addEventListener('storage',onStorage);
     document.addEventListener('visibilitychange',onVisibilityChange);
     return () => {
+      window.clearTimeout(retryTimer.current);
       window.removeEventListener('online',onConnectionChange);
       window.removeEventListener('offline',onConnectionChange);
+      window.removeEventListener('pageshow',onPageShow);
       window.removeEventListener('storage',onStorage);
       document.removeEventListener('visibilitychange',onVisibilityChange);
     };
@@ -571,7 +598,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!isAuthenticated || isOffline || !vtopConfigured || vtopStatus === 'auth_required') return;
     const epoch = authEpoch.current;
-    const intervalMs = 8 * 60 * 1000;
+    const intervalMs = 5 * 60 * 1000;
+    const resumeMinGapMs = 4 * 60 * 1000;
     let lastKeepaliveAt = Date.now();
     const ping = async () => {
       if (document.hidden || epoch !== authEpoch.current) return;
@@ -588,7 +616,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
     const onVisibilityChange = () => {
-      if (!document.hidden && Date.now() - lastKeepaliveAt >= intervalMs) {
+      if (!document.hidden && Date.now() - lastKeepaliveAt >= resumeMinGapMs) {
         void ping();
       }
     };
@@ -689,7 +717,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const saved = readOfflineSchedule();
         const verifiedCopy = saved?.user.studentId === authedId ? saved : undefined;
         if (!verifiedCopy) clearOfflineSchedule();
-        setWorkspaceExpiry(verifiedCopy?.expiresAt);
+        const nextExpiry = Number.isFinite(data.expiresAt) ? data.expiresAt : verifiedCopy?.expiresAt;
+        setWorkspaceExpiry(nextExpiry);
         const joiningClass = Boolean(invite.current);
         const postLoginReports = (data.statusReports ?? (data.report ? { vtop: data.report } : {})) as Record<string, SourceStatusReport | undefined>;
         const postLoginSyncedAny = Boolean(
@@ -734,20 +763,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setEvents(verifiedCopy.events);
           setAcademicCalendar(Array.isArray(verifiedCopy.academicCalendar) ? verifiedCopy.academicCalendar : []);
           setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(verifiedCopy.academicCalendarGroups) ? verifiedCopy.academicCalendarGroups : undefined));
-          setAcademicCalendarGroupId(typeof verifiedCopy.academicCalendarGroupId === 'string' ? verifiedCopy.academicCalendarGroupId : 'ALL');
           setAcademicCalendarByGroup(verifiedCopy.academicCalendarByGroup && typeof verifiedCopy.academicCalendarByGroup === 'object' ? verifiedCopy.academicCalendarByGroup : {});
         } else if (!sameAccount) {
           setEvents([]);
           setAcademicCalendar([]);
           setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS);
-          setAcademicCalendarGroupId('ALL');
           setAcademicCalendarByGroup({});
         }
         if (!sameAccount) {setChanges([]);setNotifications([]);setPlannerAlertsEnabled(false);}
         const previousReports = {...(sameAccount ? sourceReports : verifiedCopy?.statusReports)};
         delete previousReports.vtop;
-        setSourceReports(data.statusReports ?? (data.report ? {...previousReports,vtop:data.report} : previousReports));
-        setHealth(data.health ? (data.health.vtop ? data.health : {...(sameAccount?health:verifiedCopy?.health),vtop:data.health}) : sameAccount ? health : verifiedCopy?.health ?? {});
+        const nextReports = data.statusReports ?? (data.report ? {...previousReports,vtop:data.report} : previousReports);
+        const nextHealth = data.health ? (data.health.vtop ? data.health : {...(sameAccount?health:verifiedCopy?.health),vtop:data.health}) : sameAccount ? health : verifiedCopy?.health ?? {};
+        setSourceReports(nextReports);
+        setHealth(nextHealth);
+        if (nextExpiry) {
+          saveOfflineSchedule({
+            user: studentUser,
+            events: data.events ?? verifiedCopy?.events ?? (sameAccount ? events : []),
+            academicCalendar: Array.isArray(data.academicCalendar) ? data.academicCalendar : verifiedCopy?.academicCalendar ?? (sameAccount ? academicCalendar : []),
+            academicCalendarGroups: Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : verifiedCopy?.academicCalendarGroups ?? (sameAccount ? academicCalendarGroups : []),
+            academicCalendarByGroup: data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : verifiedCopy?.academicCalendarByGroup ?? (sameAccount ? academicCalendarByGroup : {}),
+            health: nextHealth,
+            statusReports: nextReports,
+            expiresAt: nextExpiry,
+          });
+        }
         authEpoch.current++;
         const route=readPageRoute(window.location.pathname).screen;
         if (!joiningClass && !isAuthenticated && route!=='calendar') navigateTo('dashboard');
@@ -774,10 +815,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markNotificationRead = (id: string) => {
+    const epoch = authEpoch.current;
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     void fetch(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }).then((res) => {
-      if (!res.ok) void refreshData();
-    }).catch(() => void refreshData());
+      if (!res.ok && epoch === authEpoch.current) void refreshData();
+    }).catch(() => {
+      if (epoch === authEpoch.current) void refreshData();
+    });
   };
 
   const markAllNotificationsRead = async () => {
@@ -824,6 +868,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRooms(snapshot.rooms);
     setPersonalEvents(snapshot.personalEvents);
     setClassroomsLoading(false);
+    saveOfflineClassrooms(snapshot.rooms, snapshot.personalEvents);
   }, []);
 
   const classroomAction = useCallback(async (action: ClassroomAction) => {
@@ -934,13 +979,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentUser,
         isAuthenticated,
         isOffline,
+        offlineSavedAt,
         logout,
         fetchVtopCaptcha,
         loginVtop,
         events,
         academicCalendar,
         academicCalendarGroups,
-        academicCalendarGroupId,
         academicCalendarByGroup,
         loadingAcademicGroup,
         selectAcademicCalendarGroup,

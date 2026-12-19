@@ -97,3 +97,25 @@ export function formatIstDateTime(
     return fallback;
   }
 }
+
+const istIsoDateFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+});
+
+export function todayIstIso(now: Date = new Date()): string {
+  return istIsoDateFormat.format(now);
+}
+
+export function formatRelativeAge(timestamp?: string | number | null): string | undefined {
+  if (timestamp == null) return undefined;
+  const ms = typeof timestamp === 'number' ? timestamp : parseValidDate(timestamp)?.getTime();
+  if (ms == null || !Number.isFinite(ms)) return undefined;
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return 'just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays}d ago`;
+}

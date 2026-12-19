@@ -18,27 +18,10 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs an inde
 .
 ├── .env.example            # Environment variable template
 ├── api/                    # Vercel serverless entrypoint & queue workers (backend, sync-worker, exam-push-worker)
-├── backend/
-│   ├── src/
-│   │   ├── lib/
-│   │   │   ├── clients/    # VTOPClient, LMSClient, VitolClient, MicrosoftClient, storage
-│   │   │   ├── academicCalendar.ts
-│   │   │   ├── changeDetector.ts
-│   │   │   ├── examPush.ts
-│   │   │   └── syncResult.ts
-│   │   ├── routes/
-│   │   │   ├── login/      # Attended-CAPTCHA VTOP auth route exports (login.ts)
-│   │   │   ├── notifications/ # Push & notification route descriptors (config, status, subscribe, unsubscribe, test)
-│   │   │   └── *.ts        # Modular route descriptors (status, auth, workspace, calendar, sync, FetchLMSdata, FetchVitoldata, sources, classrooms, examPush, notifications, index)
-│   │   ├── types/
-│   │   │   ├── data/       # Domain & connector type exports (calendar, classrooms, exams, lms, login, notifications, sync, vitol)
-│   │   │   └── *.ts        # Aggregated domain & connector TypeScript contracts
-│   │   └── server.ts       # Backend Express entrypoint & route manifest re-export
-│   └── tsconfig.json       # Backend TypeScript configuration
 ├── infra/
 │   └── cloudflare-pages/   # Cloudflare Pages reverse proxy worker (_worker.js)
 ├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/, catlas-intro.html)
-├── public/                 # Built frontend output (public/dist) and fallback index.html
+├── public/                 # Built frontend output (public/dist)
 ├── scripts/
 │   ├── api-regression.mjs          # HTTP API regression suite
 │   ├── connector-regression.mjs    # VTOP/Moodle connector regression suite

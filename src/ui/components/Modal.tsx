@@ -9,11 +9,10 @@ export interface ModalProps {
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
-  backdrop?: React.ReactNode;
   mobileSheet?: boolean;
 }
 
-let openModalCount = 0;
+const modalStack: HTMLElement[] = [];
 let savedBodyOverflow = '';
 
 export const Modal: React.FC<ModalProps> = ({
@@ -24,7 +23,6 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = 'md',
   className = '',
-  backdrop,
   mobileSheet = false,
 }) => {
   const titleId = useId();
@@ -37,13 +35,14 @@ export const Modal: React.FC<ModalProps> = ({
     const element = panel.current;
     if (!isOpen || !element) return;
     const previous = document.activeElement;
-    if (openModalCount === 0) {
+    if (modalStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
     }
-    openModalCount++;
+    modalStack.push(element);
     element.focus({preventScroll:true});
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== element) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         close.current();
@@ -64,8 +63,9 @@ export const Modal: React.FC<ModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      openModalCount = Math.max(0, openModalCount - 1);
-      if (openModalCount === 0) {
+      const idx = modalStack.lastIndexOf(element);
+      if (idx !== -1) modalStack.splice(idx, 1);
+      if (modalStack.length === 0) {
         document.body.style.overflow = savedBodyOverflow;
       }
       window.removeEventListener('keydown', handleKeyDown);
@@ -96,7 +96,6 @@ export const Modal: React.FC<ModalProps> = ({
       aria-labelledby={title ? titleId : undefined}
       aria-label={title ? undefined : 'Dialog'}
     >
-      {backdrop}
       <div 
         ref={panel}
         tabIndex={-1}

@@ -22,6 +22,11 @@ export function ExamPushSettings() {
 
   useEffect(()=>{
     if (!supported) return;
+    if (!navigator.onLine) {
+      setLoading(false);
+      setMessage('Connect to the internet to manage exam reminders.');
+      return;
+    }
     let active=true;
     void (async()=>{
       try {

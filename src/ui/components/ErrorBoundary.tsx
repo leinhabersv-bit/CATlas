@@ -27,6 +27,12 @@ export class ErrorBoundary extends React.Component<{children: React.ReactNode}, 
           <p className="workspace-note">
             CATlas hit an unexpected display error. Your saved schedule and connections are safe.
           </p>
+          {this.state.message && (
+            <details className="text-xs text-[var(--ink-2)]">
+              <summary className="cursor-pointer select-none">Technical details</summary>
+              <p className="mt-1 font-mono break-words">{this.state.message}</p>
+            </details>
+          )}
           <div className="catlas-error-actions">
             <button type="button" className="workspace-primary-button" onClick={() => window.location.reload()}>
               Reload CATlas

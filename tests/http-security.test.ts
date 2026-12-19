@@ -258,7 +258,7 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     expect((await request('/api/events','token-a')).status).toBe(401);
   });
   it('expired application sessions cannot read stored records',async()=>{
-    loginSession('expired','STUDENT_A',Date.now()-30*24*60*60*1000);
+    loginSession('expired','STUDENT_A',Date.now()-180*24*60*60*1000);
     expect((await request('/api/events','expired')).status).toBe(401);expect(appSessions.has('expired')).toBe(false);
   });
   it('preserves owner records when a source sync fails',async()=>{

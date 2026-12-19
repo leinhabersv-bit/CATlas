@@ -5,17 +5,11 @@ import {
   BookOpen, 
   Laptop, 
   RefreshCw, 
-  ShieldCheck, 
-  Lock, 
-  AlertTriangle, 
-  CheckCircle2, 
-  ExternalLink,
-  Info,
-  Server,
-  KeyRound
+  Lock
 } from 'lucide-react';
 import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
+import { PasswordInput } from '../components/PasswordInput.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 import { formatIstTime } from '../format.js';
 import '../components/ui.css';
@@ -50,7 +44,7 @@ function sourceLabel(report?: import('../types.js').SourceStatusReport) {
 }
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
-  const { events = [], health, sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData } = useApp();
+  const { events = [], sourceReports, syncSource, disconnectSource, dailySync, setDailySync, isOffline, syncJob, syncInProgress, currentUser, refreshData } = useApp();
   const [savingDaily, setSavingDaily] = useState(false);
   const [disconnecting, setDisconnecting] = useState<'vtop' | 'lms' | 'vitol' | null>(null);
   const handleDisconnect = async (source: 'vtop' | 'lms' | 'vitol') => {
@@ -401,7 +395,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <p className="workspace-note">Use your own LMS account if you changed your Moodle password from VTOP’s default credentials. CATlas retains the session, not your password.</p>
           <label className="block text-sm">VTOP username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
           <label className="block text-sm">LMS portal<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value="lms.vit.ac.in" readOnly/></label>
-          <label className="block text-sm">LMS password<input name="password" type="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></label>
+          <div className="text-sm"><label htmlFor="sources-lms-password" className="block">LMS password</label><PasswordInput id="sources-lms-password" name="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></div>
           {lmsMessage&&<p role="alert">{lmsMessage}</p>}
           <Button type="submit" isLoading={lmsBusy} disabled={lmsBusy}>Connect LMS</Button>
         </form>
@@ -412,7 +406,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password. Quiz imports still require your verified VTOP timetable.</p>
           <label className="block text-sm">VTOP username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
           <label className="block text-sm">VITOL portal<select className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={vitolSite} onChange={event=>setVitolSite(event.target.value)}><option value="vitolcc">vitolcc.vit.ac.in</option><option value="vitolcc1">vitolcc1.vit.ac.in</option><option value="vitolcc2">vitolcc2.vit.ac.in</option></select></label>
-          <label className="block text-sm">VITOL password<input name="password" type="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></label>
+          <div className="text-sm"><label htmlFor="sources-vitol-password" className="block">VITOL password</label><PasswordInput id="sources-vitol-password" name="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></div>
           {vitolMessage&&<p role="alert">{vitolMessage}</p>}
           <Button type="submit" isLoading={vitolBusy} disabled={vitolBusy}>Connect VITOL</Button>
         </form>
